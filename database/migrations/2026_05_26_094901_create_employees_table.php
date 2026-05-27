@@ -17,7 +17,7 @@ return new class extends Migration
             $table->foreignUuid('user_id')->constrained()->cascadeOnDelete();
 
             $table->string('code');
-            $table->enum('active_role', array_column(Roles::cases(), 'value'));
+            $table->enum('active_role', array_column(Roles::cases(), 'value'))->nullable();
             $table->enum('status', ['available', 'assigned']);
             $table->enum('employment_status', ['active', 'resigned', 'terminated']);
 
