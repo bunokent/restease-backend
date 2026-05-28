@@ -19,10 +19,10 @@ class DatabaseSeeder extends Seeder
     {
         // User::factory(10)->create();
 
-        // User::factory()->create([
-        //     'name' => 'Test User',
-        //     'email' => 'test@example.com',
-        // ]);
+        User::create([
+            'email' => 'admin@gmail.com',
+            'password' => '123',
+        ]);
 
         $roles = array_map(fn ($case) => [
             'name' => $case->value,

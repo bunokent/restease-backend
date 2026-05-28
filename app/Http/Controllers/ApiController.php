@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
@@ -7,7 +9,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ApiController
 {
-    protected function base(mixed $data, string $message, int $statusCode): JsonResponse
+    protected function base(string $message, mixed $data, int $statusCode): JsonResponse
     {
         return response()->json([
             'data' => $data,
@@ -15,18 +17,60 @@ class ApiController
         ], $statusCode);
     }
 
-    protected function ok(mixed $data, string $message): JsonResponse
+    protected function minimal_base(string $message, int $statusCode): JsonResponse
     {
-        return $this->base($data, $message, Response::HTTP_OK);
+        return response()->json([
+            'message' => $message,
+        ], $statusCode);
+    }
+
+    protected function empty_base(int $statusCode): JsonResponse
+    {
+        return response()->json([], $statusCode);
+    }
+
+    protected function decide_response(?string $message, mixed $data, int $statusCode): JsonResponse
+    {
+
+        if ($data === null && $message === null) {
+            return $this->empty_base($statusCode);
+        }
+
+        if ($data === null) {
+            return $this->minimal_base($message, $statusCode);
+        }
+
+        return $this->base($message, $data, $statusCode);
+    }
+
+    /**
+     *  =============== SUCCESS RESPONSE ===============
+     */
+    protected function ok(string $message, mixed $data = null): JsonResponse
+    {
+        return $this->decide_response($message, $data, Response::HTTP_OK);
     }
 
     protected function created(string $message, mixed $data = null): JsonResponse
     {
-        return $this->base($data, $message, Response::HTTP_CREATED);
+        return $this->decide_response($message, $data, Response::HTTP_CREATED);
     }
 
-    protected function forbidden(string $message, mixed $data = null): JsonResponse
+    protected function noContent(mixed $data = null): JsonResponse
     {
-        return $this->base($data, $message, Response::HTTP_FORBIDDEN);
+        return $this->decide_response(null, $data, Response::HTTP_NO_CONTENT);
+    }
+
+    /**
+     *  =============== FAILED RESPONSE  ===============
+     */
+    protected function forbidden(?string $message = null): JsonResponse
+    {
+        return $this->decide_response($message, null, Response::HTTP_FORBIDDEN);
+    }
+
+    protected function unauthorized(?string $message = null): JsonResponse
+    {
+        return $this->decide_response($message, null, Response::HTTP_UNAUTHORIZED);
     }
 }

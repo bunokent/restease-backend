@@ -19,11 +19,10 @@ return new class extends Migration
         });
 
         Schema::create('employee_roles', function (Blueprint $table) {
-            $table->uuid('id')->primary();
             $table->foreignUuid('employee_id')->constrained()->cascadeOnDelete();
             $table->foreignId('role_id')->constrained()->cascadeOnDelete();
 
-            $table->unique(['employee_id', 'role_id']);
+            $table->primary(['employee_id', 'role_id']);
         });
     }
 
