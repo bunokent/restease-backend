@@ -56,21 +56,31 @@ class ApiController
         return $this->decide_response($message, $data, Response::HTTP_CREATED);
     }
 
-    protected function noContent(mixed $data = null): JsonResponse
+    protected function noContent(): JsonResponse
     {
-        return $this->decide_response(null, $data, Response::HTTP_NO_CONTENT);
+        return $this->decide_response(null, null, Response::HTTP_NO_CONTENT);
     }
 
     /**
      *  =============== FAILED RESPONSE  ===============
      */
-    protected function forbidden(?string $message = null): JsonResponse
+    protected function forbidden(): JsonResponse
     {
-        return $this->decide_response($message, null, Response::HTTP_FORBIDDEN);
+        return $this->decide_response('Forbidden', null, Response::HTTP_FORBIDDEN);
+    }
+
+    protected function badRequest(): JsonResponse
+    {
+        return $this->decide_response('Bad Request', null, Response::HTTP_BAD_REQUEST);
     }
 
     protected function unauthorized(?string $message = null): JsonResponse
     {
-        return $this->decide_response($message, null, Response::HTTP_UNAUTHORIZED);
+        return $this->decide_response('Unauthorized', null, Response::HTTP_UNAUTHORIZED);
+    }
+
+    protected function notFound(): JsonResponse
+    {
+        return $this->decide_response('Not Found', null, Response::HTTP_NOT_FOUND);
     }
 }

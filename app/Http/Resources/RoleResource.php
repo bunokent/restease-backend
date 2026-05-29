@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\Roles;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -16,7 +17,11 @@ class RoleResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'name' => ucfirst($this->name),
+            'name' => match ($this->name) {
+                Roles::HRPersonnel => 'HR Personnel',
+                Roles::PropertyCustodian => 'Property Custodian',
+                default => ucfirst($this->name)
+            },
         ];
     }
 }

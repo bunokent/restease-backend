@@ -1,18 +1,16 @@
 <?php
 
-declare(strict_types=1);
-
 namespace App\Http\Controllers;
 
 use App\Http\Requests\AuthRequests\LoginUserRequest;
-use App\Services\AuthService;
+use App\Services\UserService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-class AuthController extends ApiController
+class UserController extends ApiController
 {
     public function __construct(
-        private readonly AuthService $userService
+        private readonly UserService $userService
     ) {}
 
     public function loginUser(LoginUserRequest $request): JsonResponse
@@ -33,5 +31,20 @@ class AuthController extends ApiController
         $this->userService->logout($request->user());
 
         return $this->noContent();
+    }
+
+    public function validateSetupLink(Request $request): JsonResponse
+    {
+        if (! $request->filled('token')) {
+            return $this->badRequest();
+        }
+
+        $response = $this->userService->validateToken($request->query('token'));
+
+        if (! $response->getSuccess()) {
+            return $this->notFound();
+        }
+
+        return $this->ok($response->getMessage(), $response->getData());
     }
 }

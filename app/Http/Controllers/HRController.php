@@ -3,20 +3,20 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\EmployeeRequests\CreateEmployeeRequest;
-use App\Services\EmployeeService;
+use App\Services\HRService;
 use Illuminate\Http\JsonResponse;
 
-class EmployeeController extends ApiController
+class HRController extends ApiController
 {
     public function __construct(
-        private readonly EmployeeService $empService
+        private readonly HRService $hrService
     ) {}
 
     public function createEmployee(CreateEmployeeRequest $request): JsonResponse
     {
         $employeeData = $request->validated();
 
-        $response = $this->empService->register($employeeData);
+        $response = $this->hrService->register($employeeData);
 
         return $this->created($response->getMessage(), $response->getData());
     }
