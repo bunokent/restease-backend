@@ -24,7 +24,6 @@ class UserService
         }
 
         if (! Hash::check($userData['password'], $user->password)) {
-
             return Result::isFail('Invalid credentials.');
         }
 
@@ -51,13 +50,66 @@ class UserService
         $userToken = UserToken::where('token', $token)->where('expires_at', '>', now())->whereNull('used_at')->first();
 
         if (! $userToken) {
-            return Result::isFail();
+            return Result::isFail('Invalid or expired token.');
         }
 
-        $userToken->used_at = now();
-        $userToken->save();
+        return Result::isOk('Token verification successful.');
+    }
 
-        return Result::isOk('Token verification successful.', ['$user_id' => $userToken->user_id]);
+    /**
+     * Setup/Reset User Password
+     *
+     * @param array{
+     * token: string,
+     * password: string
+     * } $userData
+     */
+    public function updateUserPassword(array $userData): Result
+    {
+
+        $userToken = UserToken::where('token', $userData['token'])
+            ->where('expires_at', '>', now())
+            ->whereNull('used_at')
+            ->first();
+
+        if (! $userToken) {
+            return Result::isFail('Invalid or expired token.');
+        }
+
+        $user = $this->updatePassword($userToken->user_id, $userData['password']);
+
+        if (! $user) {
+            return Result::isFail('Invalid or expired token.');
+        }
+
+        $userToken->update(['used_at' => now()]);
+
+        return Result::isOk('Password updated successful.');
+    }
+
+    /**
+     * Send Forgot Password Link
+     */
+    public function sendPasswordRestLink(string $email): Result
+    {
+        $user = User::where('email', $email)->first();
+
+        if (! $user) {
+            return Result::isOk('Please check your email for password reset link.');
+
+        }
+
+        UserToken::where('user_id', $user->id)
+            ->where('type', 'forgot_password')
+            ->where('expires_at', '>', now())
+            ->whereNull('used_at')
+            ->update(['expires_at' => now()]);
+
+        $token = $this->generateToken($user->id, 'forgot_password');
+
+        $verificationLink = route('user.forgot_password', ['token' => $token]);
+
+        return Result::isOk('Please check your email for password reset link.', ['verification_link' => $verificationLink]);
     }
 
     /**
@@ -108,8 +160,7 @@ class UserService
             return null;
         }
 
-        $user->password = $password;
-        $user->save();
+        $user->update(['password' => Hash::make($password)]);
 
         return $user;
     }

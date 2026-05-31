@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\AuthRequests\LoginUserRequest;
+use App\Http\Requests\UserRequests\LoginUserRequest;
+use App\Http\Requests\UserRequests\PasswordResetLinkRequest;
+use App\Http\Requests\UserRequests\UpdatePasswordRequest;
 use App\Services\UserService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,18 +35,38 @@ class UserController extends ApiController
         return $this->noContent();
     }
 
+    public function requestPasswordReset(PasswordResetLinkRequest $request): JsonResponse
+    {
+        $resetData = $request->validated();
+        $response = $this->userService->sendPasswordRestLink($resetData['email']);
+
+        return $this->ok($response->getMessage(), $response->getData());
+    }
+
     public function validateSetupLink(Request $request): JsonResponse
     {
-        if (! $request->filled('token')) {
-            return $this->badRequest();
-        }
-
         $response = $this->userService->validateToken($request->query('token'));
 
         if (! $response->getSuccess()) {
-            return $this->notFound();
+            return $this->notFound($response->getMessage());
         }
 
-        return $this->ok($response->getMessage(), $response->getData());
+        return $this->noContent();
+    }
+
+    public function updatePassword(UpdatePasswordRequest $request): JsonResponse
+    {
+        $setupData = $request->validated();
+
+        $response = $this->userService->updateUserPassword([
+            'token' => $setupData['token'],
+            'password' => $setupData['password'],
+        ]);
+
+        if (! $response->getSuccess()) {
+            return $this->badRequest($response->getMessage());
+        }
+
+        return $this->ok($response->getMessage());
     }
 }
