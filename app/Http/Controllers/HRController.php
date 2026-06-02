@@ -12,6 +12,9 @@ class HRController extends ApiController
         private readonly HRService $hrService
     ) {}
 
+    /**
+     * Create Employee
+     */
     public function createEmployee(CreateEmployeeRequest $request): JsonResponse
     {
         $employeeData = $request->validated();

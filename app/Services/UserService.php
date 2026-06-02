@@ -13,7 +13,7 @@ class UserService
     /**
      * Login User
      *
-     * @param  array{ email: string, password: string }  $userData
+     * @param  array{ email: string, password: string, role: string }  $userData
      */
     public function login(array $userData): Result
     {
@@ -28,6 +28,7 @@ class UserService
         }
 
         $token = $user->createToken('auth-token')->plainTextToken;
+        $user->update(['active_role' => $userData['role']]);
 
         return Result::isOk('Login successful.', ['user' => $user, 'token' => $token]);
     }

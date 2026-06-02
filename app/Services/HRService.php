@@ -4,10 +4,12 @@ namespace App\Services;
 
 use App\Http\Resources\EmployeeResource;
 use App\Http\Resources\RoleResource;
+use App\Mail\SetupLink;
 use App\Models\Employee;
 use App\Support\Result;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 class HRService
@@ -55,6 +57,10 @@ class HRService
         $token = $this->userService->generateToken($user->id, 'setup');
 
         $verificationLink = route('user.setup', ['token' => $token]);
+
+        $roleNames = $employee->roles->pluck('name')->toArray();
+
+        Mail::to($employee->user->email)->send(new SetupLink($verificationLink, $roleNames));
 
         return Result::isOk('Employee created succesfully.', [
             'employee' => new EmployeeResource($employee),

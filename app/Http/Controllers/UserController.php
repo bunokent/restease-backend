@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers;
 
 use App\Http\Requests\UserRequests\LoginUserRequest;
@@ -15,6 +17,9 @@ class UserController extends ApiController
         private readonly UserService $userService
     ) {}
 
+    /**
+     * Login User
+     */
     public function loginUser(LoginUserRequest $request): JsonResponse
     {
         $loginData = $request->validated();
@@ -28,6 +33,9 @@ class UserController extends ApiController
         return $this->ok($response->getMessage(), $response->getData());
     }
 
+    /**
+     * Logout Current User
+     */
     public function logoutUser(Request $request): JsonResponse
     {
         $this->userService->logout($request->user());
@@ -35,6 +43,9 @@ class UserController extends ApiController
         return $this->noContent();
     }
 
+    /**
+     * Request Password Reset (Forgot Password)
+     */
     public function requestPasswordReset(PasswordResetLinkRequest $request): JsonResponse
     {
         $resetData = $request->validated();
@@ -43,6 +54,9 @@ class UserController extends ApiController
         return $this->ok($response->getMessage(), $response->getData());
     }
 
+    /**
+     * Validate Token for Setup / Forgot Password Links
+     */
     public function validateSetupLink(Request $request): JsonResponse
     {
         $response = $this->userService->validateToken($request->query('token'));
@@ -54,6 +68,9 @@ class UserController extends ApiController
         return $this->noContent();
     }
 
+    /**
+     * Setup / Forgot Password
+     */
     public function updatePassword(UpdatePasswordRequest $request): JsonResponse
     {
         $setupData = $request->validated();

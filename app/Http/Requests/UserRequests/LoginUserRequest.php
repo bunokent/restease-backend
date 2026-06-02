@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\UserRequests;
 
+use App\Enums\Roles;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rules\Enum;
 
 class LoginUserRequest extends FormRequest
 {
@@ -25,6 +27,7 @@ class LoginUserRequest extends FormRequest
         return [
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
+            'role' => ['required', new Enum(Roles::class)],
         ];
     }
 }

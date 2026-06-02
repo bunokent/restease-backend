@@ -24,7 +24,7 @@ return new class extends Migration
             $table->string('m_name');
             $table->enum('sex', ['male', 'female']);
             $table->date('dob');
-            $table->enum('civil_status', ['single', 'married', 'widowed', 'legally separated', 'divorced']);
+            $table->string('civil_status');
             $table->string('contact_number');
             $table->string('address');
 
