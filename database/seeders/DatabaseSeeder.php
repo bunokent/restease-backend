@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Enums\Roles;
+use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
@@ -18,12 +19,6 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         // User::factory(10)->create();
-
-        User::create([
-            'email' => 'admin@gmail.com',
-            'password' => '123',
-        ]);
-
         $roles = array_map(fn ($case) => [
             'name' => $case->value,
             'created_at' => now(),

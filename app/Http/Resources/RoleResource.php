@@ -18,8 +18,8 @@ class RoleResource extends JsonResource
         return [
             'id' => $this->id,
             'name' => match ($this->name) {
-                Roles::HRPersonnel => 'HR Personnel',
-                Roles::PropertyCustodian => 'Property Custodian',
+                Roles::HRPersonnel->value => 'HR Personnel',
+                Roles::PropertyCustodian->value => 'Property Custodian',
                 default => ucfirst($this->name)
             },
         ];

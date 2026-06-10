@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\UserRequests\LoginUserRequest;
 use App\Http\Requests\UserRequests\PasswordResetLinkRequest;
 use App\Http\Requests\UserRequests\UpdatePasswordRequest;
+use App\Http\Resources\UserResource;
 use App\Services\UserService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,17 +31,17 @@ class UserController extends ApiController
             return $this->unauthorized($response->getMessage());
         }
 
-        return $this->ok($response->getMessage(), $response->getData());
+        return $this->ok($response->getMessage());
     }
 
     /**
      * Logout Current User
      */
-    public function logoutUser(Request $request): JsonResponse
+    public function logoutUser(): JsonResponse
     {
-        $this->userService->logout($request->user());
+        $response = $this->userService->logout();
 
-        return $this->noContent();
+        return $this->ok($response->getMessage());
     }
 
     /**
@@ -85,5 +86,9 @@ class UserController extends ApiController
         }
 
         return $this->ok($response->getMessage());
+    }
+
+    public function getUser(Request $request): JsonResponse {
+        return $this->ok("User fetched successful.", new UserResource($request->user()));
     }
 }

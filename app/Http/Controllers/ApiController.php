@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Http\Resources\RoleResource;
+use App\Models\Role;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 class ApiController
@@ -46,7 +49,7 @@ class ApiController
     /**
      *  =============== SUCCESS RESPONSE ===============
      */
-    protected function ok(string $message, mixed $data = null): JsonResponse
+    protected function ok(string $message , mixed $data = null): JsonResponse
     {
         return $this->decide_response($message, $data, Response::HTTP_OK);
     }
@@ -82,5 +85,14 @@ class ApiController
     protected function notFound(?string $message = null): JsonResponse
     {
         return $this->decide_response($message ?? 'Not Found', null, Response::HTTP_NOT_FOUND);
+    }
+
+    /**
+     *  =============== META REQUESTS  ===============
+     */
+    public function getRoles(Request $request): JsonResponse
+    {
+        $roles = Role::all();
+        return $this->ok("Roles retrieved successfully.", RoleResource::collection($roles));
     }
 }

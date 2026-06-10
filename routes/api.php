@@ -1,20 +1,10 @@
 <?php
 
+use App\Http\Controllers\ApiController;
 use App\Http\Controllers\HRController;
 use App\Http\Controllers\UserController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-
-Route::prefix('user')->group(function () {
-
-    Route::middleware('auth:sanctum')->group(function () {
-        Route::get('/', function (Request $request) {
-            return $request->user();
-        });
-
-    });
-
-});
 
 Route::prefix('auth')->group(function () {
     Route::post('/validate', [UserController::class, 'validateSetupLink']);
@@ -24,8 +14,11 @@ Route::prefix('auth')->group(function () {
     Route::post('/login', [UserController::class, 'loginUser']);
 
     Route::post('/logout', [UserController::class, 'logoutUser'])->middleware('auth:sanctum');
+    Route::get('/user', [UserController::class, 'getUser'])->middleware('auth:sanctum');
 });
 
 Route::middleware('auth:sanctum')->prefix('employee')->group(function () {
     Route::post('/create', [HRController::class, 'createEmployee']);
 });
+
+Route::get('/meta/roles', [ApiController::class, 'getRoles']);

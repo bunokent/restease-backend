@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
+use App\Models\Employee;
+use App\Models\Role;
 use App\Models\User;
 use App\Models\UserToken;
 use App\Support\Result;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -13,34 +16,51 @@ class UserService
     /**
      * Login User
      *
-     * @param  array{ email: string, password: string, role: string }  $userData
+     * @param  array{ email: string, password: string, role: int }  $userData
      */
     public function login(array $userData): Result
     {
-        $user = User::where('email', $userData['email'])->first();
+        $credentials = [
+            'email' => $userData['email'],
+            'password' => $userData['password']
+        ];
 
-        if (! $user) {
+        if (! Auth::attempt($credentials)) {
             return Result::isFail('Invalid credentials.');
         }
 
-        if (! Hash::check($userData['password'], $user->password)) {
+        $employee = Employee::where('user_id', Auth::id())->first();
+
+        if (! $employee) {
+            Auth::logout();
             return Result::isFail('Invalid credentials.');
         }
 
-        $token = $user->createToken('auth-token')->plainTextToken;
-        $user->update(['active_role' => $userData['role']]);
+        $role = Role::find($userData['role']);
 
-        return Result::isOk('Login successful.', ['user' => $user, 'token' => $token]);
+        if (!$employee->hasRole($userData['role']) || !$role) {
+            Auth::logout();
+            return Result::isFail('Invalid credentials.');
+        }
+
+        $employee->user->update(['active_role' => $role->name]);
+
+        session()->regenerate();
+
+        return Result::isOk("Login successful.");
     }
 
     /**
      * Logout User
      */
-    public function logout(User $user): Result
+    public function logout(): Result
     {
-        $user->currentAccessToken()->delete();
+        Auth::guard('web')->logout();
 
-        return Result::isOk();
+        session()->invalidate();
+        session()->regenerateToken();
+
+        return Result::isOk("Logout successful.");
     }
 
     /**
@@ -131,23 +151,6 @@ class UserService
             'email' => $userData['email'],
             'password' => Hash::make($userData['password']),
         ]);
-    }
-
-    /**
-     * Update Active Role
-     */
-    public function updateActiveRole(string $id, string $activeRole): ?User
-    {
-        $user = User::find($id);
-
-        if (! $user) {
-            return null;
-        }
-
-        $user->active_role = $activeRole;
-        $user->save();
-
-        return $user;
     }
 
     /**
