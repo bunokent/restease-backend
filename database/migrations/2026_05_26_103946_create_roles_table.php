@@ -18,11 +18,32 @@ return new class extends Migration
             $table->timestamp('created_at')->useCurrent();
         });
 
+        Schema::create('permissions', function (Blueprint $table) {
+            $table->id();
+            $table->string('name')->unique();
+
+            $table->timestamp('created_at')->useCurrent();
+        });
+
+        Schema::create('role_permissions', function (Blueprint $table) {
+            $table->foreignId('role_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('permission_id')->constrained()->cascadeOnDelete();
+
+            $table->primary(['role_id', 'permission_id']);
+        });
+
         Schema::create('employee_roles', function (Blueprint $table) {
             $table->foreignUuid('employee_id')->constrained()->cascadeOnDelete();
             $table->foreignId('role_id')->constrained()->cascadeOnDelete();
 
             $table->primary(['employee_id', 'role_id']);
+        });
+
+        Schema::create('user_permissions', function (Blueprint $table){
+            $table->foreignUuid('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('permission_id')->constrained()->cascadeOnDelete();
+
+            $table->primary(['user_id', 'permission_id']);
         });
     }
 
@@ -32,5 +53,9 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('roles');
+        Schema::dropIfExists('permissions');
+        Schema::dropIfExists('role_permissions');
+        Schema::dropIfExists('employee_roles');
+        Schema::dropIfExists('user_permissions');
     }
 };
