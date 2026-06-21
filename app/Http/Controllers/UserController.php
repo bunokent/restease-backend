@@ -88,7 +88,8 @@ class UserController extends ApiController
         return $this->ok($response->getMessage());
     }
 
-    public function getUser(Request $request): JsonResponse {
-        return $this->ok("User fetched successful.", new UserResource($request->user()));
+    public function getUser(Request $request): JsonResponse
+    {
+        return $this->ok('User fetched successful.', new UserResource($request->user()));
     }
 }
