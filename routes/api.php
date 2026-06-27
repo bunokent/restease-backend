@@ -28,7 +28,10 @@ Route::get('/meta/roles', [ApiController::class, 'getRoles']);
 //     Route::post('/service-package/create', [PlanController::class, 'createServicePackage']);
 // });
 
-Route::post('/service-package/create', [PlanController::class, 'createServicePackage']);
-Route::patch('/service-package/{id}/update', [PlanController::class, 'updateServicePackage']);
-Route::patch('/service-package/{id}/status/{status}', [PlanController::class, 'updateServicePackageStatus']);
-Route::patch('/service-package/inclusion/{id}/update', [PlanController::class, 'updateInclusion']);
+Route::prefix('plan/service-package')->group(function () {
+    Route::post('/create', [PlanController::class, 'createServicePackage']);
+    Route::patch('/{id}/update', [PlanController::class, 'updateServicePackage']);
+    Route::patch('/{id}/status/{status}', [PlanController::class, 'updateServicePackageStatus']);
+    Route::patch('/inclusion/{id}/update', [PlanController::class, 'updateInclusion']);
+    Route::post('/add-inclusion/{id}', [PlanController::class, 'addInclusion']);
+});
