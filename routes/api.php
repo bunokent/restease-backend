@@ -3,25 +3,29 @@
 use App\Http\Controllers\ApiController;
 use App\Http\Controllers\HRController;
 use App\Http\Controllers\PlanController;
-use App\Http\Controllers\UserController;
+use App\Http\Controllers\AuthController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth')->group(function () {
-    Route::post('/validate', [UserController::class, 'validateSetupLink']);
-    Route::post('/forgot-password', [UserController::class, 'updatePassword']);
-    Route::post('/setup', [UserController::class, 'updatePassword'])->name('user.setup');
-    Route::post('/request-reset', [UserController::class, 'requestPasswordReset'])->name('user.forgot_password');
-    Route::post('/login', [UserController::class, 'loginUser']);
+    Route::get('/validate', [AuthController::class, 'validateSetupLink']);
+    Route::post('/setup', [AuthController::class, 'updatePassword'])->name('user.setup');
+    Route::post('/forgot-password', [AuthController::class, 'requestPasswordReset'])->name('user.forgot_password');
+    Route::patch('/forgot-password', [AuthController::class, 'updatePassword']);
 
-    Route::post('/logout', [UserController::class, 'logoutUser'])->middleware('auth:sanctum');
-    Route::get('/user', [UserController::class, 'getUser'])->middleware('auth:sanctum');
+    Route::post('/login', [AuthController::class, 'loginUser']);
+
+    Route::post('/logout', [AuthController::class, 'logoutUser'])->middleware('auth:sanctum');
+    Route::get('/user', [AuthController::class, 'getUser'])->middleware('auth:sanctum');
 });
 
-Route::middleware('auth:sanctum')->prefix('employee')->group(function () {
+Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
+    Route::get('/', [HRController::class, 'getEmployees']);
+    Route::get('/{id}', [HRController::class, 'getEmployee']);
     Route::post('/create', [HRController::class, 'createEmployee']);
 });
 
 Route::get('/meta/roles', [ApiController::class, 'getRoles']);
+Route::get('/meta/role-permissions', [HRController::class, 'getRolePermissions']);
 
 // Psyche
 // Route::middleware('auth:sanctum')->prefix('plan')->group(function () {

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable('name')]
+#[Fillable(['name', 'created_at'])]
 class Role extends Model
 {
     const UPDATED_AT = null;
@@ -21,8 +21,13 @@ class Role extends Model
         );
     }
 
-    public function employees(): BelongsToMany
+    public function users(): BelongsToMany
     {
-        return $this->belongsToMany(Employee::class, 'employee_roles');
+        return $this->belongsToMany(User::class, 'employee_roles');
+    }
+
+    public function permissions(): BelongsToMany
+    {
+        return $this->belongsToMany(Permission::class, 'role_permissions');
     }
 }
