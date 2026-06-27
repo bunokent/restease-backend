@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ApiController;
 use App\Http\Controllers\HRController;
+use App\Http\Controllers\PlanController;
 use App\Http\Controllers\AuthController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,3 +26,16 @@ Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
 
 Route::get('/meta/roles', [ApiController::class, 'getRoles']);
 Route::get('/meta/role-permissions', [HRController::class, 'getRolePermissions']);
+
+// Psyche
+// Route::middleware('auth:sanctum')->prefix('plan')->group(function () {
+//     Route::post('/service-package/create', [PlanController::class, 'createServicePackage']);
+// });
+
+Route::prefix('plan/service-package')->group(function () {
+    Route::post('/create', [PlanController::class, 'createServicePackage']);
+    Route::patch('/{id}/update', [PlanController::class, 'updateServicePackage']);
+    Route::patch('/{id}/status/{status}', [PlanController::class, 'updateServicePackageStatus']);
+    Route::patch('/inclusion/{id}/update', [PlanController::class, 'updateInclusion']);
+    Route::post('/add-inclusion/{id}', [PlanController::class, 'addInclusion']);
+});
