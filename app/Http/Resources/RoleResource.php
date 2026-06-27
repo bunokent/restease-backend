@@ -22,6 +22,8 @@ class RoleResource extends JsonResource
                 Roles::PropertyCustodian->value => 'Property Custodian',
                 default => ucfirst($this->name)
             },
+
+            'permissions' => PermissionResource::collection($this->whenLoaded('permissions'))
         ];
     }
 }

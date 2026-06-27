@@ -37,6 +37,14 @@ class Employee extends Model
         return $this->roles()->where('id', $roleId)->exists();
     }
 
+    public function hasRoleName(string $roleName): bool {
+        if ($this->relationLoaded('roles')) {
+            return $this->roles->contains('name', $roleName);
+        }
+
+        return $this->roles()->where('name', $roleName)->exists();
+    }
+
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(Role::class, 'employee_roles');
