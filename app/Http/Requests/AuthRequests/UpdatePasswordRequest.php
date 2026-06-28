@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Requests\UserRequests;
+namespace App\Http\Requests\AuthRequests;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;

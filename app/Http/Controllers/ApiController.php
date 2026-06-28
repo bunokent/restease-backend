@@ -87,6 +87,11 @@ class ApiController
         return $this->decide_response($message ?? 'Not Found', null, Response::HTTP_NOT_FOUND);
     }
 
+    protected function internalServerError(?string $message = null): JsonResponse
+    {
+        return  $this->decide_response($message ?? 'Internal Server Error', null, Response::HTTP_INTERNAL_SERVER_ERROR);
+    }
+
     /**
      *  =============== META REQUESTS  ===============
      */

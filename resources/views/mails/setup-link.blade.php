@@ -81,7 +81,11 @@
                                             <tr>
                                                 @foreach($roles as $role)
                                                     <td style="background-color: #f3f4f6; border-radius: 20px; padding: 6px 16px; font-size: 20px; font-weight: 800; color: #374151; display: inline-block; margin: 2px 4px;">
-                                                        {{ ucfirst($role) }}
+                                                        @if($role === 'hr_personnel')
+                                                            HR Personnel
+                                                       @else
+                                                            {{ ucwords(str_replace('_', ' ', $role)) }}
+                                                        @endif
                                                     </td>
                                                 @endforeach
                                             </tr>
