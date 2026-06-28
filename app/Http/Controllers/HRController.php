@@ -2,15 +2,23 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\GenerateToken;
+use App\Actions\SendVerificationEmail;
 use App\Enums\Roles;
-use App\Http\Requests\EmployeeRequests\CreateEmployeeRequest;
+use App\Http\Requests\HRISRequests\CreateEmployeeRequest;
+use App\Http\Requests\HRISRequests\VerifyEmailRequest;
 use App\Http\Resources\RoleResource;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Http\Resources\EmployeeResource;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Throwable;
 
 class HRController extends ApiController
 {
@@ -60,9 +68,7 @@ class HRController extends ApiController
 
     public function getRolePermissions(): JsonResponse
     {
-        $rolePermissions = Role::with(['permissions' => function($query) {
-            $query->select('id', 'name');
-        }])->get();
+        $rolePermissions = Role::with('permissions:id,name')->get();
 
         return $this->ok(
             'Roles & Permissions successfully fetched',
@@ -74,45 +80,66 @@ class HRController extends ApiController
      * ========== POST REQUESTS ==========
      */
 
-    public function createEmployee(CreateEmployeeRequest $request) {
-
-    }
 
     /**
-     * ========== HELPER FUNCTIONS ==========
+     * Add new Employee
      */
-
-    /**
-     * Create Employee
-     *
-     * @param array{
-     * email: string,
-     * f_name: string,
-     * l_name: string,
-     * m_name: string,
-     * sex: string,
-     * dob: string,
-     * civil_status: string,
-     * contact_number: string,
-     * address: string,
-     * roles: array,
-     * } $employeeData
-     */
-    public function create(string $userId, array $employeeData): Employee
+    public function createEmployee(
+        CreateEmployeeRequest $request,
+        GenerateToken $generateToken,
+        SendVerificationEmail $sendVerificationEmail
+    ): JsonResponse
     {
-        $phone = phone(trim(strtolower($employeeData['contact_number'])), 'PH');
+        $employeeData = $request->validated();
+        $employee = null;
+        $user = null;
 
-        return Employee::create([
-            'user_id' => $userId,
-            'f_name' => strtolower(trim($employeeData['f_name'])),
-            'l_name' => strtolower(trim($employeeData['l_name'])),
-            'm_name' => strtolower(trim($employeeData['m_name'])),
-            'sex' => strtolower(trim($employeeData['sex'])),
-            'dob' => Carbon::parse($employeeData['dob'])->format('Y-m-d'),
-            'civil_status' => strtolower(trim($employeeData['civil_status'])),
-            'contact_number' => $phone->formatE164(),
-            'address' => strtolower(trim($employeeData['address'])),
-        ]);
+        try {
+            DB::transaction(function() use($employeeData, &$employee, &$user) {
+                $tmpPass = Str::random(64);
+                $user = User::create([
+                    "email" => $employeeData['email'],
+                    "password" => Hash::make($tmpPass)
+                ]);
+
+                $phone = phone($employeeData['contact_number'], 'PH');
+                $employee = Employee::create([
+                    'user_id' => $user->id,
+                    'f_name' => strtolower(trim($employeeData['f_name'])),
+                    'l_name' => strtolower(trim($employeeData['l_name'])),
+                    'm_name' => strtolower(trim($employeeData['m_name'])),
+                    'sex' => strtolower(trim($employeeData['sex'])),
+                    'dob' => Carbon::parse($employeeData['dob'])->format('Y-m-d'),
+                    'civil_status' => strtolower(trim($employeeData['civil_status'])),
+                    'contact_number' => $phone->formatE164(),
+                    'address' => strtolower(trim($employeeData['address'])),
+                ]);
+
+                $rolesData = array_map(fn($role) => [
+                    'role_id' => $role,
+                    'employee_id' => $employee->id
+                ], $employeeData['roles']);
+
+                $permissionsData = array_map(fn($permission) => [
+                    'permission_id' => $permission,
+                    'user_id' => $user->id
+                ], $employeeData['permissions']);
+
+                DB::table('employee_roles')->insert($rolesData);
+                DB::table('user_permissions')->insert($permissionsData);
+            });
+        } catch (Throwable $error) {
+            // for debugging purpose
+            return $this->dump($error->getMessage());
+        }
+
+        $token = $generateToken->execute($user, 'setup');
+
+        $employee->load('roles');
+        $roles = $employee->roles->pluck('name')->toArray();
+
+        $sendVerificationEmail->execute($user, $token, $roles);
+
+        return $this->created('Employee added successfully.', new EmployeeResource($employee));
     }
-
 }

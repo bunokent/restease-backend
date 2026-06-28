@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Employee;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -17,7 +18,10 @@ class UserResource extends JsonResource
         return [
             'id' => $this->id,
             'email' => $this->email,
-            'active_role' => $this->active_role
+            'active_role' => $this->active_role,
+
+            'employee' => $this->whenLoaded('employee'),
+            'permissions' => new PermissionResource($this->whenLoaded('permissions')),
         ];
     }
 }

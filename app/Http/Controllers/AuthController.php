@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\UserRequests\LoginUserRequest;
-use App\Http\Requests\UserRequests\PasswordResetLinkRequest;
-use App\Http\Requests\UserRequests\UpdatePasswordRequest;
+use App\Actions\GenerateToken;
+use App\Actions\SendVerificationEmail;
+use App\Http\Requests\AuthRequests\LoginUserRequest;
+use App\Http\Requests\AuthRequests\PasswordResetLinkRequest;
+use App\Http\Requests\AuthRequests\UpdatePasswordRequest;
+use App\Http\Requests\HRISRequests\VerifyEmailRequest;
+use App\Http\Resources\RoleResource;
 use App\Http\Resources\UserResource;
 use App\Models\Employee;
 use App\Models\Role;
@@ -23,14 +27,24 @@ class AuthController extends ApiController
     /**
      * ========== GET REQUESTS ==========
      */
+
+    /**
+     * Get current user info
+     */
     public function getUser(Request $request): JsonResponse {
-        return $this->ok("User fetched successful.", new UserResource($request->user()));
+        $user = $request->user();
+        $user->load('employee:id,f_name,l_name,m_name,user_id');
+
+        return $this->ok("User fetched successful.", new UserResource($user));
     }
 
     /**
      * ========== POST REQUESTS ==========
      */
 
+    /**
+     * Login user
+     */
     public function loginUser(LoginUserRequest $request): JsonResponse
     {
         $loginData = $request->validated();
@@ -67,6 +81,9 @@ class AuthController extends ApiController
         return $this->ok("Login successful.", $token);
     }
 
+    /**
+     * Logout current user
+     */
     public function logoutUser(): JsonResponse
     {
         Auth::guard('web')->logout();
@@ -77,9 +94,34 @@ class AuthController extends ApiController
         return $this->noContent();
     }
 
-    public function requestPasswordReset(PasswordResetLinkRequest $request): JsonResponse
+    /**
+     * Send verification link to the employee email
+     */
+    public function verifyEmail(
+        VerifyEmailRequest $request,
+        GenerateToken $generateToken,
+        SendVerificationEmail $sendVerificationEmail,
+    ): JsonResponse
     {
-        $email = ($request->validated())['email'];
+        $email = $request->validated()['email'];
+
+        $user = User::with("employee.roles:id,name")->where('email', $email)->first();
+
+        $token = $generateToken->execute($user, 'setup');
+
+        $roles = $user->employee->roles->pluck('name')->toArray();
+
+        $sendVerificationEmail->execute($user, $token, $roles);
+
+        return $this->ok('Verification link has been sent.');
+    }
+
+    /**
+     * Forgot Password
+     */
+    public function requestPasswordReset(PasswordResetLinkRequest $request, GenerateToken $generateToken): JsonResponse
+    {
+        $email = $request->validated()['email'];
         $user = User::where('email', $email)->first();
 
         if (! $user) {
@@ -92,14 +134,17 @@ class AuthController extends ApiController
             ->whereNull('used_at')
             ->update(['expires_at' => now()]);
 
-        $token = $this->generateToken($user->id, 'forgot_password');
+        $token = $generateToken->execute($user, 'forgot_password');
 
         $verificationLink = route('user.forgot_password', ['token' => $token]);
 
         return $this->ok('Please check your email for password reset link.', ['verification_link' => $verificationLink]);
     }
 
-    public function validateSetupLink(Request $request): JsonResponse
+    /**
+     * Validate both setup and forgot password token via link parameter
+     */
+    public function validateLink(Request $request): JsonResponse
     {
         $token = $request->query('token');
         $userToken = UserToken::where('token', $token)->where('expires_at', '>', now())->whereNull('used_at')->first();
@@ -111,6 +156,9 @@ class AuthController extends ApiController
         return $this->noContent();
     }
 
+    /**
+     * Update the current user password
+     */
     public function updatePassword(UpdatePasswordRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -139,28 +187,6 @@ class AuthController extends ApiController
     /**
      * ========== HELPER FUNCTIONS ==========
      */
-    public function generateToken(string $id, string $tokenType): ?string
-    {
-        $user = User::find($id);
-
-        if (! $user) {
-            return null;
-        }
-
-        do {
-            $token = Str::random(64);
-        } while (UserToken::where('token', $token)->exists());
-
-        UserToken::create([
-            'user_id' => $user->id,
-            'token' => $token,
-            'type' => strtolower(trim($tokenType)),
-            'expires_at' => now()->addMinutes(30),
-        ]);
-
-        return $token;
-    }
-
     public function resetPassword(string $id, string $password): ?User
     {
         $user = User::find($id);

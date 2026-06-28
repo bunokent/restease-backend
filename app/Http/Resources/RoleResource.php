@@ -19,8 +19,7 @@ class RoleResource extends JsonResource
             'id' => $this->id,
             'name' => match ($this->name) {
                 Roles::HRPersonnel->value => 'HR Personnel',
-                Roles::PropertyCustodian->value => 'Property Custodian',
-                default => ucfirst($this->name)
+                default => ucwords(str_replace('_', ' ', $this->name))
             },
 
             'permissions' => PermissionResource::collection($this->whenLoaded('permissions'))

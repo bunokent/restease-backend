@@ -3,28 +3,24 @@
 namespace App\Mail;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
-class SetupLink extends Mailable
+class SetupEmail extends Mailable
 {
     use Queueable, SerializesModels;
-
-    public string $url;
-
-    public array $roles;
 
     /**
      * Create a new message instance.
      */
-    public function __construct(string $url, array $roles)
-    {
-        $this->url = $url;
-        $this->roles = $roles;
-    }
+    public function __construct(
+        public string $url,
+        public array $roles
+    ) {}
 
     /**
      * Get the message envelope.
@@ -32,7 +28,7 @@ class SetupLink extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Employee Account Setup Link',
+            subject: 'St. William - Email Verification',
         );
     }
 

@@ -1,13 +1,11 @@
 <?php
 
-namespace App\Http\Requests\UserRequests;
+namespace App\Http\Requests\HRISRequests;
 
-use App\Enums\Roles;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rules\Enum;
 
-class LoginUserRequest extends FormRequest
+class VerifyEmailRequest extends FormRequest
 {
     /**
      * Determine if the user is authorized to make this request.
@@ -25,9 +23,7 @@ class LoginUserRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'email'],
-            'password' => ['required', 'string'],
-            'role' => ['required', 'integer'],
+            'email' => ['required', 'email', 'exists:users,email']
         ];
     }
 }
