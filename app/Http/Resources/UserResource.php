@@ -17,7 +17,9 @@ class UserResource extends JsonResource
         return [
             'id' => $this->id,
             'email' => $this->email,
-            'active_role' => $this->active_role
+            'active_role' => $this->active_role,
+
+            'permissions' => new PermissionResource($this->whenLoaded('permissions'))
         ];
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Actions\GenerateToken;
 use App\Http\Requests\UserRequests\LoginUserRequest;
 use App\Http\Requests\UserRequests\PasswordResetLinkRequest;
 use App\Http\Requests\UserRequests\UpdatePasswordRequest;
@@ -77,7 +78,7 @@ class AuthController extends ApiController
         return $this->noContent();
     }
 
-    public function requestPasswordReset(PasswordResetLinkRequest $request): JsonResponse
+    public function requestPasswordReset(PasswordResetLinkRequest $request, GenerateToken $generateToken): JsonResponse
     {
         $email = ($request->validated())['email'];
         $user = User::where('email', $email)->first();
@@ -92,7 +93,7 @@ class AuthController extends ApiController
             ->whereNull('used_at')
             ->update(['expires_at' => now()]);
 
-        $token = $this->generateToken($user->id, 'forgot_password');
+        $token = $generateToken->execute($user, 'forgot_password');
 
         $verificationLink = route('user.forgot_password', ['token' => $token]);
 
@@ -139,28 +140,6 @@ class AuthController extends ApiController
     /**
      * ========== HELPER FUNCTIONS ==========
      */
-    public function generateToken(string $id, string $tokenType): ?string
-    {
-        $user = User::find($id);
-
-        if (! $user) {
-            return null;
-        }
-
-        do {
-            $token = Str::random(64);
-        } while (UserToken::where('token', $token)->exists());
-
-        UserToken::create([
-            'user_id' => $user->id,
-            'token' => $token,
-            'type' => strtolower(trim($tokenType)),
-            'expires_at' => now()->addMinutes(30),
-        ]);
-
-        return $token;
-    }
-
     public function resetPassword(string $id, string $password): ?User
     {
         $user = User::find($id);

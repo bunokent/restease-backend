@@ -95,4 +95,14 @@ class ApiController
         $roles = Role::all();
         return $this->ok("Roles retrieved successfully.", RoleResource::collection($roles));
     }
+
+    /**
+     *  =============== DEBUG REQUESTS  ===============
+     */
+    public function dump(mixed $data): JsonResponse
+    {
+        return response()->json([
+            'data' => $data
+        ]);
+    }
 }

@@ -35,6 +35,8 @@ class CreateEmployeeRequest extends FormRequest
             'address' => ['required', 'string', 'max:255'],
             'roles' => ['required', 'array'],
             'roles.*' => ['integer', 'exists:roles,id'],
+            'permissions' => ['required', 'array'],
+            'permissions.*' => ['integer', 'exists:permissions,id'],
         ];
     }
 
