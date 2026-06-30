@@ -6,7 +6,6 @@ use App\Actions\GenerateToken;
 use App\Actions\SendVerificationEmail;
 use App\Enums\Roles;
 use App\Http\Requests\HRISRequests\CreateEmployeeRequest;
-use App\Http\Requests\HRISRequests\VerifyEmailRequest;
 use App\Http\Resources\RoleResource;
 use App\Models\Employee;
 use App\Models\Role;
@@ -119,18 +118,21 @@ class HRController extends ApiController
                     'role_id' => $role,
                     'employee_id' => $employee->id
                 ], $employeeData['roles']);
-
-                $permissionsData = array_map(fn($permission) => [
-                    'permission_id' => $permission,
-                    'user_id' => $user->id
-                ], $employeeData['permissions']);
-
                 DB::table('employee_roles')->insert($rolesData);
-                DB::table('user_permissions')->insert($permissionsData);
+
+                if (array_key_exists('permissions', $employeeData)) {
+                    $permissionsData = array_map(fn($permission) => [
+                        'permission_id' => $permission,
+                        'user_id' => $user->id
+                    ], $employeeData['permissions']);
+
+                    DB::table('user_permissions')->insert($permissionsData);
+                }
+
             });
         } catch (Throwable $error) {
             // for debugging purpose
-            return $this->dump($error->getMessage());
+            \Illuminate\Log\log($error);
         }
 
         $token = $generateToken->execute($user, 'setup');

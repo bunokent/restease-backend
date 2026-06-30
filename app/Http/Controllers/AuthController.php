@@ -10,17 +10,14 @@ use App\Http\Requests\AuthRequests\LoginUserRequest;
 use App\Http\Requests\AuthRequests\PasswordResetLinkRequest;
 use App\Http\Requests\AuthRequests\UpdatePasswordRequest;
 use App\Http\Requests\HRISRequests\VerifyEmailRequest;
-use App\Http\Resources\RoleResource;
 use App\Http\Resources\UserResource;
 use App\Models\Employee;
-use App\Models\Role;
 use App\Models\User;
 use App\Models\UserToken;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 
 class AuthController extends ApiController
 {
@@ -65,14 +62,12 @@ class AuthController extends ApiController
             return $this->unauthorized('Invalid credentials.');
         }
 
-        $role = Role::find($loginData['role']);
-
-        if (! $employee->hasRole($loginData['role']) || !$role) {
+        if (! $employee->hasRoleName($loginData['role'])) {
             Auth::logout();
             return $this->unauthorized('Invalid credentials.');
         }
 
-        $employee->user->update(['active_role' => $role->name]);
+        $employee->user->update(['active_role' => $loginData['role']]);
 
         session()->regenerate();
 

@@ -27,7 +27,7 @@ class LoginUserRequest extends FormRequest
         return [
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
-            'role' => ['required', 'integer'],
+            'role' => ['required', 'string', 'max:25'],
         ];
     }
 }

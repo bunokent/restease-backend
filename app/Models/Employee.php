@@ -29,14 +29,6 @@ class Employee extends Model
 
     const UPDATED_AT = null;
 
-    public function hasRole(int $roleId): bool {
-        if ($this->relationLoaded('roles')) {
-            return $this->roles->contains('id', $roleId);
-        }
-
-        return $this->roles()->where('id', $roleId)->exists();
-    }
-
     public function hasRoleName(string $roleName): bool {
         if ($this->relationLoaded('roles')) {
             return $this->roles->contains('name', $roleName);
