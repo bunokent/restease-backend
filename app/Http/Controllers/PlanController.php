@@ -4,47 +4,63 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\PlanRequests\CreateClientRequest;
 use App\Http\Requests\PlanRequests\CreateInclusionRequest;
 use App\Http\Requests\PlanRequests\CreateServicePackageRequest;
 use App\Http\Requests\PlanRequests\UpdateInclusionRequest;
 use App\Http\Requests\PlanRequests\UpdateServicePackageRequest;
+use App\Http\Resources\ClientResource;
 use App\Http\Resources\InclusionResource;
 use App\Http\Resources\ServicePackageResource;
+use App\Models\Client;
 use App\Models\Inclusion;
 use App\Models\ServicePackage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class PlanController extends ApiController
 {
+    /**
+     * ======== SERVICE PACKAGE MANAGEMENT =======
+     * */
+
     // Create Service Package
     public function createServicePackage(CreateServicePackageRequest $request): JsonResponse
     {
         $data = $request->validated();
 
-        $response = DB::transaction(function () use ($data) {
-            $servicePackageData = collect($data)
-                ->except('inclusions')
-                ->toArray();
+        try {
+            $result = DB::transaction(function () use ($data) {
+                $servicePackageData = collect($data)
+                    ->except('inclusions')
+                    ->toArray();
 
-            $servicePackage = ServicePackage::create($servicePackageData);
+                $servicePackage = ServicePackage::create($servicePackageData);
 
-            $inclusions = [];
+                $inclusions = [];
 
-            foreach ($data['inclusions'] as $inclusion) {
-                $inclusions[] = Inclusion::create([
-                    ...$inclusion,
-                    'service_package_id' => $servicePackage->id,
-                ]);
-            }
+                foreach ($data['inclusions'] as $inclusion) {
+                    $inclusions[] = Inclusion::create([
+                        ...$inclusion,
+                        'service_package_id' => $servicePackage->id,
+                    ]);
+                }
 
-            return $this->created('Service Package created successfully', [
-                'service_package' => new ServicePackageResource($servicePackage),
-                'inclusions' => InclusionResource::collection($inclusions),
-            ]);
-        });
+                return [
+                    'servicePackage' => $servicePackage,
+                    'inclusions' => $inclusions,
+                ];
+            });
 
-        return $this->ok('Service Package created successfully');
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+
+        return $this->created('Service Package created successfully', [
+            'service_package' => new ServicePackageResource($result['servicePackage']),
+            'inclusions' => InclusionResource::collection($result['inclusions']),
+        ]);
     }
 
     // Update Service Package
@@ -125,4 +141,27 @@ class PlanController extends ApiController
             new InclusionResource($inclusion)
         );
     }
+
+    /**
+     * ===== CLIENT DATA MANAGEMENT =====
+     **/
+
+    // Add Client Data
+    public function createClient(CreateClientRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        try {
+            $client = Client::create($data);
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+
+        return $this->created('Client created successfully', [
+            'client' => new ClientResource($client),
+        ]);
+    }
+
+    // Update Client Data
+    public function updateClient(CreateClientRequest $request): JsonResponse {}
 }
