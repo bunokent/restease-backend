@@ -30,4 +30,9 @@ class ServicePackage extends Model
     {
         return $this->hasMany(Inclusion::class);
     }
+
+    public function client_packages(): HasMany
+    {
+        return $this->hasMany(ClientPackage::class);
+    }
 }

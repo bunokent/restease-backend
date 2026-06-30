@@ -1,9 +1,9 @@
 <?php
 
 use App\Http\Controllers\ApiController;
+use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HRController;
 use App\Http\Controllers\PlanController;
-use App\Http\Controllers\AuthController;
 use Illuminate\Support\Facades\Route;
 
 /**
@@ -13,7 +13,6 @@ use Illuminate\Support\Facades\Route;
  *
  * ============================================
  */
-
 
 /**
  * ★─────── Authentication ───────★
@@ -31,7 +30,6 @@ Route::prefix('auth')->group(function () {
     Route::get('/user', [AuthController::class, 'getUser'])->middleware('auth:sanctum');
 });
 
-
 /**
  * ★─────── HRIS ───────★
  */
@@ -40,7 +38,6 @@ Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
     Route::get('/{id}', [HRController::class, 'getEmployee']);
     Route::post('/create', [HRController::class, 'createEmployee']);
 });
-
 
 /**
  * ★─────── METADATA ROUTES ───────★
@@ -67,4 +64,8 @@ Route::prefix('plan/service-package')->group(function () {
     Route::patch('/{id}/status/{status}', [PlanController::class, 'updateServicePackageStatus']);
     Route::patch('/inclusion/{id}/update', [PlanController::class, 'updateInclusion']);
     Route::post('/add-inclusion/{id}', [PlanController::class, 'addInclusion']);
+});
+
+Route::prefix('plan/client')->group(function () {
+    Route::post('/create', [PlanController::class, 'createClient']);
 });
