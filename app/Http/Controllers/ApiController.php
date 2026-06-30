@@ -107,7 +107,7 @@ class ApiController
     public function dump(mixed $data): JsonResponse
     {
         return response()->json([
-            'data' => $data
+            'debug' => $data
         ]);
     }
 }
