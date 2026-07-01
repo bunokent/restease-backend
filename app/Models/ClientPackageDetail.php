@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable([
     'client_package_id',
     'client_id',
-    'beneficiary_id',
     'mode_of_payment',
     'start_date',
     'end_date',
@@ -18,7 +17,7 @@ class ClientPackageDetail extends Model
 {
     const UPDATED_AT = null;
 
-    public function client_package()
+    public function clientPackage()
     {
         return $this->belongsTo(ClientPackage::class);
     }
@@ -28,8 +27,8 @@ class ClientPackageDetail extends Model
         return $this->belongsTo(Client::class);
     }
 
-    public function beneficiary()
+    public function beneficiaries()
     {
-        return $this->belongsTo(Beneficiary::class);
+        return $this->hasMany(Beneficiary::class);
     }
 }

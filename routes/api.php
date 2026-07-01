@@ -67,5 +67,8 @@ Route::prefix('plan/service-package')->group(function () {
 });
 
 Route::prefix('plan/client')->group(function () {
+    Route::get('/s', [PlanController::class, 'getClients']);
+    Route::get('/{id}', [PlanController::class, 'getClient']);
     Route::post('/create', [PlanController::class, 'createClient']);
+    Route::patch('/{id}/update', [PlanController::class, 'updateClient']);
 });

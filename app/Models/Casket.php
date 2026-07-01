@@ -19,8 +19,8 @@ class Casket extends Model
 {
     const UPDATED_AT = null;
 
-    public function service_package(): HasOne
+    public function servicePackage(): HasOne
     {
-        return $this->hasOne(Service_Package::class);
+        return $this->hasOne(ServicePackage::class);
     }
 }
