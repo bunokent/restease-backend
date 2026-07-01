@@ -6,7 +6,8 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable([
-    'beneficiary_name',
+    'client_package_detail_id',
+    'name',
     'beneficiary_birthdate',
     'beneficiary_relationship',
 ])]
@@ -15,8 +16,8 @@ class Beneficiary extends Model
 {
     const UPDATED_AT = null;
 
-    public function client_package_details()
+    public function clientPackageDetail()
     {
-        return $this->hasMany(ClientPackageDetail::class);
+        return $this->belongsTo(ClientPackageDetail::class);
     }
 }

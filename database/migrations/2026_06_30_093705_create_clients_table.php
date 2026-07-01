@@ -33,24 +33,25 @@ return new class extends Migration
             $table->timestamp('created_at')->useCurrent();
         });
 
+        Schema::create('client_package_details', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('client_package_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('client_id')->constrained()->cascadeOnDelete();
+            $table->enum('mode_of_payment', ['monthly', 'annually', 'quarterly', 'one_time_payment'])->default('monthly');
+            $table->timestamp('start_date');
+            $table->timestamp('end_date');
+            $table->timestamp('created_at')->useCurrent();
+        });
+
         Schema::create('beneficiaries', function (Blueprint $table) {
             $table->id();
+            $table->foreignId('client_package_detail_id')->constrained()->cascadeOnDelete();
             $table->string('name');
             $table->timestamp('beneficiary_birthdate');
             $table->string('beneficiary_relationship');
             $table->timestamp('created_at')->useCurrent();
         });
 
-        Schema::create('client_package_details', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('client_package_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('client_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('beneficiary_id')->constrained()->cascadeOnDelete();
-            $table->enum('mode_of_payment', ['monthly', 'annually', 'quarterly', 'one_time_payment'])->default('monthly');
-            $table->timestamp('start_date');
-            $table->timestamp('end_date');
-            $table->timestamp('created_at')->useCurrent();
-        });
     }
 
     /**

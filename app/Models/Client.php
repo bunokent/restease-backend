@@ -21,7 +21,7 @@ class Client extends Model
 {
     const UPDATED_AT = null;
 
-    public function client_package_details()
+    public function clientPackageDetails()
     {
         return $this->hasMany(ClientPackageDetail::class);
     }

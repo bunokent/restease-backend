@@ -16,12 +16,12 @@ class ClientPackage extends Model
 {
     const UPDATED_AT = null;
 
-    public function service_package()
+    public function servicePackage()
     {
         return $this->belongsTo(ServicePackage::class);
     }
 
-    public function client_package_detail(): HasMany
+    public function clientPackageDetail(): HasMany
     {
         return $this->hasMany(ClientPackageDetail::class);
     }
