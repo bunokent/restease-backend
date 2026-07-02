@@ -6,17 +6,21 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\PlanRequests\CreateClientRequest;
 use App\Http\Requests\PlanRequests\CreateInclusionRequest;
+use App\Http\Requests\PlanRequests\CreatePaymentInvoiceRequest;
 use App\Http\Requests\PlanRequests\CreateServicePackageRequest;
+use App\Http\Requests\PlanRequests\UpdateClientRequest;
 use App\Http\Requests\PlanRequests\UpdateInclusionRequest;
 use App\Http\Requests\PlanRequests\UpdateServicePackageRequest;
 use App\Http\Resources\ClientResource;
 use App\Http\Resources\InclusionResource;
+use App\Http\Resources\PaymentInvoiceResource;
 use App\Http\Resources\ServicePackageResource;
 use App\Models\Beneficiary;
 use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\ClientPackageDetail;
 use App\Models\Inclusion;
+use App\Models\PaymentInvoice;
 use App\Models\ServicePackage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -273,6 +277,38 @@ class PlanController extends ApiController
 
         $client->save();
 
-        return $this->ok('Client updated successfully');
+        return $this->ok('Client updated successfully',
+            new ClientResource($client)
+        );
+    }
+
+    /**
+     * ===== CLIENT PACKAGE MANAGEMENT =====
+     **/
+    public function createPaymentInvoice(int $id, CreatePaymentInvoiceRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        $clientPackage = ClientPackage::find($id);
+
+        if (! $clientPackage) {
+            return $this->notFound('Client package not found');
+        }
+
+        $paymentInvoice = PaymentInvoice::create([
+            'client_package_id' => $clientPackage->id,
+            'inv_number' => 'INV-'.now()->format('YmdHis'),
+            'inv_date' => $data['inv_date'],
+            'due_date' => $data['due_date'] ?? null,
+            'status' => $data['status'] ?? 'pending',
+            'sub_total' => $data['sub_total'],
+            'tax_amount' => $data['tax_amount'],
+            'total_amount' => $data['total_amount'],
+            'payment_method' => $data['payment_method'],
+        ]);
+
+        return $this->created('Payment invoice created successfully', [
+            'payment_invoice' => new PaymentInvoiceResource($paymentInvoice),
+        ]);
     }
 }
