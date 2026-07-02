@@ -52,12 +52,6 @@ Route::get('/meta/role-permissions', [HRController::class, 'getRolePermissions']
  *
  * ============================================
  */
-
-// Psyche
-// Route::middleware('auth:sanctum')->prefix('plan')->group(function () {
-//     Route::post('/service-package/create', [PlanController::class, 'createServicePackage']);
-// });
-
 Route::prefix('plan/service-package')->group(function () {
     Route::post('/create', [PlanController::class, 'createServicePackage']);
     Route::patch('/{id}/update', [PlanController::class, 'updateServicePackage']);
@@ -66,9 +60,21 @@ Route::prefix('plan/service-package')->group(function () {
     Route::post('/add-inclusion/{id}', [PlanController::class, 'addInclusion']);
 });
 
+/**
+ * ============================================
+ *
+ * PSYCHE ROUTES
+ *
+ * ============================================
+ */
+
+/**
+ * ★─────── Plan Subscription Management System  ───────★
+ */
 Route::prefix('plan/client')->group(function () {
     Route::get('/s', [PlanController::class, 'getClients']);
     Route::get('/{id}', [PlanController::class, 'getClient']);
     Route::post('/create', [PlanController::class, 'createClient']);
     Route::patch('/{id}/update', [PlanController::class, 'updateClient']);
+    Route::post('/{id}/create-payment-invoice', [PlanController::class, 'createPaymentInvoice']);
 });
