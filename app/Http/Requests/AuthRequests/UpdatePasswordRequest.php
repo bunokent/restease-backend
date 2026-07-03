@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\AuthRequests;
 
+use App\Enums\TokenType;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
 class UpdatePasswordRequest extends FormRequest
@@ -25,6 +27,7 @@ class UpdatePasswordRequest extends FormRequest
     {
         return [
             'token' => ['required', 'string'],
+            'token_type' => ['required', Rule::enum(TokenType::class)],
             'password' => ['required', 'confirmed', Password::min(6)->numbers()->symbols()],
         ];
     }

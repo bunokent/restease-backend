@@ -2,12 +2,22 @@
 
 namespace App\Http\Resources;
 
-use App\Enums\Roles;
+use App\Enums\RoleName;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class RoleResource extends JsonResource
 {
+    public function baseFields(): array {
+        return [
+            'id' => $this->id,
+            'name' => match ($this->name) {
+                RoleName::HRPersonnel->value => 'HR Personnel',
+                default => ucwords(str_replace('_', ' ', $this->name))
+            },
+        ];
+    }
+
     /**
      * Transform the resource into an array.
      *
@@ -15,14 +25,6 @@ class RoleResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return [
-            'id' => $this->id,
-            'name' => match ($this->name) {
-                Roles::HRPersonnel->value => 'HR Personnel',
-                default => ucwords(str_replace('_', ' ', $this->name))
-            },
-
-            'permissions' => PermissionResource::collection($this->whenLoaded('permissions'))
-        ];
+        return $this->baseFields();
     }
 }

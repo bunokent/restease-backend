@@ -19,9 +19,9 @@ use Illuminate\Support\Facades\Route;
  * ★─────── Authentication ───────★
  */
 Route::prefix('auth')->group(function () {
-    Route::get('/validate', [AuthController::class, 'validateLink']);
-    Route::post('/setup', [AuthController::class, 'updatePassword'])->name('user.setup');
-    Route::post('/forgot-password', [AuthController::class, 'requestPasswordReset'])->name('user.forgot_password');
+    Route::get('/validate', [AuthController::class, 'validateToken']);
+    Route::post('/update-password', [AuthController::class, 'updatePassword']);
+    Route::post('/forgot-password', [AuthController::class, 'requestPasswordReset']);
     Route::patch('/forgot-password', [AuthController::class, 'updatePassword']);
 
     Route::post('/login', [AuthController::class, 'loginUser']);
@@ -36,9 +36,12 @@ Route::prefix('auth')->group(function () {
  * ★─────── HRIS ───────★
  */
 Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
+    Route::get('/roles',[HRController::class, 'getEmployeeRoles']);
+
     Route::get('/', [HRController::class, 'getEmployees']);
-    Route::get('/{id}', [HRController::class, 'getEmployee']);
     Route::post('/create', [HRController::class, 'createEmployee']);
+    Route::get('/{id}', [HRController::class, 'getEmployee']);
+    Route::patch('/{id}/edit', [HRController::class, 'editEmployee']);
 });
 
 

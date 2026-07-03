@@ -2,7 +2,7 @@
 
 namespace App\Enums;
 
-enum Permissions: string
+enum PermissionName: string
 {
     # ITEM REQUESTS PERMISSIONS
     case CAN_REQUEST_ITEM = 'can.request.item';

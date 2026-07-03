@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\TokenType;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -41,7 +42,7 @@ return new class extends Migration
             $table->foreignUuid('user_id')->constrained('users')->cascadeOnDelete();
 
             $table->string('token')->unique();
-            $table->enum('type', ['forgot_password', 'setup']);
+            $table->enum('type', array_column(TokenType::cases(), 'value'));
             $table->timestamp('expires_at');
             $table->timestamp('used_at')->nullable();
             $table->timestamps();

@@ -2,8 +2,8 @@
 
 namespace Database\Seeders;
 
-use App\Enums\Permissions;
-use App\Enums\Roles;
+use App\Enums\PermissionName;
+use App\Enums\RoleName;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Support\RolePermissionMap;
@@ -26,7 +26,7 @@ class DatabaseSeeder extends Seeder
         $roles = array_map(fn ($case) => [
             'name' => $case->value,
             'created_at' => now(),
-        ], Roles::cases());
+        ], RoleName::cases());
 
         Role::insert($roles);
 
@@ -34,7 +34,7 @@ class DatabaseSeeder extends Seeder
         $permissions = array_map(fn ($permission) => [
             'name' => $permission->value,
             'created_at' => now(),
-        ], Permissions::cases());
+        ], PermissionName::cases());
 
         Permission::insert($permissions);
 

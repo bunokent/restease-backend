@@ -6,11 +6,14 @@ namespace App\Http\Controllers;
 
 use App\Actions\GenerateToken;
 use App\Actions\SendVerificationEmail;
+use App\Enums\TokenType;
 use App\Http\Requests\AuthRequests\LoginUserRequest;
 use App\Http\Requests\AuthRequests\PasswordResetLinkRequest;
 use App\Http\Requests\AuthRequests\UpdatePasswordRequest;
+use App\Http\Requests\AuthRequests\ValidateTokenRequests;
 use App\Http\Requests\HRISRequests\VerifyEmailRequest;
-use App\Http\Resources\UserResource;
+use App\Http\Resources\Auth\UserInfoResource;
+use App\Mail\ForgotPasswordEmail;
 use App\Models\Employee;
 use App\Models\User;
 use App\Models\UserToken;
@@ -18,6 +21,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 
 class AuthController extends ApiController
 {
@@ -30,9 +34,9 @@ class AuthController extends ApiController
      */
     public function getUser(Request $request): JsonResponse {
         $user = $request->user();
-        $user->load('employee:id,f_name,l_name,m_name,user_id');
+        $user->load('employee');
 
-        return $this->ok("User fetched successful.", new UserResource($user));
+        return $this->ok("User fetched successful.", new UserInfoResource($user));
     }
 
     /**
@@ -102,7 +106,7 @@ class AuthController extends ApiController
 
         $user = User::with("employee.roles:id,name")->where('email', $email)->first();
 
-        $token = $generateToken->execute($user, 'setup');
+        $token = $generateToken->execute($user, TokenType::Setup->value);
 
         $roles = $user->employee->roles->pluck('name')->toArray();
 
@@ -124,28 +128,34 @@ class AuthController extends ApiController
         }
 
         UserToken::where('user_id', $user->id)
-            ->where('type', 'forgot_password')
+            ->where('type', TokenType::ForgotPassword->value)
             ->where('expires_at', '>', now())
             ->whereNull('used_at')
             ->update(['expires_at' => now()]);
 
-        $token = $generateToken->execute($user, 'forgot_password');
+        $token = $generateToken->execute($user, TokenType::ForgotPassword->value);
 
-        $verificationLink = route('user.forgot_password', ['token' => $token]);
+        $url = config('app.frontend_url') . '/auth/reset-password?token=' . $token . '&token_type=' . TokenType::ForgotPassword->value;
 
-        return $this->ok('Please check your email for password reset link.', ['verification_link' => $verificationLink]);
+        Mail::to($email)->send(new ForgotPasswordEmail($url));
+
+        return $this->ok("Please check your email for password reset link.");
     }
 
     /**
      * Validate both setup and forgot password token via link parameter
      */
-    public function validateLink(Request $request): JsonResponse
+    public function validateToken(ValidateTokenRequests $request): JsonResponse
     {
-        $token = $request->query('token');
-        $userToken = UserToken::where('token', $token)->where('expires_at', '>', now())->whereNull('used_at')->first();
+        $data = $request->validated();
+
+        $userToken = UserToken::where('token', $data['token'])
+            ->where('type', $data['token_type'])
+            ->where('expires_at', '>', now())
+            ->whereNull('used_at')->first();
 
         if (! $userToken) {
-            return $this->unauthorized('Token missing, invalid, or expired.');
+            return $this->badRequest();
         }
 
         return $this->noContent();
@@ -158,21 +168,17 @@ class AuthController extends ApiController
     {
         $data = $request->validated();
 
-
         $userToken = UserToken::where('token', $data['token'])
+            ->where('type', $data['token_type'])
             ->where('expires_at', '>', now())
             ->whereNull('used_at')
             ->first();
 
         if (! $userToken) {
-            return $this->unauthorized('Invalid or expired token.');
+            return $this->badRequest();
         }
 
-        $user = $this->resetPassword($userToken->user_id, $data['password']);
-
-        if (! $user) {
-            return $this->unauthorized('Invalid or expired token.');
-        }
+        $this->resetPassword($userToken->user_id, $data['password']);
 
         $userToken->update(['used_at' => now()]);
 

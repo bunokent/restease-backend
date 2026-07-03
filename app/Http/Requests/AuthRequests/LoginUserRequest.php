@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests\AuthRequests;
 
-use App\Enums\Roles;
+use App\Enums\RoleName;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Enum;

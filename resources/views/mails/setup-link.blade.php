@@ -73,7 +73,7 @@
                                 </td>
                             </tr>
 
-                            <!-- Roles Badge -->
+                            <!-- RoleName Badge -->
                             @if(isset($roles) && count($roles) > 0)
                                 <tr>
                                     <td align="center" style="padding-bottom: 32px;">
