@@ -1,0 +1,23 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+
+#[Fillable([
+    'client_package_detail_id',
+    'name',
+    'beneficiary_birthdate',
+    'beneficiary_relationship',
+])]
+
+class Beneficiary extends Model
+{
+    const UPDATED_AT = null;
+
+    public function clientPackageDetail()
+    {
+        return $this->belongsTo(ClientPackageDetail::class);
+    }
+}

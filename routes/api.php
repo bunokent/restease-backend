@@ -1,9 +1,9 @@
 <?php
 
 use App\Http\Controllers\ApiController;
+use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HRController;
 use App\Http\Controllers\PlanController;
-use App\Http\Controllers\AuthController;
 use Illuminate\Support\Facades\Route;
 
 /**
@@ -13,7 +13,6 @@ use Illuminate\Support\Facades\Route;
  *
  * ============================================
  */
-
 
 /**
  * ★─────── Authentication ───────★
@@ -30,7 +29,6 @@ Route::prefix('auth')->group(function () {
     Route::get('/user', [AuthController::class, 'getUser'])->middleware('auth:sanctum');
 });
 
-
 /**
  * ★─────── HRIS ───────★
  */
@@ -42,7 +40,6 @@ Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
     Route::get('/{id}', [HRController::class, 'getEmployee']);
     Route::patch('/{id}/edit', [HRController::class, 'editEmployee']);
 });
-
 
 /**
  * ★─────── METADATA ROUTES ───────★
@@ -57,16 +54,29 @@ Route::get('/meta/role-permissions', [HRController::class, 'getRolePermissions']
  *
  * ============================================
  */
-
-// Psyche
-// Route::middleware('auth:sanctum')->prefix('plan')->group(function () {
-//     Route::post('/service-package/create', [PlanController::class, 'createServicePackage']);
-// });
-
 Route::prefix('plan/service-package')->group(function () {
     Route::post('/create', [PlanController::class, 'createServicePackage']);
     Route::patch('/{id}/update', [PlanController::class, 'updateServicePackage']);
     Route::patch('/{id}/status/{status}', [PlanController::class, 'updateServicePackageStatus']);
     Route::patch('/inclusion/{id}/update', [PlanController::class, 'updateInclusion']);
     Route::post('/add-inclusion/{id}', [PlanController::class, 'addInclusion']);
+});
+
+/**
+ * ============================================
+ *
+ * PSYCHE ROUTES
+ *
+ * ============================================
+ */
+
+/**
+ * ★─────── Plan Subscription Management System  ───────★
+ */
+Route::prefix('plan/client')->group(function () {
+    Route::get('/s', [PlanController::class, 'getClients']);
+    Route::get('/{id}', [PlanController::class, 'getClient']);
+    Route::post('/create', [PlanController::class, 'createClient']);
+    Route::patch('/{id}/update', [PlanController::class, 'updateClient']);
+    Route::post('/{id}/create-payment-invoice', [PlanController::class, 'createPaymentInvoice']);
 });
