@@ -10,17 +10,18 @@ use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
-class ForgotPasswordEmail extends Mailable
+class SetupMail extends Mailable
 {
     use Queueable, SerializesModels;
-
 
     /**
      * Create a new message instance.
      */
     public function __construct(
-        public $url,
-    ){}
+        public string $f_name,
+        public string $url,
+        public array $roles
+    ) {}
 
     /**
      * Get the message envelope.
@@ -28,7 +29,7 @@ class ForgotPasswordEmail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Forgot Password Email',
+            subject: 'St. William - Email Verification',
         );
     }
 
@@ -38,7 +39,7 @@ class ForgotPasswordEmail extends Mailable
     public function content(): Content
     {
         return new Content(
-            view: 'mails.forgot-password',
+            view: 'mails.setup',
         );
     }
 

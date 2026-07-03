@@ -178,7 +178,7 @@ class HRController extends ApiController
         $employee->load('roles');
         $roles = $employee->roles->pluck('name')->toArray();
 
-        $sendVerificationEmail->execute($user, $token, $roles);
+        $sendVerificationEmail->execute($user, $token, $roles, $employee->f_name);
 
         return $this->created('Employee added successfully.', new EmpProfileResource($employee));
     }

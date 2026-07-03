@@ -13,7 +13,9 @@ use App\Http\Requests\AuthRequests\UpdatePasswordRequest;
 use App\Http\Requests\AuthRequests\ValidateTokenRequests;
 use App\Http\Requests\HRISRequests\VerifyEmailRequest;
 use App\Http\Resources\Auth\UserInfoResource;
-use App\Mail\ForgotPasswordEmail;
+use App\Mail\ForgotPasswordMail;
+use App\Mail\PostSetupMail;
+use App\Mail\ResetPasswordMail;
 use App\Models\Employee;
 use App\Models\User;
 use App\Models\UserToken;
@@ -22,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Throwable;
 
 class AuthController extends ApiController
 {
@@ -34,7 +37,7 @@ class AuthController extends ApiController
      */
     public function getUser(Request $request): JsonResponse {
         $user = $request->user();
-        $user->load('employee');
+        $user->load('employee:f_name,m_name,l_name');
 
         return $this->ok("User fetched successful.", new UserInfoResource($user));
     }
@@ -104,13 +107,13 @@ class AuthController extends ApiController
     {
         $email = $request->validated()['email'];
 
-        $user = User::with("employee.roles:id,name")->where('email', $email)->first();
+        $user = User::with("employee.roles:name")->where('email', $email)->first();
 
         $token = $generateToken->execute($user, TokenType::Setup->value);
 
         $roles = $user->employee->roles->pluck('name')->toArray();
 
-        $sendVerificationEmail->execute($user, $token, $roles);
+        $sendVerificationEmail->execute($user, $token, $roles, $user->employee->f_name);
 
         return $this->ok('Verification link has been sent.');
     }
@@ -137,7 +140,7 @@ class AuthController extends ApiController
 
         $url = config('app.frontend_url') . '/auth/reset-password?token=' . $token . '&token_type=' . TokenType::ForgotPassword->value;
 
-        Mail::to($email)->send(new ForgotPasswordEmail($url));
+        Mail::to($email)->send(new ForgotPasswordMail($url));
 
         return $this->ok("Please check your email for password reset link.");
     }
@@ -178,26 +181,23 @@ class AuthController extends ApiController
             return $this->badRequest();
         }
 
-        $this->resetPassword($userToken->user_id, $data['password']);
-
-        $userToken->update(['used_at' => now()]);
-
-        return $this->ok('Password updated successful.');
-    }
-
-    /**
-     * ========== HELPER FUNCTIONS ==========
-     */
-    public function resetPassword(string $id, string $password): ?User
-    {
-        $user = User::find($id);
+        $user =  $userToken->load(['user:id,email', 'user.employee:id,f_name,user_id'])->user;
 
         if (! $user) {
-            return null;
+            $userToken->update(['used_at' => now()]);
+            return $this->badRequest();
         }
 
-        $user->update(['password' => Hash::make($password)]);
+        $user->update(['password' => Hash::make($data['password'])]);
+        $userToken->update(['used_at' => now()]);
 
-        return $user;
+        $mail = $data['token_type'] === TokenType::Setup->value
+            ? new PostSetupMail($user->updated_at, $user->employee->f_name, config('app.frontend_login_url'))
+            : new ResetPasswordMail($user->updated_at, $user->employee->f_name, config('app.frontend_login_url'));
+
+        Mail::to($user->email)->send($mail);
+
+        return $this->ok('Password updated successfully.');
     }
+
 }

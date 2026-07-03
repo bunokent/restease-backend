@@ -20,9 +20,8 @@ use Illuminate\Support\Facades\Route;
  */
 Route::prefix('auth')->group(function () {
     Route::get('/validate', [AuthController::class, 'validateToken']);
-    Route::post('/update-password', [AuthController::class, 'updatePassword']);
     Route::post('/forgot-password', [AuthController::class, 'requestPasswordReset']);
-    Route::patch('/forgot-password', [AuthController::class, 'updatePassword']);
+    Route::patch('/update-password', [AuthController::class, 'updatePassword']);
 
     Route::post('/login', [AuthController::class, 'loginUser']);
 

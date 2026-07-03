@@ -4,13 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <title>Set Up Your Restease Account</title>
+    <title>Password Reset Successful</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f9fafb; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #1f2937;">
 
 <!-- Preheader (hidden preview text) -->
 <div style="display: none; max-height: 0; overflow: hidden; mso-hide: all;">
-    Your Restease account for St. William has been created. Set up your password to get started.
+    Your Restease password has been successfully reset. You can now log in with your new password.
 </div>
 
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #f9fafb;">
@@ -39,8 +39,8 @@
                             <!-- Badge/Icon -->
                             <tr>
                                 <td align="center" style="padding-bottom: 24px;">
-                                    <div style="display: inline-block; background-color: #eff6ff; border-radius: 50%; width: 64px; height: 64px; line-height: 64px; text-align: center;">
-                                        <span style="font-size: 28px;">👋</span>
+                                    <div style="display: inline-block; background-color: #d1fae5; border-radius: 50%; width: 64px; height: 64px; line-height: 64px; text-align: center;">
+                                        <span style="font-size: 28px;">✅</span>
                                     </div>
                                 </td>
                             </tr>
@@ -48,75 +48,49 @@
                             <!-- Title -->
                             <tr>
                                 <td align="center" style="font-size: 24px; font-weight: 700; color: #111827; padding-bottom: 8px; letter-spacing: -0.3px;">
-                                    Welcome to Restease!
+                                    Password Reset Successful
                                 </td>
                             </tr>
 
                             <!-- Subtitle -->
                             <tr>
                                 <td align="center" style="font-size: 15px; color: #6b7280; padding-bottom: 32px; line-height: 1.5;">
-                                    Your employee account for St. William has been created
+                                    Your Restease account password has been updated
                                 </td>
                             </tr>
 
                             <!-- Greeting -->
                             <tr>
                                 <td style="font-size: 16px; line-height: 1.7; color: #374151; padding-bottom: 16px;">
-                                    Hello{{ isset($employee) && $employee->f_name ? ', ' . ucfirst($employee->f_name) : '' }},
+                                    Hello{{ isset($f_name) ? ' ' . ucfirst($f_name) : '' }},
                                 </td>
                             </tr>
 
                             <!-- Message -->
                             <tr>
                                 <td style="font-size: 16px; line-height: 1.7; color: #374151; padding-bottom: 24px;">
-                                    Your account has been set up by the administrator. You've been assigned the following role{{ isset($roles) && count($roles) > 1 ? 's' : '' }}:
-                                </td>
-                            </tr>
-
-                            <!-- RoleName Badge -->
-                            @if(isset($roles) && count($roles) > 0)
-                                <tr>
-                                    <td align="center" style="padding-bottom: 32px;">
-                                        <table role="presentation" cellspacing="0" cellpadding="0" border="0">
-                                            <tr>
-                                                @foreach($roles as $role)
-                                                    <td style="background-color: #f3f4f6; border-radius: 20px; padding: 6px 16px; font-size: 20px; font-weight: 800; color: #374151; display: inline-block; margin: 2px 4px;">
-                                                        @if($role === 'hr_personnel')
-                                                            HR Personnel
-                                                       @else
-                                                            {{ ucwords(str_replace('_', ' ', $role)) }}
-                                                        @endif
-                                                    </td>
-                                                @endforeach
-                                            </tr>
-                                        </table>
-                                    </td>
-                                </tr>
-                            @endif
-
-                            <!-- Instruction -->
-                            <tr>
-                                <td style="font-size: 16px; line-height: 1.7; color: #374151; padding-bottom: 32px;">
-                                    Please click the button below to set up your password and access your Restease account.
+                                    This is a confirmation that the password for your Restease account (associated with St. William) has been successfully reset.
+                                    <br><br>
+                                    If you performed this action, you can now log in using your new password.
                                 </td>
                             </tr>
 
                             <!-- CTA Button -->
                             <tr>
                                 <td align="center" style="padding-bottom: 32px;">
-                                    <a href="{{ $url ?? '#' }}"
+                                    <a href="{{ $loginUrl ?? '#' }}"
                                        style="display: inline-block;
-                                                  background-color: #2563eb;
-                                                  color: #ffffff;
-                                                  text-decoration: none;
-                                                  padding: 14px 36px;
-                                                  border-radius: 8px;
-                                                  font-weight: 600;
-                                                  font-size: 16px;
-                                                  mso-padding-alt: 0;
-                                                  text-size-adjust: none;
-                                                  text-align: center;">
-                                        Set Up Account
+                                              background-color: #2563eb;
+                                              color: #ffffff;
+                                              text-decoration: none;
+                                              padding: 14px 36px;
+                                              border-radius: 8px;
+                                              font-weight: 600;
+                                              font-size: 16px;
+                                              mso-padding-alt: 0;
+                                              text-size-adjust: none;
+                                              text-align: center;">
+                                        Go to Login
                                     </a>
                                 </td>
                             </tr>
@@ -126,29 +100,29 @@
                                 <td style="border-top: 1px solid #e5e7eb; padding-bottom: 24px;"></td>
                             </tr>
 
-                            <!-- Help Text -->
+                            <!-- Security Notes -->
                             <tr>
                                 <td style="font-size: 14px; line-height: 1.6; color: #9ca3af; padding-bottom: 8px;">
-                                    ⏰ This link expires in <strong style="color: #6b7280;">30 minutes</strong>
+                                    🕒 This reset was performed on {{ $resetTime ?? date('F j, Y \a\t g:i A') }}
                                 </td>
                             </tr>
                             <tr>
                                 <td style="font-size: 14px; line-height: 1.6; color: #9ca3af; padding-bottom: 8px;">
-                                    🔒 For security, this link can only be used once
+                                    🔒 If you did not request this change, please contact our support team immediately.
                                 </td>
                             </tr>
                             <tr>
                                 <td style="font-size: 14px; line-height: 1.6; color: #9ca3af;">
-                                    ❓ If you didn't expect this, you can safely ignore it
+                                    ❓ Need help? Reply to this email or visit our <a href="{{ $supportUrl ?? '#' }}" style="color: #6b7280; text-decoration: underline;">Support Center</a>.
                                 </td>
                             </tr>
 
-                            <!-- Fallback Link -->
-                            @if(isset($url))
+                            <!-- Fallback Login Link -->
+                            @if(isset($loginUrl))
                                 <tr>
                                     <td style="padding-top: 24px; font-size: 13px; color: #9ca3af; line-height: 1.6; word-break: break-all;">
                                         If the button doesn't work, copy and paste this link into your browser:<br>
-                                        <a href="{{ $url }}" style="color: #6b7280; text-decoration: underline;">{{ $url }}</a>
+                                        <a href="{{ $loginUrl }}" style="color: #6b7280; text-decoration: underline;">{{ $loginUrl }}</a>
                                     </td>
                                 </tr>
                             @endif

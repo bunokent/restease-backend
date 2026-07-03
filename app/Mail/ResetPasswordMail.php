@@ -2,15 +2,15 @@
 
 namespace App\Mail;
 
+use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
-class SetupEmail extends Mailable
+class ResetPasswordMail extends Mailable
 {
     use Queueable, SerializesModels;
 
@@ -18,9 +18,10 @@ class SetupEmail extends Mailable
      * Create a new message instance.
      */
     public function __construct(
-        public string $url,
-        public array $roles
-    ) {}
+        public Carbon $resetTime,
+        public string $f_name,
+        public string $loginUrl,
+    ){}
 
     /**
      * Get the message envelope.
@@ -28,7 +29,7 @@ class SetupEmail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'St. William - Email Verification',
+            subject: 'Reset Password Mail',
         );
     }
 
@@ -38,7 +39,7 @@ class SetupEmail extends Mailable
     public function content(): Content
     {
         return new Content(
-            view: 'mails.setup-link',
+            view: 'mails.reset-password',
         );
     }
 

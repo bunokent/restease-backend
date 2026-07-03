@@ -28,7 +28,7 @@ class UpdatePasswordRequest extends FormRequest
         return [
             'token' => ['required', 'string'],
             'token_type' => ['required', Rule::enum(TokenType::class)],
-            'password' => ['required', 'confirmed', Password::min(6)->numbers()->symbols()],
+            'password' => ['required', Password::min(6)->numbers()->symbols(), 'confirmed'],
         ];
     }
 }
