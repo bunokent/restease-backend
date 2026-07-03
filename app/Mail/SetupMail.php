@@ -10,7 +10,7 @@ use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
-class SetupEmail extends Mailable
+class SetupMail extends Mailable
 {
     use Queueable, SerializesModels;
 
@@ -18,6 +18,7 @@ class SetupEmail extends Mailable
      * Create a new message instance.
      */
     public function __construct(
+        public string $f_name,
         public string $url,
         public array $roles
     ) {}
@@ -38,7 +39,7 @@ class SetupEmail extends Mailable
     public function content(): Content
     {
         return new Content(
-            view: 'mails.setup-link',
+            view: 'mails.setup',
         );
     }
 

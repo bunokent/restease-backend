@@ -2,7 +2,7 @@
 
 namespace App\Enums;
 
-enum Roles: string
+enum RoleName: string
 {
     case Admin = 'admin';
     case HRPersonnel = 'hr_personnel';

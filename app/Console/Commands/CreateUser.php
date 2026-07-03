@@ -25,7 +25,7 @@ class CreateUser extends Command
     {
         $email = $this->ask('Email');
         $password = $this->secret('Password');
-        $roleInputs = explode(',', $this->ask('Roles'));
+        $roleInputs = explode(',', $this->ask('RoleName'));
 
         if (User::where('email', $email)->exists()) {
             $this->error('Email already exists.');

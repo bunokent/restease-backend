@@ -92,13 +92,17 @@ class ApiController
         return  $this->decide_response($message ?? 'Internal Server Error', null, Response::HTTP_INTERNAL_SERVER_ERROR);
     }
 
+    protected function requestTimeout(?string $message = null): JsonResponse
+    {
+        return  $this->decide_response($message ?? 'Request Timeout', null, Response::HTTP_REQUEST_TIMEOUT);
+    }
     /**
      *  =============== META REQUESTS  ===============
      */
     public function getRoles(Request $request): JsonResponse
     {
         $roles = Role::all();
-        return $this->ok("Roles retrieved successfully.", RoleResource::collection($roles));
+        return $this->ok("RoleName retrieved successfully.", RoleResource::collection($roles));
     }
 
     /**
