@@ -24,7 +24,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
-use Throwable;
 
 class AuthController extends ApiController
 {
@@ -107,7 +106,7 @@ class AuthController extends ApiController
     {
         $email = $request->validated()['email'];
 
-        $user = User::with("employee.roles:name")->where('email', $email)->first();
+        $user = User::with("employee.roles:name")->whereNull('email_verified_at')->where('email', $email)->first();
 
         $token = $generateToken->execute($user, TokenType::Setup->value);
 
@@ -191,9 +190,12 @@ class AuthController extends ApiController
         $user->update(['password' => Hash::make($data['password'])]);
         $userToken->update(['used_at' => now()]);
 
-        $mail = $data['token_type'] === TokenType::Setup->value
-            ? new PostSetupMail($user->updated_at, $user->employee->f_name, config('app.frontend_login_url'))
-            : new ResetPasswordMail($user->updated_at, $user->employee->f_name, config('app.frontend_login_url'));
+        if ($data['token_type'] === TokenType::Setup->value) {
+            $user->markEmailAsVerified();
+            $mail = new PostSetupMail($user->updated_at, $user->employee->f_name, config('app.frontend_login_url'));
+        } else {
+            $mail = new ResetPasswordMail($user->updated_at, $user->employee->f_name, config('app.frontend_login_url'));
+        }
 
         Mail::to($user->email)->send($mail);
 

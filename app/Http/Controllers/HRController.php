@@ -141,14 +141,14 @@ class HRController extends ApiController
                 $phone = phone($employeeData['contact_number'], 'PH');
                 $employee = Employee::create([
                     'user_id' => $user->id,
-                    'f_name' => strtolower(trim($employeeData['f_name'])),
-                    'l_name' => strtolower(trim($employeeData['l_name'])),
-                    'm_name' => strtolower(trim($employeeData['m_name'])),
-                    'sex' => strtolower(trim($employeeData['sex'])),
+                    'f_name' => trim($employeeData['f_name']),
+                    'l_name' => trim($employeeData['l_name']),
+                    'm_name' => trim($employeeData['m_name']),
+                    'sex' => trim($employeeData['sex']),
                     'dob' => Carbon::parse($employeeData['dob'])->format('Y-m-d'),
-                    'civil_status' => strtolower(trim($employeeData['civil_status'])),
+                    'civil_status' => trim($employeeData['civil_status']),
                     'contact_number' => $phone->formatE164(),
-                    'address' => strtolower(trim($employeeData['address'])),
+                    'address' => trim($employeeData['address']),
                 ]);
 
                 $rolesData = array_map(fn($role) => [
@@ -201,6 +201,13 @@ class HRController extends ApiController
         }
 
         if (strtolower(trim($employee->user->email)) !== strtolower(trim($data['email']))) {
+            if (User::where('email', strtolower(trim($data['email'])))->exists()) {
+                return $this->unprocessableEntity([
+                    'errors' => [
+                        'email' => ['Email already exists.']
+                    ]
+                ]);
+            }
             try {
                 DB::transaction(function() use($employee, $data){
                     $employee->user()->update([
@@ -225,13 +232,13 @@ class HRController extends ApiController
 
         $phone = phone(trim($data['contact_number']), 'PH');
         $employee->update([
-            'f_name' => strtolower(trim($data['f_name'])),
-            'l_name' => strtolower(trim($data['l_name'])),
-            'm_name' => strtolower(trim($data['m_name'])),
-            'sex' => strtolower(trim($data['sex'])),
+            'f_name' => trim($data['f_name']),
+            'l_name' => trim($data['l_name']),
+            'm_name' => trim($data['m_name']),
+            'sex' => trim($data['sex']),
             'dob' => Carbon::parse($data['dob'])->format('Y-m-d'),
-            'civil_status' => strtolower(trim($data['civil_status'])),
-            'employment_status' => strtolower(trim($data['employment_status'])),
+            'civil_status' => trim($data['civil_status']),
+            'employment_status' => trim($data['employment_status']),
             'contact_number' => $phone->formatE164(),
             'address' => strtolower(trim($data['address'])),
         ]);
