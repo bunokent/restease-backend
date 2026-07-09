@@ -80,3 +80,24 @@ Route::prefix('plan/client')->group(function () {
     Route::patch('/{id}/update', [PlanController::class, 'updateClient']);
     Route::post('/{id}/create-payment-invoice', [PlanController::class, 'createPaymentInvoice']);
 });
+
+
+
+
+
+
+/**
+ * ============================================
+ *
+ * 6ab ROUTES
+ *
+ * ============================================
+ */
+
+Route::prefix('announcements')->group(function () {
+    Route::post('/create', [AnnouncementController::class, 'createAnnouncement']);
+    // Route::get('/', [PlanController::class, 'getAnnouncements']);
+    // Route::patch('/{id}/update', [PlanController::class, 'updateAnnouncement']);
+    // Route::patch('/{id}/status/{status}', [PlanController::class, 'updateAnnouncementStatus']);
+
+});
