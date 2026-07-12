@@ -33,7 +33,9 @@ Route::prefix('auth')->group(function () {
  * ★─────── HRIS ───────★
  */
 Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
-    Route::get('/roles',[HRController::class, 'getEmployeeRoles']);
+    Route::get('/roles',[HRController::class, 'getEmployeesRoles']);
+    Route::get('/{id}/roles', [HRController::class, 'getEmployeeRoles']);
+    Route::patch('/{id}/roles/edit', [HRController::class, 'editRolePermission']);
 
     Route::get('/', [HRController::class, 'getEmployees']);
     Route::post('/create', [HRController::class, 'createEmployee']);

@@ -7,7 +7,7 @@ use App\Http\Resources\RoleResource;
 use Illuminate\Http\Request;
 use App\Http\Resources\EmployeeResource;
 
-class EmpRolePermissionResource extends EmployeeResource
+class EmpRoleResource extends EmployeeResource
 {
     public function additionalFields(): array
     {
