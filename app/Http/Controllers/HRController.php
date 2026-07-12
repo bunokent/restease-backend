@@ -10,7 +10,7 @@ use App\Http\Requests\HRISRequests\CreateEmployeeRequest;
 use App\Http\Requests\HRISRequests\EditEmployeeRequest;
 use App\Http\Requests\HRISRequests\EditRolePermissionRequest;
 use App\Http\Resources\HRIS\EmpProfileResource;
-use App\Http\Resources\HRIS\EmpRolePermissionResource;
+use App\Http\Resources\HRIS\EmpRoleResource;
 use App\Http\Resources\HRIS\RolePermissionResource;
 use App\Models\Employee;
 use App\Models\Role;
@@ -29,7 +29,7 @@ class HRController extends ApiController
      * ========== GET REQUESTS ==========
      */
 
-    /*
+    /**
      * Get All Employees (Admin & HR)
      */
     public function getEmployees(Request $request): JsonResponse
@@ -58,11 +58,14 @@ class HRController extends ApiController
         );
     }
 
-    /*
+    /**
      * Get Employee Details
      */
     public function getEmployee(string $id): JsonResponse
     {
+        if (!Str::isUuid($id))
+            return $this->badRequest();
+
         $employee = Employee::with('user')->find($id);
 
         if (! $employee) {
@@ -75,7 +78,7 @@ class HRController extends ApiController
         );
     }
 
-    /*
+    /**
      * Get RoleName & PermissionName
      */
     public function getRolePermissions(): JsonResponse
@@ -88,17 +91,17 @@ class HRController extends ApiController
         );
     }
 
-    /*
+    /**
      * Get Employees RoleName & PermissionName (Admin & HR)
      */
-    public function getEmployeeRoles(Request $request): JsonResponse
+    public function getEmployeesRoles(Request $request): JsonResponse
     {
         $employee = $request->user()->employee;
         if (!$employee->hasRoleName(RoleName::Admin->value) && !$employee->hasRoleName(RoleName::HRPersonnel->value)) {
             return $this->unauthorized();
         }
 
-        $query = Employee::with(['roles:id,name', 'user.permissions:id,name']);
+        $query = Employee::with(['roles', 'user.permissions']);
         if ($employee->hasRoleName(RoleName::HRPersonnel->value)) {
             $query->whereDoesntHave('roles', function($builder) {
                 $builder->whereIn('name', [
@@ -109,13 +112,31 @@ class HRController extends ApiController
         }
 
         $employees = $query->get();
-        return $this->ok('Employees roles fetched successfully.', EmpRolePermissionResource::collection($employees));
+        return $this->ok('Employees roles fetched successfully.', EmpRoleResource::collection($employees));
+    }
+
+    /**
+     *  Get Employee Role/s & Permissions
+     */
+    public function getEmployeeRoles(string $id): JsonResponse
+    {
+        if (!Str::isUuid($id))
+            return $this->badRequest();
+
+       $employee =  Employee::with(['roles', 'user.permissions'])->find($id);
+
+       if (!$employee)
+           $this->badRequest();
+
+       $roles = $employee->roles->pluck('id')->toArray();
+       $permissions = $employee->user->permissions->pluck('id')->toArray();
+
+        return $this->ok('Employee roles fetched successfully.', ['employee' => $employee, 'roles' => $roles, 'permissions' => $permissions]);
     }
 
     /**
      * ========== POST REQUESTS ==========
      */
-
 
     /**
      * Add new Employee
@@ -129,6 +150,18 @@ class HRController extends ApiController
         $employeeData = $request->validated();
         $employee = null;
         $user = null;
+
+        if (array_key_exists('permissions', $employeeData)) {
+            $roles = Role::with('permissions')->whereIn('id', $employeeData['roles'])->get();
+
+            $rolePermissionIds = $roles->flatMap(fn($role) => $role->permissions->pluck('id'))->unique()->toArray();
+
+            $invalidPermissions = array_diff($employeeData['permissions'], $rolePermissionIds);
+
+            if (count($invalidPermissions) > 0) {
+                return $this->badRequest('Invalid permission(s)');
+            }
+        }
 
         try {
             DB::transaction(function() use($employeeData, &$employee, &$user) {
@@ -151,22 +184,9 @@ class HRController extends ApiController
                     'address' => trim($employeeData['address']),
                 ]);
 
-                $rolesData = array_map(fn($role) => [
-                    'role_id' => $role,
-                    'employee_id' => $employee->id
-                ], $employeeData['roles']);
-                DB::table('employee_roles')->insert($rolesData);
-
-                if (array_key_exists('permissions', $employeeData)) {
-                    $permissionsData = array_map(fn($permission) => [
-                        'permission_id' => $permission,
-                        'user_id' => $user->id
-                    ], $employeeData['permissions']);
-
-                    DB::table('user_permissions')->insert($permissionsData);
-                    \Illuminate\Log\log('damn');
-                }
-
+                $employee->roles()->attach($employeeData['roles']);
+                if (array_key_exists('permissions', $employeeData))
+                    $employee->user->permissions()->attach($employeeData['permissions']);
             });
         } catch (Throwable $error) {
             // for debugging purpose
@@ -250,16 +270,48 @@ class HRController extends ApiController
     {
         $data = $request->validated();
 
+        if (!Str::isUuid($id))
+            return $this->badRequest('Invalid employee ID format.');
+
         $employee = Employee::find($id);
+
         if (! $employee) {
-            return $this->badRequest();
+            return $this->badRequest('Employee not found.');
         }
 
-        array_map(fn($role) => [
-            'role_id'  => $role,
-            'employee_id' =>  $employee->id,
-        ], $data['roles']);
+        if (array_key_exists('permissions', $data)) {
+            $roles = Role::with('permissions')->whereIn('id', $data['roles'])->get();
 
-        return $this->ok("Employee Role & Permission updated successful.");
+            $rolePermissionIds = $roles->flatMap(fn($role) => $role->permissions->pluck('id'))->unique()->toArray();
+
+            $invalidPermissions = array_diff($data['permissions'], $rolePermissionIds);
+
+            if (count($invalidPermissions) > 0) {
+                return $this->badRequest("Invalid permission(s)");
+            }
+        }
+
+        try {
+            DB::transaction(function() use ($employee, $data){
+                $employee->roles()->sync($data['roles']);
+
+                if (array_key_exists('permissions', $data)) {
+                    $employee->user->permissions()->sync($data['permissions']);
+                }
+            });
+
+        } catch (Throwable $throwable) {
+            \Illuminate\Log\log($throwable);
+            $this->internalServerError();
+        }
+
+        $employee->refresh()->load('user.permissions', 'roles');
+        $roles = $employee->roles->pluck('id')->toArray();
+        $permissions = $employee->user->permissions->pluck('id')->toArray();
+
+        return $this->ok("Employee Role & Permission updated successful.", [
+            'roles' => $roles,
+            'permissions' => $permissions
+        ]);
     }
 }

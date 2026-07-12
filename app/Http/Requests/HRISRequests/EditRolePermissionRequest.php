@@ -12,7 +12,7 @@ class EditRolePermissionRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return false;
+        return true;
     }
 
     /**
@@ -25,8 +25,8 @@ class EditRolePermissionRequest extends FormRequest
         return [
             'roles' => ['required', 'array'],
             'roles.*' => ['integer', 'exists:roles,id'],
-            'permission' => ['array'],
-            'permission.*' => ['integer', 'exists:permissions,id']
+            'permissions' => ['array'],
+            'permissions.*' => ['integer', 'exists:permissions,id']
         ];
     }
 }

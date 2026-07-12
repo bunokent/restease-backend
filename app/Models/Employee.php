@@ -29,7 +29,8 @@ class Employee extends Model
 
     const UPDATED_AT = null;
 
-    public function hasRoleName(string $roleName): bool {
+    public function hasRoleName(string $roleName): bool
+    {
         if ($this->relationLoaded('roles')) {
             return $this->roles->contains('name', $roleName);
         }
@@ -50,7 +51,7 @@ class Employee extends Model
     protected function casts(): array
     {
         return [
-            'dob' => 'date'
+            'dob' => 'date',
         ];
     }
 }
