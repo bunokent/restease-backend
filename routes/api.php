@@ -1,9 +1,11 @@
 <?php
 
-use App\Http\Controllers\ApiController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HRController;
 use App\Http\Controllers\ManufacturingController;
+use App\Http\Controllers\HRIS\EmployeeController;
+use App\Http\Controllers\HRIS\RoleController;
+use App\Http\Controllers\HRIS\EmployeeRoleController;
 use App\Http\Controllers\PlanController;
 use Illuminate\Support\Facades\Route;
 
@@ -34,19 +36,21 @@ Route::prefix('auth')->group(function () {
  * ★─────── HRIS ───────★
  */
 Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
-    Route::get('/roles',[HRController::class, 'getEmployeeRoles']);
+    Route::get('/roles',[EmployeeRoleController::class, 'index']);
+    Route::get('/{id}/roles', [EmployeeRoleController::class, 'show']);
+    Route::patch('/{id}/roles/edit', [EmployeeRoleController::class, 'update']);
 
-    Route::get('/', [HRController::class, 'getEmployees']);
-    Route::post('/create', [HRController::class, 'createEmployee']);
-    Route::get('/{id}', [HRController::class, 'getEmployee']);
-    Route::patch('/{id}/edit', [HRController::class, 'editEmployee']);
+    Route::get('/', [EmployeeController::class, 'index']);
+    Route::post('/create', [EmployeeController::class, 'create']);
+    Route::get('/{id}', [EmployeeController::class, 'show']);
+    Route::patch('/{id}/edit', [EmployeeController::class, 'update']);
 });
 
 /**
  * ★─────── METADATA ROUTES ───────★
  */
-Route::get('/meta/roles', [ApiController::class, 'getRoles']);
-Route::get('/meta/role-permissions', [HRController::class, 'getRolePermissions']);
+Route::get('/meta/roles', [RoleController::class, 'index']);
+Route::get('/meta/role-permissions', [RoleController::class, 'showRoleWithPermissions']);
 
 /**
  * ============================================

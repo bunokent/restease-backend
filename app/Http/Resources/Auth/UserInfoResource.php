@@ -17,13 +17,7 @@ class UserInfoResource extends UserResource
     public function additionalFields(): array
     {
         return [
-            'employee' => $this->whenLoaded('employee', function() {
-                return [
-                    'f_name' => ucwords($this->employee->f_name),
-                    'l_name' => ucfirst($this->employee->l_name),
-                    'm_name' => ucfirst($this->employee->m_name),
-                ];
-            })
+            'employee' => $this->whenLoaded('employee', fn() => new EmployeeResource($this->employee))
         ];
     }
 

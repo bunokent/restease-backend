@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Requests\AuthRequests;
+namespace App\Http\Requests\Authentication;
 
 use App\Enums\RoleName;
 use Illuminate\Contracts\Validation\ValidationRule;

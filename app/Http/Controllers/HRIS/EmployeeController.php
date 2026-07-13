@@ -1,17 +1,15 @@
 <?php
 
-namespace App\Http\Controllers;
+namespace App\Http\Controllers\HRIS;
 
 use App\Actions\GenerateToken;
 use App\Actions\SendVerificationEmail;
 use App\Enums\RoleName;
 use App\Enums\TokenType;
-use App\Http\Requests\HRISRequests\CreateEmployeeRequest;
-use App\Http\Requests\HRISRequests\EditEmployeeRequest;
-use App\Http\Requests\HRISRequests\EditRolePermissionRequest;
+use App\Http\Controllers\ApiController;
+use App\Http\Requests\HRIS\CreateEmployeeRequest;
+use App\Http\Requests\HRIS\EditEmployeeRequest;
 use App\Http\Resources\HRIS\EmpProfileResource;
-use App\Http\Resources\HRIS\EmpRolePermissionResource;
-use App\Http\Resources\HRIS\RolePermissionResource;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
@@ -23,16 +21,12 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Throwable;
 
-class HRController extends ApiController
+class EmployeeController extends ApiController
 {
     /**
-     * ========== GET REQUESTS ==========
-     */
-
-    /*
      * Get All Employees (Admin & HR)
      */
-    public function getEmployees(Request $request): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         $employee = $request->user()->employee;
         if (! $employee->hasRoleName(RoleName::Admin->value) && ! $employee->hasRoleName(RoleName::HRPersonnel->value)) {
@@ -43,11 +37,11 @@ class HRController extends ApiController
 
         if ($request->user()->employee->hasRoleName(RoleName::HRPersonnel->value)) {
             $query->whereDoesntHave('roles', function ($builder) {
-                    $builder->whereIn('name', [
-                        RoleName::Admin->value,
-                        RoleName::HRPersonnel->value,
-                    ]);
-                })->get();
+                $builder->whereIn('name', [
+                    RoleName::Admin->value,
+                    RoleName::HRPersonnel->value,
+                ]);
+            })->get();
         }
 
         $employees = $query->get();
@@ -58,69 +52,11 @@ class HRController extends ApiController
         );
     }
 
-    /*
-     * Get Employee Details
-     */
-    public function getEmployee(string $id): JsonResponse
-    {
-        $employee = Employee::with('user')->find($id);
-
-        if (! $employee) {
-            return $this->notFound('Employee not found.');
-        }
-
-        return $this->ok(
-            'Employee data fetched successfully.',
-            new EmpProfileResource($employee)
-        );
-    }
-
-    /*
-     * Get RoleName & PermissionName
-     */
-    public function getRolePermissions(): JsonResponse
-    {
-        $rolePermissions = Role::with('permissions:id,name')->get();
-
-        return $this->ok(
-            'RoleName & PermissionName fetched successfully.',
-            RolePermissionResource::collection($rolePermissions)
-        );
-    }
-
-    /*
-     * Get Employees RoleName & PermissionName (Admin & HR)
-     */
-    public function getEmployeeRoles(Request $request): JsonResponse
-    {
-        $employee = $request->user()->employee;
-        if (!$employee->hasRoleName(RoleName::Admin->value) && !$employee->hasRoleName(RoleName::HRPersonnel->value)) {
-            return $this->unauthorized();
-        }
-
-        $query = Employee::with(['roles:id,name', 'user.permissions:id,name']);
-        if ($employee->hasRoleName(RoleName::HRPersonnel->value)) {
-            $query->whereDoesntHave('roles', function($builder) {
-                $builder->whereIn('name', [
-                    RoleName::Admin->value,
-                    RoleName::HRPersonnel->value,
-                ]);
-            })->get();
-        }
-
-        $employees = $query->get();
-        return $this->ok('Employees roles fetched successfully.', EmpRolePermissionResource::collection($employees));
-    }
-
-    /**
-     * ========== POST REQUESTS ==========
-     */
-
 
     /**
      * Add new Employee
      */
-    public function createEmployee(
+    public function create(
         CreateEmployeeRequest $request,
         GenerateToken $generateToken,
         SendVerificationEmail $sendVerificationEmail
@@ -129,6 +65,18 @@ class HRController extends ApiController
         $employeeData = $request->validated();
         $employee = null;
         $user = null;
+
+        if (array_key_exists('permissions', $employeeData)) {
+            $roles = Role::with('permissions')->whereIn('id', $employeeData['roles'])->get();
+
+            $rolePermissionIds = $roles->flatMap(fn($role) => $role->permissions->pluck('id'))->unique()->toArray();
+
+            $invalidPermissions = array_diff($employeeData['permissions'], $rolePermissionIds);
+
+            if (count($invalidPermissions) > 0) {
+                return $this->badRequest('Invalid permission(s)');
+            }
+        }
 
         try {
             DB::transaction(function() use($employeeData, &$employee, &$user) {
@@ -151,22 +99,9 @@ class HRController extends ApiController
                     'address' => trim($employeeData['address']),
                 ]);
 
-                $rolesData = array_map(fn($role) => [
-                    'role_id' => $role,
-                    'employee_id' => $employee->id
-                ], $employeeData['roles']);
-                DB::table('employee_roles')->insert($rolesData);
-
-                if (array_key_exists('permissions', $employeeData)) {
-                    $permissionsData = array_map(fn($permission) => [
-                        'permission_id' => $permission,
-                        'user_id' => $user->id
-                    ], $employeeData['permissions']);
-
-                    DB::table('user_permissions')->insert($permissionsData);
-                    \Illuminate\Log\log('damn');
-                }
-
+                $employee->roles()->attach($employeeData['roles']);
+                if (array_key_exists('permissions', $employeeData))
+                    $employee->user->permissions()->attach($employeeData['permissions']);
             });
         } catch (Throwable $error) {
             // for debugging purpose
@@ -185,14 +120,29 @@ class HRController extends ApiController
 
 
     /**
-     * ========== PATCH REQUESTS ==========
+     * Get Employee Details
      */
+    public function show(string $id): JsonResponse
+    {
+        if (!Str::isUuid($id))
+            return $this->badRequest();
 
+        $employee = Employee::with('user')->find($id);
+
+        if (! $employee) {
+            return $this->notFound('Employee not found.');
+        }
+
+        return $this->ok(
+            'Employee data fetched successfully.',
+            new EmpProfileResource($employee)
+        );
+    }
 
     /**
      * Edit Employee Details
      */
-    public function editEmployee(EditEmployeeRequest $request, string $id) {
+    public function update(EditEmployeeRequest $request, string $id) {
         $data = $request->validated();
         $employee = Employee::find($id);
 
@@ -244,22 +194,5 @@ class HRController extends ApiController
         ]);
 
         return $this->ok('Employee updated successfully', new EmpProfileResource($employee->fresh()->load('user')));
-    }
-
-    public function editRolePermission(EditRolePermissionRequest $request, string $id) : JsonResponse
-    {
-        $data = $request->validated();
-
-        $employee = Employee::find($id);
-        if (! $employee) {
-            return $this->badRequest();
-        }
-
-        array_map(fn($role) => [
-            'role_id'  => $role,
-            'employee_id' =>  $employee->id,
-        ], $data['roles']);
-
-        return $this->ok("Employee Role & Permission updated successful.");
     }
 }

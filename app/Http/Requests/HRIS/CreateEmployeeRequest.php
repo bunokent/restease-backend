@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Requests\HRISRequests;
+namespace App\Http\Requests\HRIS;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
