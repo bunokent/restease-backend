@@ -104,12 +104,6 @@ class ApiController
     /**
      *  =============== META REQUESTS  ===============
      */
-    public function getRoles(Request $request): JsonResponse
-    {
-        $roles = Role::all();
-        return $this->ok("RoleName retrieved successfully.", RoleResource::collection($roles));
-    }
-
     /**
      *  =============== DEBUG REQUESTS  ===============
      */

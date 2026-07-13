@@ -11,7 +11,7 @@ class RolePermissionResource extends RoleResource
     public function additionalFields(): array
     {
         return [
-            'permissions' => PermissionResource::collection($this->whenLoaded('permissions'))
+            'permissions' => $this->whenLoaded('permissions', fn() => PermissionResource::collection($this->permissions))
         ];
     }
 

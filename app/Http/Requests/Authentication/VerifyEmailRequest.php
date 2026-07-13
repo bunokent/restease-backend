@@ -1,13 +1,11 @@
 <?php
 
-namespace App\Http\Requests\AuthRequests;
+namespace App\Http\Requests\Authentication;
 
-use App\Enums\TokenType;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
-class ValidateTokenRequests extends FormRequest
+class VerifyEmailRequest extends FormRequest
 {
     /**
      * Determine if the user is authorized to make this request.
@@ -25,8 +23,7 @@ class ValidateTokenRequests extends FormRequest
     public function rules(): array
     {
         return [
-            'token' => ['required', 'string'],
-            'token_type' => ['required', Rule::enum(TokenType::class)]
+            'email' => ['required', 'email', 'exists:users,email']
         ];
     }
 }

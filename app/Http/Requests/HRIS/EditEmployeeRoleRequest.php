@@ -1,11 +1,11 @@
 <?php
 
-namespace App\Http\Requests\HRISRequests;
+namespace App\Http\Requests\HRIS;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
-class EditRolePermissionRequest extends FormRequest
+class EditEmployeeRoleRequest extends FormRequest
 {
     /**
      * Determine if the user is authorized to make this request.
