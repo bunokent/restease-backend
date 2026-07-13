@@ -6,24 +6,18 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Run the migrations.
-     */
     public function up(): void
     {
         Schema::create('caskets', function (Blueprint $table) {
-            $table->id();
+            $table->uuid('id')->primary();          // ✅ UUID, NOT bigint
             $table->string('type');
             $table->string('color');
             $table->string('size');
-            $table->string('price');
+            $table->decimal('price', 10, 2);       // ✅ decimal, NOT string
             $table->timestamps();
         });
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
         Schema::dropIfExists('caskets');
