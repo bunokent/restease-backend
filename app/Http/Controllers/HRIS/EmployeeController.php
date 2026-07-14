@@ -47,11 +47,10 @@ class EmployeeController extends ApiController
         $employees = $query->get();
 
         return $this->ok(
-            "Employees data fetched successfully.",
+            'Employees data fetched successfully.',
             EmpProfileResource::collection($employees)
         );
     }
-
 
     /**
      * Add new Employee
@@ -60,8 +59,7 @@ class EmployeeController extends ApiController
         CreateEmployeeRequest $request,
         GenerateToken $generateToken,
         SendVerificationEmail $sendVerificationEmail
-    ): JsonResponse
-    {
+    ): JsonResponse {
         $employeeData = $request->validated();
         $employee = null;
         $user = null;
@@ -69,7 +67,7 @@ class EmployeeController extends ApiController
         if (array_key_exists('permissions', $employeeData)) {
             $roles = Role::with('permissions')->whereIn('id', $employeeData['roles'])->get();
 
-            $rolePermissionIds = $roles->flatMap(fn($role) => $role->permissions->pluck('id'))->unique()->toArray();
+            $rolePermissionIds = $roles->flatMap(fn ($role) => $role->permissions->pluck('id'))->unique()->toArray();
 
             $invalidPermissions = array_diff($employeeData['permissions'], $rolePermissionIds);
 
@@ -79,11 +77,11 @@ class EmployeeController extends ApiController
         }
 
         try {
-            DB::transaction(function() use($employeeData, &$employee, &$user) {
+            DB::transaction(function () use ($employeeData, &$employee, &$user) {
                 $tmpPass = Str::random(64);
                 $user = User::create([
-                    "email" => $employeeData['email'],
-                    "password" => Hash::make($tmpPass)
+                    'email' => $employeeData['email'],
+                    'password' => Hash::make($tmpPass),
                 ]);
 
                 $phone = phone($employeeData['contact_number'], 'PH');
@@ -95,13 +93,14 @@ class EmployeeController extends ApiController
                     'sex' => trim($employeeData['sex']),
                     'dob' => Carbon::parse($employeeData['dob'])->format('Y-m-d'),
                     'civil_status' => trim($employeeData['civil_status']),
-                    'contact_number' => $phone->formatE164(),
+                    'contact_number' => $phone->formatNational(),
                     'address' => trim($employeeData['address']),
                 ]);
 
                 $employee->roles()->attach($employeeData['roles']);
-                if (array_key_exists('permissions', $employeeData))
+                if (array_key_exists('permissions', $employeeData)) {
                     $employee->user->permissions()->attach($employeeData['permissions']);
+                }
             });
         } catch (Throwable $error) {
             // for debugging purpose
@@ -118,14 +117,14 @@ class EmployeeController extends ApiController
         return $this->created('Employee added successfully.', new EmpProfileResource($employee));
     }
 
-
     /**
      * Get Employee Details
      */
     public function show(string $id): JsonResponse
     {
-        if (!Str::isUuid($id))
+        if (! Str::isUuid($id)) {
             return $this->badRequest();
+        }
 
         $employee = Employee::with('user')->find($id);
 
@@ -142,11 +141,12 @@ class EmployeeController extends ApiController
     /**
      * Edit Employee Details
      */
-    public function update(EditEmployeeRequest $request, string $id) {
+    public function update(EditEmployeeRequest $request, string $id)
+    {
         $data = $request->validated();
         $employee = Employee::find($id);
 
-        if (!$employee) {
+        if (! $employee) {
             return $this->badRequest();
         }
 
@@ -154,16 +154,16 @@ class EmployeeController extends ApiController
             if (User::where('email', strtolower(trim($data['email'])))->exists()) {
                 return $this->unprocessableEntity([
                     'errors' => [
-                        'email' => ['Email already exists.']
-                    ]
+                        'email' => ['Email already exists.'],
+                    ],
                 ]);
             }
             try {
-                DB::transaction(function() use($employee, $data){
+                DB::transaction(function () use ($employee, $data) {
                     $employee->user()->update([
                         'email' => $data['email'],
                         'active_role' => null,
-                        'email_verified_at' => null
+                        'email_verified_at' => null,
                     ]);
 
                     $activeToken = $employee->user->userToken()
@@ -172,7 +172,7 @@ class EmployeeController extends ApiController
                         ->first();
 
                     $activeToken?->update([
-                        'expires_at' => now()
+                        'expires_at' => now(),
                     ]);
                 });
             } catch (Throwable $throwable) {
@@ -189,7 +189,7 @@ class EmployeeController extends ApiController
             'dob' => Carbon::parse($data['dob'])->format('Y-m-d'),
             'civil_status' => trim($data['civil_status']),
             'employment_status' => trim($data['employment_status']),
-            'contact_number' => $phone->formatE164(),
+            'contact_number' => $phone->formatNational(),
             'address' => strtolower(trim($data['address'])),
         ]);
 
