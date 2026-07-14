@@ -4,9 +4,10 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HRController;
 use App\Http\Controllers\ManufacturingController;
 use App\Http\Controllers\HRIS\EmployeeController;
-use App\Http\Controllers\HRIS\RoleController;
 use App\Http\Controllers\HRIS\EmployeeRoleController;
+use App\Http\Controllers\HRIS\RoleController;
 use App\Http\Controllers\PlanController;
+use App\Http\Controllers\Purchasing\SupplierController;
 use Illuminate\Support\Facades\Route;
 
 /**
@@ -36,7 +37,7 @@ Route::prefix('auth')->group(function () {
  * ★─────── HRIS ───────★
  */
 Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
-    Route::get('/roles',[EmployeeRoleController::class, 'index']);
+    Route::get('/roles', [EmployeeRoleController::class, 'index']);
     Route::get('/{id}/roles', [EmployeeRoleController::class, 'show']);
     Route::patch('/{id}/roles/edit', [EmployeeRoleController::class, 'update']);
 
@@ -44,6 +45,16 @@ Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
     Route::post('/create', [EmployeeController::class, 'create']);
     Route::get('/{id}', [EmployeeController::class, 'show']);
     Route::patch('/{id}/edit', [EmployeeController::class, 'update']);
+});
+
+/**
+ * ★─────── Purchasing ───────★
+ */
+Route::middleware('auth:sanctum')->prefix('suppliers')->group(function () {
+    Route::get('/', [SupplierController::class, 'index']);
+    Route::post('/create', [SupplierController::class, 'create']);
+    Route::get('/{id}', [SupplierController::class, 'show']);
+    Route::patch('/{id}/update', [SupplierController::class, 'update']);
 });
 
 /**
@@ -86,11 +97,6 @@ Route::prefix('plan/client')->group(function () {
     Route::post('/{id}/create-payment-invoice', [PlanController::class, 'createPaymentInvoice']);
 });
 
-
-
-
-
-
 /**
  * ============================================
  *
@@ -98,7 +104,6 @@ Route::prefix('plan/client')->group(function () {
  *
  * ============================================
  */
-
 Route::prefix('announcements')->group(function () {
     Route::post('/create', [AnnouncementController::class, 'createAnnouncement']);
     // Route::get('/', [PlanController::class, 'getAnnouncements']);
