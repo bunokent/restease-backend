@@ -18,6 +18,7 @@ class AnnouncementResource extends JsonResource
             'id' => $this->id,
             'title' => ucwords($this->title),
             'content' => ucfirst($this->content),
+            'type' => ucfirst($this->type),
             'publish_date' => $this->publish_date,
             'expiry_date' => $this->expiry_date,
             'status' => ucfirst($this->status),
