@@ -14,7 +14,7 @@ class SupplierResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'contact_person' => $this->contact_person,
-            'contact_number' => $this->contact_number,
+            'contact_number' => $this->contact_number->formatNational(),
             'address' => $this->address,
         ];
     }
@@ -26,6 +26,6 @@ class SupplierResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return parent::toArray($request);
+        return $this->baseFields();
     }
 }
