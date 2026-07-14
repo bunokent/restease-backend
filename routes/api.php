@@ -1,11 +1,11 @@
 <?php
 
+use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\AuthController;
-use App\Http\Controllers\HRController;
-use App\Http\Controllers\ManufacturingController;
 use App\Http\Controllers\HRIS\EmployeeController;
 use App\Http\Controllers\HRIS\RoleController;
 use App\Http\Controllers\HRIS\EmployeeRoleController;
+use App\Http\Controllers\ManufacturingController;
 use App\Http\Controllers\PlanController;
 use Illuminate\Support\Facades\Route;
 
@@ -107,8 +107,6 @@ Route::prefix('announcements')->group(function () {
 
 });
 
-
-
 /*
 |--------------------------------------------------------------------------
 | Manufacturing & Production Routes
@@ -116,7 +114,6 @@ Route::prefix('announcements')->group(function () {
 */
 
 Route::prefix('manufacturing')->group(function () {
-
     // Casket Catalog
     Route::get('/caskets', [ManufacturingController::class, 'index']);
     Route::get('/caskets/options', [ManufacturingController::class, 'options']);
