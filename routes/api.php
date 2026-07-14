@@ -4,6 +4,7 @@ use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HRIS\EmployeeController;
 use App\Http\Controllers\HRIS\EmployeeRoleController;
+use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\ManufacturingController;
 use App\Http\Controllers\HRIS\RoleController;
 use App\Http\Controllers\PlanController;
@@ -106,9 +107,13 @@ Route::prefix('plan/client')->group(function () {
  */
 Route::prefix('announcements')->group(function () {
     Route::post('/create', [AnnouncementController::class, 'createAnnouncement']);
-    // Route::get('/', [PlanController::class, 'getAnnouncements']);
-    // Route::patch('/{id}/update', [PlanController::class, 'updateAnnouncement']);
-    // Route::patch('/{id}/status/{status}', [PlanController::class, 'updateAnnouncementStatus']);
+    Route::get('/active', [AnnouncementController::class, 'getActiveAnnouncements']);
+    Route::get('/', [AnnouncementController::class, 'getAnnouncements']);
+    Route::get('/{id}', [AnnouncementController::class, 'getAnnouncementById']);
+    Route::patch('/{id}/update', [AnnouncementController::class, 'updateAnnouncement']);
+    Route::patch('/{id}/status/{status}', [AnnouncementController::class, 'updateAnnouncementStatus']);
+    Route::delete('/{id}', [AnnouncementController::class, 'deleteAnnouncement']);
+
 
 });
 

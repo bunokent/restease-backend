@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 #[Fillable([
     'title',
     'content',
+    'type',
     'publish_date',
     'expiry_date',
     'status',

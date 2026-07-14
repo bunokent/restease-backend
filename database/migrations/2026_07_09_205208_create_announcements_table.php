@@ -16,6 +16,8 @@ return new class extends Migration
 
             $table->string('title');
             $table->text('content');
+            $table->enum('type', ['general', 'special_offer', 'update', 'event'])
+                ->default('general');
 
             $table->timestamp('publish_date');
             $table->timestamp('expiry_date');
