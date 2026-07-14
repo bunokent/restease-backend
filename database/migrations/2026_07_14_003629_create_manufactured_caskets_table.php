@@ -9,11 +9,15 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('manufactured_caskets', function (Blueprint $table) {
-            $table->uuid('id')->primary();
+            $table->id(); // Primary key – BIGINT
+
             $table->foreignUuid('created_by')->constrained('employees');
             $table->foreignUuid('painted_by')->nullable()->constrained('employees');
             $table->foreignUuid('designed_by')->nullable()->constrained('employees');
-            $table->foreignUuid('casket_request_id')->constrained('casket_requests')->onDelete('cascade');
+
+            
+            $table->foreignId('casket_request_id')->constrained('casket_requests')->onDelete('cascade');
+
             $table->string('serial_num')->unique();
             $table->enum('status', ['carpented', 'painted', 'done'])->default('carpented');
             $table->timestamp('carpented')->nullable();

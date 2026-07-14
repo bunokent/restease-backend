@@ -19,12 +19,12 @@ use Illuminate\Support\Str;
 
 class ManufacturingController extends ApiController
 {
-    // ============================================================
-    // 1. CASKET CATALOG (The "Menu")
-    // ============================================================
+    // ================================================================
+    // 1. CASKET CATALOG
+    // ================================================================
 
     /**
-     * List all caskets with pagination (for admin management).
+     * List all caskets with pagination.
      * GET /api/manufacturing/caskets
      */
     public function index(): JsonResponse
@@ -34,7 +34,7 @@ class ManufacturingController extends ApiController
     }
 
     /**
-     * Store a newly created casket (add new type via dropdown).
+     * Add a new casket type.
      * POST /api/manufacturing/caskets
      */
     public function store(StoreCasketRequest $request): JsonResponse
@@ -46,7 +46,7 @@ class ManufacturingController extends ApiController
     }
 
     /**
-     * Display the specified casket.
+     * Get details of a specific casket.
      * GET /api/manufacturing/caskets/{casket}
      */
     public function show(Casket $casket): JsonResponse
@@ -55,7 +55,7 @@ class ManufacturingController extends ApiController
     }
 
     /**
-     * Update the specified casket.
+     * Update a casket.
      * PUT /api/manufacturing/caskets/{casket}
      */
     public function update(UpdateCasketRequest $request, Casket $casket): JsonResponse
@@ -65,7 +65,7 @@ class ManufacturingController extends ApiController
     }
 
     /**
-     * Remove the specified casket.
+     * Delete a casket.
      * DELETE /api/manufacturing/caskets/{casket}
      */
     public function destroy(Casket $casket): JsonResponse
@@ -76,7 +76,6 @@ class ManufacturingController extends ApiController
 
     /**
      * Get simplified options for dropdowns.
-     * This is what the frontend calls to populate the select list.
      * GET /api/manufacturing/caskets/options
      */
     public function options(): JsonResponse
@@ -85,12 +84,12 @@ class ManufacturingController extends ApiController
         return CasketOptionResource::collection($caskets)->response();
     }
 
-    // ============================================================
-    // 2. JOB ORDERS (Production Management)
-    // ============================================================
+    // ================================================================
+    // 2. JOB ORDERS
+    // ================================================================
 
     /**
-     * Display a paginated list of all job orders.
+     * List all job orders with their assigned workers.
      * GET /api/manufacturing/job-orders
      */
     public function indexJobOrders(): JsonResponse
@@ -108,7 +107,7 @@ class ManufacturingController extends ApiController
     }
 
     /**
-     * Store a newly created job order (assign carpenters, set deadline).
+     * Create a new job order.
      * POST /api/manufacturing/job-orders
      */
     public function storeJobOrder(StoreJobOrderRequest $request): JsonResponse
@@ -122,13 +121,12 @@ class ManufacturingController extends ApiController
             'custom_size'   => $validated['custom_size'] ?? null,
             'custom_color'  => $validated['custom_color'] ?? null,
             'custom_price'  => $validated['custom_price'] ?? null,
-            // 'special_requests' => $validated['special_requests'] ?? null, // Uncomment if column exists
         ]);
 
         // 2. Generate a unique Serial Number
         $serialNumber = 'SN-' . strtoupper(Str::random(8));
 
-        // 3. Create the Manufactured Casket (starts production)
+        // 3. Create the Manufactured Casket (start production)
         ManufacturedCasket::create([
             'casket_request_id' => $casketRequest->id,
             'created_by'        => $validated['carpenter_id'],
@@ -136,7 +134,7 @@ class ManufacturingController extends ApiController
             'designed_by'       => $validated['designer_id'] ?? null,
             'serial_num'        => $serialNumber,
             'status'            => 'carpented',
-            'carpented'         => now(), // Mark carpentry as started
+            'carpented'         => now(),
         ]);
 
         // 4. Load relationships for the response
@@ -153,7 +151,7 @@ class ManufacturingController extends ApiController
     }
 
     /**
-     * Display the specified job order.
+     * Get details of a specific job order.
      * GET /api/manufacturing/job-orders/{casketRequest}
      */
     public function showJobOrder(CasketRequest $casketRequest): JsonResponse
@@ -169,8 +167,7 @@ class ManufacturingController extends ApiController
     }
 
     /**
-     * Update the specified job order.
-     * (Reassign workers, change status, adjust deadline/customizations)
+     * Update a job order (reassign workers, change status, adjust deadline).
      * PUT /api/manufacturing/job-orders/{casketRequest}
      */
     public function updateJobOrder(UpdateJobOrderRequest $request, CasketRequest $casketRequest): JsonResponse
@@ -183,14 +180,13 @@ class ManufacturingController extends ApiController
             'custom_size'   => $validated['custom_size'] ?? $casketRequest->custom_size,
             'custom_color'  => $validated['custom_color'] ?? $casketRequest->custom_color,
             'custom_price'  => $validated['custom_price'] ?? $casketRequest->custom_price,
-            // 'special_requests' => $validated['special_requests'] ?? $casketRequest->special_requests,
         ]);
 
-        // 2. Update the Manufactured Casket (employees + status)
+        // 2. Update the Manufactured Casket
         $manufactured = $casketRequest->manufacturedCasket;
 
         if ($manufactured) {
-            // Update employee assignments
+            // Reassign workers if provided
             if (isset($validated['carpenter_id'])) {
                 $manufactured->created_by = $validated['carpenter_id'];
             }
@@ -201,7 +197,7 @@ class ManufacturingController extends ApiController
                 $manufactured->designed_by = $validated['designer_id'];
             }
 
-            // Handle Status Updates (with automatic timestamps)
+            // Update status and set timestamps
             if (isset($validated['status'])) {
                 $manufactured->status = $validated['status'];
 
@@ -229,12 +225,11 @@ class ManufacturingController extends ApiController
     }
 
     /**
-     * Remove the specified job order (cancel production).
+     * Delete/cancel a job order.
      * DELETE /api/manufacturing/job-orders/{casketRequest}
      */
     public function destroyJobOrder(CasketRequest $casketRequest): JsonResponse
     {
-        // The "onDelete('cascade')" in the migration automatically deletes the linked manufactured_casket.
         $casketRequest->delete();
         return response()->json(null, 204);
     }

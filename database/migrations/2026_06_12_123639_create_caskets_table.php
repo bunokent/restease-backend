@@ -9,11 +9,11 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('caskets', function (Blueprint $table) {
-            $table->uuid('id')->primary();          // ✅ UUID, NOT bigint
+            $table->id(); // ✅ BIGINT auto-increment
             $table->string('type');
             $table->string('color');
             $table->string('size');
-            $table->decimal('price', 10, 2);       // ✅ decimal, NOT string
+            $table->decimal('price', 10, 2);
             $table->timestamps();
         });
     }
