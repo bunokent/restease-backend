@@ -16,6 +16,7 @@ class SupplierResource extends JsonResource
             'contact_person' => $this->contact_person,
             'contact_number' => $this->contact_number->formatNational(),
             'address' => $this->address,
+            'since' => $this->since
         ];
     }
 
