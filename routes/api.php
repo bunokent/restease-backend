@@ -4,7 +4,6 @@ use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HRIS\EmployeeController;
 use App\Http\Controllers\HRIS\EmployeeRoleController;
-use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\ManufacturingController;
 use App\Http\Controllers\HRIS\RoleController;
 use App\Http\Controllers\PlanController;
