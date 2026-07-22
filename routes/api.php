@@ -4,9 +4,8 @@ use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HRIS\EmployeeController;
 use App\Http\Controllers\HRIS\EmployeeRoleController;
-use App\Http\Controllers\AnnouncementController;
-use App\Http\Controllers\ManufacturingController;
 use App\Http\Controllers\HRIS\RoleController;
+use App\Http\Controllers\ManufacturingController;
 use App\Http\Controllers\PlanController;
 use App\Http\Controllers\Purchasing\SupplierController;
 use Illuminate\Support\Facades\Route;
@@ -93,8 +92,11 @@ Route::prefix('plan/service-package')->group(function () {
 Route::prefix('plan/client')->group(function () {
     Route::get('/s', [PlanController::class, 'getClients']);
     Route::get('/{id}', [PlanController::class, 'getClient']);
-    Route::post('/create', [PlanController::class, 'createClient']);
+    Route::get('/status/{status}', [PlanController::class, 'getClientsByStatus']);
+
     Route::patch('/{id}/update', [PlanController::class, 'updateClient']);
+
+    Route::post('/create', [PlanController::class, 'createClient']);
     Route::post('/{id}/create-payment-invoice', [PlanController::class, 'createPaymentInvoice']);
 });
 
@@ -113,7 +115,6 @@ Route::prefix('announcements')->group(function () {
     Route::patch('/{id}/update', [AnnouncementController::class, 'updateAnnouncement']);
     Route::patch('/{id}/status/{status}', [AnnouncementController::class, 'updateAnnouncementStatus']);
     Route::delete('/{id}', [AnnouncementController::class, 'deleteAnnouncement']);
-
 
 });
 

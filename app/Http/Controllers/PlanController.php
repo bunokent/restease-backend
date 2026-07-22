@@ -184,6 +184,19 @@ class PlanController extends ApiController
         );
     }
 
+    // Get Client by Status
+    public function getClientsByStatus(string $status, Request $request): JsonResponse
+    {
+        $clients = Client::with([
+            'clientPackageDetails.clientPackage.servicePackage',
+            'clientPackageDetails.beneficiaries',
+        ])->where('status', $status)->get();
+
+        return $this->ok('Clients data successfully fetched',
+            ClientResource::collection($clients)
+        );
+    }
+
     // Create Client Data
     public function createClient(CreateClientRequest $request): JsonResponse
     {
