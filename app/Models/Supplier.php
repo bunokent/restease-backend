@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Propaganistas\LaravelPhone\Casts\RawPhoneNumberCast;
 
 #[Fillable([
@@ -20,6 +22,18 @@ use Propaganistas\LaravelPhone\Casts\RawPhoneNumberCast;
 class Supplier extends Model
 {
     use HasUuids;
+
+    public function supplierItems(): HasMany
+    {
+        return $this->hasMany(SupplierItem::class);
+    }
+
+    public function items(): BelongsToMany
+    {
+        return $this->belongsToMany(Item::class, 'supplier_items')
+            ->using(SupplierItem::class)
+            ->withPivot('price');
+    }
 
     protected function casts(): array
     {
