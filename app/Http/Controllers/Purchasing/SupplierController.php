@@ -14,7 +14,7 @@ class SupplierController extends ApiController
 {
     public function index(): JsonResponse
     {
-        $supplier = Supplier::all();
+        $supplier = Supplier::orderBy('name', 'asc')->get();
 
         return $this->ok('Supplier fetched successfully', SupplierResource::collection($supplier));
     }
@@ -40,15 +40,16 @@ class SupplierController extends ApiController
 
         $phone = phone(trim($data['contact_number']), 'PH');
 
-        Supplier::create([
+        $supplier = Supplier::create([
             'name' => trim($data['name']),
             'email' => trim(strtolower($data['email'])),
-            'contact_person' => trim($data['contact_number']),
+            'contact_person' => trim($data['contact_person']),
             'contact_number' => $phone->formatNational(),
             'address' => trim($data['address']),
+            'since' => $data['since']
         ]);
 
-        return $this->created('Supplier created successfully');
+        return $this->created('Supplier created successfully', new SupplierResource($supplier));
     }
 
     public function update(UpdateSupplierRequest $request, string $id): JsonResponse
@@ -63,6 +64,14 @@ class SupplierController extends ApiController
 
         if (! $supplier) {
             return $this->notFound('Supplier not found');
+        }
+
+        if (Supplier::where('name', $data['name'])->whereNot('id', $supplier->id)->exists()) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    'name' => ['Name already exists.'],
+                ],
+            ]);
         }
 
         $email = strtolower(trim($data['email']));
@@ -81,6 +90,7 @@ class SupplierController extends ApiController
             'contact_person' => trim($data['contact_person']) ?? $supplier->contact_person,
             'contact_number' => $phone->formatNational() ?? $supplier->contact_number->formatNational(),
             'address' => trim($data['address']) ?? $supplier->address,
+            'since' => $data['since'] ?? $supplier->since,
         ];
 
         if ($supplier->email !== $email) {

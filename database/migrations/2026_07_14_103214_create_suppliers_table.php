@@ -18,6 +18,7 @@ return new class extends Migration
             $table->string('contact_person');
             $table->string('contact_number');
             $table->string('address');
+            $table->integer('since');
         });
     }
 
