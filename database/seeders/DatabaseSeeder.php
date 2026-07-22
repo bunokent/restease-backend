@@ -2,14 +2,8 @@
 
 namespace Database\Seeders;
 
-use App\Enums\PermissionName;
-use App\Enums\RoleName;
-use App\Models\Permission;
-use App\Models\Role;
-use App\Support\RolePermissionMap;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
 
 class DatabaseSeeder extends Seeder
 {
