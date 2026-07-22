@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -23,11 +24,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
     'contact_number',
     'address',
 ])]
+#[WithoutTimestamps]
 class Employee extends Model
 {
     use HasUuids;
-
-    const UPDATED_AT = null;
 
     public function hasRoleName(string $roleName): bool
     {
