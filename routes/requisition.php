@@ -1,0 +1,21 @@
+<?php
+
+use App\Http\Controllers\Requisition\RequestController;
+
+/**
+ * ★─────── Plan Subscription Management System  ───────★
+ */
+Route::prefix('requisition/request')->group(function () {
+    Route::get('/employee/{employeeId}', [RequestController::class, 'getRequests']);
+    Route::get('/{requestId}', [RequestController::class, 'getRequest']);
+
+    Route::post('/', [RequestController::class, 'createRequest']);
+    Route::post('/{requestId}/cancel', [RequestController::class, 'cancelRequest']);
+
+    Route::post('/{requestId}/item', [RequestController::class, 'addRequestItem']);
+    Route::post('/{requestId}/item/{requestItemId}/cancel', [RequestController::class, 'cancelRequestItem']);
+    Route::put('/item/{requestItemId}', [RequestController::class, 'updateRequestItem']);
+    Route::put('/item/{requestItemId}/status', [RequestController::class, 'updateRequestItemStatus']);
+
+    Route::get('/item/{requestItemId}/updates', [RequestController::class, 'getRequestItemUpdates']);
+});
