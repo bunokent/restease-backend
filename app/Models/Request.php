@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+#[Fillable([
+    'employee_id',
+    'request_number',
+    'status',
+])]
+
+class Request extends Model
+{
+    const UPDATED_AT = null;
+
+    use HasUuids;
+
+    public function employee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class);
+    }
+
+    public function requestItems(): HasMany
+    {
+        return $this->hasMany(RequestItem::class);
+    }
+}
