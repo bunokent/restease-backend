@@ -15,7 +15,7 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('employee_id')->constrained()->cascadeOnDelete();
             $table->string('request_number')->unique();
-            $table->enum('status', ['pending', 'approved', 'declined', 'completed'])->default('pending');
+            $table->enum('status', ['pending', 'approved', 'declined', 'cancelled', 'completed'])->default('pending');
             $table->timestamp('created_at')->useCurrent();
         });
 
@@ -24,7 +24,7 @@ return new class extends Migration
             $table->foreignUuid('request_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('item_id')->constrained()->cascadeOnDelete();
             $table->decimal('quantity', 10, 2);
-            $table->enum('status', ['pending', 'approved', 'declined', 'completed'])->default('pending');
+            $table->enum('status', ['pending', 'approved', 'declined', 'cancelled', 'completed'])->default('pending');
             $table->string('reason')->nullable();
             $table->timestamp('needed_at')->nullable();
             $table->timestamp('created_at')->useCurrent();
@@ -36,7 +36,7 @@ return new class extends Migration
             $table->foreignUuid('employee_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('item_id')->constrained()->cascadeOnDelete();
             $table->decimal('quantity', 10, 2);
-            $table->enum('status', ['pending', 'approved', 'declined', 'completed'])->default('pending');
+            $table->enum('status', ['pending', 'approved', 'declined', 'cancelled', 'completed'])->default('pending');
             $table->string('reason')->nullable();
             $table->timestamp('needed_at')->nullable();
             $table->timestamp('created_at')->useCurrent();
