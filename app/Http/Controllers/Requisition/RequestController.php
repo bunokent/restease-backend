@@ -6,7 +6,6 @@ use App\Http\Controllers\ApiController;
 use App\Http\Requests\RequisitionRequests\AddRequestItemRequest;
 use App\Http\Requests\RequisitionRequests\CreateRequestRequest;
 use App\Http\Requests\RequisitionRequests\UpdateRequestItemRequest;
-use App\Http\Requests\RequisitionRequests\UpdateRequestItemStatusRequest;
 use App\Http\Resources\Requisition\RequestItemUpdateResource;
 use App\Http\Resources\Requisition\RequestResource;
 use App\Models\Request;
@@ -121,13 +120,26 @@ class RequestController extends ApiController
     // Cancel the request
     public function cancelRequest(string $requestId): JsonResponse
     {
-        $request = Request::find($requestId);
+        $request = Request::with('requestItems')->find($requestId);
 
         if (! $request) {
             return $this->notFound('Request not found.');
         }
 
-        $request->update(['status' => 'cancelled']);
+        // Prevent cancellation if already approved
+        if ($request->status === 'approved') {
+            return $this->forbidden('Approved requests cannot be cancelled.');
+        }
+
+        DB::transaction(function () use ($request) {
+            $request->update([
+                'status' => 'cancelled',
+            ]);
+
+            $request->requestItems()->update([
+                'status' => 'cancelled',
+            ]);
+        });
 
         return $this->ok('Request cancelled successfully.');
     }
@@ -223,59 +235,26 @@ class RequestController extends ApiController
         }
     }
 
-    // Remove a request item
-    public function cancelRequestItem(int $requestItemId): JsonResponse
+    // Cancel a request item
+    public function cancelRequestItem(string $requestId, string $requestItemId): JsonResponse
     {
-        $item = RequestItem::find($requestItemId);
+        $item = RequestItem::where('item_id', $requestItemId)
+            ->where('request_id', $requestId)
+            ->first();
 
         if (! $item) {
             return $this->notFound('Request item not found.');
         }
 
-        $item->update(['status' => 'cancelled']);
+        if ($item->status === 'approved') {
+            return $this->forbidden('Request item is already approved.');
+        }
+
+        $item->update([
+            'status' => 'cancelled',
+        ]);
 
         return $this->ok('Request item cancelled successfully.');
-    }
-
-    // Approve or reject a request item
-    public function updateRequestItemStatus(UpdateRequestItemStatusRequest $request, int $requestItemId): JsonResponse
-    {
-        $requestItem = RequestItem::with('request')->find($requestItemId);
-
-        if (! $requestItem) {
-            return $this->notFound('Request item not found.');
-        }
-
-        $data = $request->validated();
-
-        DB::beginTransaction();
-
-        try {
-
-            $requestItem->update([
-                'status' => $data['status'],
-            ]);
-
-            RequestItemUpdate::create([
-                'request_item_id' => $requestItem->id,
-                'employee_id' => $requestItem->request->employee_id,
-                'item_id' => $requestItem->item_id,
-                'quantity' => $requestItem->quantity,
-                'status' => $data['status'],
-                'reason' => $requestItem->reason,
-                'needed_at' => $requestItem->needed_at,
-            ]);
-
-            DB::commit();
-
-            return $this->ok('Request item status updated successfully.');
-
-        } catch (Throwable $e) {
-
-            DB::rollBack();
-
-            return $this->serverError($e->getMessage());
-        }
     }
 
     // Get the update history of a request item

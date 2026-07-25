@@ -15,7 +15,6 @@ Route::prefix('requisition/request')->group(function () {
     Route::post('/{requestId}/item', [RequestController::class, 'addRequestItem']);
     Route::post('/{requestId}/item/{requestItemId}/cancel', [RequestController::class, 'cancelRequestItem']);
     Route::put('/item/{requestItemId}', [RequestController::class, 'updateRequestItem']);
-    Route::put('/item/{requestItemId}/status', [RequestController::class, 'updateRequestItemStatus']);
 
     Route::get('/item/{requestItemId}/updates', [RequestController::class, 'getRequestItemUpdates']);
 });
