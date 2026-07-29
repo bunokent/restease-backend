@@ -6,10 +6,12 @@ use App\Http\Controllers\Requisition\RequestController;
  * ★─────── Plan Subscription Management System  ───────★
  */
 Route::prefix('requisition/request')->group(function () {
-    Route::get('/employee/{employeeId}', [RequestController::class, 'getRequests']);
+    Route::get('/', [RequestController::class, 'index']);
+
+    Route::get('/get/{userId}', [RequestController::class, 'getRequests']);
     Route::get('/{requestId}', [RequestController::class, 'getRequest']);
 
-    Route::post('/', [RequestController::class, 'createRequest']);
+    Route::post('/create', [RequestController::class, 'createRequest']);
     Route::post('/{requestId}/cancel', [RequestController::class, 'cancelRequest']);
 
     Route::post('/{requestId}/item', [RequestController::class, 'addRequestItem']);

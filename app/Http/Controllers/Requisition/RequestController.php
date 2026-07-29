@@ -6,8 +6,11 @@ use App\Http\Controllers\ApiController;
 use App\Http\Requests\RequisitionRequests\AddRequestItemRequest;
 use App\Http\Requests\RequisitionRequests\CreateRequestRequest;
 use App\Http\Requests\RequisitionRequests\UpdateRequestItemRequest;
+use App\Http\Resources\ItemResource;
 use App\Http\Resources\Requisition\RequestItemUpdateResource;
 use App\Http\Resources\Requisition\RequestResource;
+use App\Models\Employee;
+use App\Models\Item;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\RequestItemUpdate;
@@ -18,9 +21,25 @@ use Throwable;
 
 class RequestController extends ApiController
 {
-    // Get all requests of an employee
-    public function getRequests(string $employeeId): JsonResponse
+    public function index(): JsonResponse
     {
+        $items = Item::all();
+
+        if ($items->isEmpty()) {
+            return $this->notFound('No items found.');
+        }
+
+        return $this->ok(
+            'Items fetched successfully.',
+            ItemResource::collection($items)
+        );
+    }
+
+    // Get all requests of an employee
+    public function getRequests(string $userId): JsonResponse
+    {
+        $employeeId = Employee::where('user_id', $userId)->value('id');
+
         $requests = Request::with([
             'employee',
             'requestItems.item',
@@ -29,10 +48,6 @@ class RequestController extends ApiController
             ->where('employee_id', $employeeId)
             ->latest()
             ->get();
-
-        if ($requests->isEmpty()) {
-            return $this->notFound('No requests found.');
-        }
 
         return $this->ok(
             'Requests fetched successfully.',
@@ -64,14 +79,16 @@ class RequestController extends ApiController
     {
         $data = $request->validated();
 
+        $employee_id = Employee::where('user_id', $data['user_id'])->value('id');
+
         DB::beginTransaction();
 
         try {
 
             $requisition = Request::create([
                 'request_number' => 'REQ-'.Str::upper(Str::random(8)),
-                'employee_id' => $data['employee_id'],
-                'status' => $data['status'],
+                'employee_id' => $employee_id,
+                'status' => 'pending',
             ]);
 
             foreach ($data['items'] as $item) {
@@ -80,17 +97,17 @@ class RequestController extends ApiController
                     'request_id' => $requisition->id,
                     'item_id' => $item['item_id'],
                     'quantity' => $item['quantity'],
-                    'status' => $item['status'],
+                    'status' => 'pending',
                     'reason' => $item['reason'],
                     'needed_at' => $item['needed_at'],
                 ]);
 
                 RequestItemUpdate::create([
                     'request_item_id' => $requestItem->id,
-                    'employee_id' => $data['employee_id'],
+                    'employee_id' => $employee_id,
                     'item_id' => $item['item_id'],
                     'quantity' => $item['quantity'],
-                    'status' => $item['status'],
+                    'status' => 'pending',
                     'reason' => $item['reason'],
                     'needed_at' => $item['needed_at'],
                 ]);

@@ -16,7 +16,7 @@ class CreateRequestRequest extends FormRequest
     {
         return [
             // Request
-            'employee_id' => ['required', 'uuid', 'exists:employees,id'],
+            'user_id' => ['required', 'uuid', 'exists:users,id'],
             'status' => [
                 'sometimes',
                 Rule::in([
@@ -40,16 +40,6 @@ class CreateRequestRequest extends FormRequest
                 'required',
                 'numeric',
                 'gt:0',
-            ],
-
-            'items.*.status' => [
-                'sometimes',
-                Rule::in([
-                    'pending',
-                    'approved',
-                    'declined',
-                    'completed',
-                ]),
             ],
 
             'items.*.reason' => [
