@@ -23,8 +23,7 @@ class UpdateSupplierItemRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'supplier_item_id' => ['required', 'exists:supplier_items,id'],
-            'price' => ['required', 'numeric:', 'gt:0']
+            'price' => ['required', 'numeric:', 'gt:0'],
         ];
     }
 }

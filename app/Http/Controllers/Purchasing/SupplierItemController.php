@@ -16,30 +16,38 @@ class SupplierItemController extends ApiController
 {
     public function index(string $id): JsonResponse
     {
-        if (!Str::isUuid($id)) {
+        if (! Str::isUuid($id)) {
             return $this->badRequest('Invalid supplier id');
         }
 
-        $supplier = Supplier::with(['itemDetails', 'supplierItems', 'itemDetails.item'])->find($id);
+        $supplier = Supplier::find($id);
 
-        if (!$supplier) {
+        if (! $supplier) {
             return $this->notFound('Supplier not found');
         }
+
+        $supplier->load(['itemDetails' => function ($builder) {
+            $builder->orderBy(
+                Item::select('name')
+                    ->whereColumn('items.id', 'item_details.item_id')
+                    ->limit(1)
+            );
+        }, 'itemDetails.item']);
 
         return $this->ok('Supplier items fetched successfully', $supplier->itemDetails);
     }
 
-    public function create(CreateSupplierItemRequest $request, string $id): JsonResponse {
+    public function create(CreateSupplierItemRequest $request, string $id): JsonResponse
+    {
         $data = $request->validated();
 
         $supplier = Supplier::with('itemDetails')->find($id);
 
-        if (!$supplier) {
+        if (! $supplier) {
             return $this->notFound('Supplier not found');
         }
 
         $itemDetailIds = $supplier->itemDetails->pluck('id')->toArray();
-
 
         $items = [];
         foreach ($data['items'] as $item) {
@@ -56,76 +64,88 @@ class SupplierItemController extends ApiController
             });
         } catch (Throwable $throwable) {
             // debugging only
-            return  $this->dump($throwable);
+            return $this->dump($throwable);
         }
 
-        return $this->created('Item(s) created successfully.', $supplier->itemDetails()->with("item")->get());
+        return $this->created('Item(s) created successfully.', $supplier->itemDetails()->with('item')->get());
     }
 
-    public function update(UpdateSupplierItemRequest $request, string $id) {
+    public function update(UpdateSupplierItemRequest $request, string $id, string $supplier_item_id)
+    {
         $data = $request->validated();
-        if (!Str::isUuid($id)) {
-            return $this->badRequest('Supplier id is invalid');
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Supplier ID is invalid');
         }
 
         $supplier = Supplier::find($id);
 
-        if (!$supplier) {
+        if (! $supplier) {
             return $this->notFound('Supplier not found.');
         }
 
-        $supplierItem = $supplier->supplierItems()->find($data['supplier_item_id']);
-        if (!$supplierItem) {
+        $supplierItem = $supplier->supplierItems()->find($supplier_item_id);
+        if (! $supplierItem) {
             return $this->notFound('Supplier Item not found.');
         }
 
         $supplierItem->update([
-            'price' => $data['price']
+            'price' => $data['price'],
         ]);
 
-        return $this->ok('Supplier Item updated Successfully', $supplierItem);
+        $supplier->load(['itemDetails' => function ($builder) {
+            $builder->orderBy(
+                Item::select('name')
+                    ->whereColumn('items.id', 'item_details.item_id')
+                    ->limit(1)
+            );
+        }, 'itemDetails.item']);
+
+        return $this->ok('Supplier Item updated Successfully', $supplier->itemDetails);
     }
 
     public function getRemainingItems(string $id): JsonResponse
     {
-        if (!Str::isUuid($id)) {
+        if (! Str::isUuid($id)) {
             return $this->badRequest('Supplier id invalid.');
         }
 
         $supplier = Supplier::with('itemDetails')->find($id);
-
-        if (!$supplier) {
+        if (! $supplier) {
             return $this->notFound('Supplier not found.');
         }
 
-       $itemDetailIds =  $supplier->itemDetails->pluck('id')->toArray();
-
         $items = Item::with('details')->get();
 
+        if ($supplier->itemDetails->isEmpty()) {
+            return $this->ok('Item fetched successfully.', $items);
+        }
+
+        $itemDetailIds = $supplier->itemDetails->pluck('id')->toArray();
+
         foreach ($items as $item) {
-            $filtered = $item->details->filter(fn($detail) => !in_array($detail->id, $itemDetailIds))->values();
+            $filtered = $item->details->filter(fn ($detail) => ! in_array($detail->id, $itemDetailIds))->values();
 
             $item->setRelation('details', $filtered);
         }
 
-        $response = $items->filter(fn($item) => $item->details->isNotEmpty())->values();
+        $remainingItems = $items->filter(fn ($item) => $item->details->isNotEmpty())->values();
 
-
-        return $this->ok('Item fetched successfully.', $response);
+        return $this->ok('Item fetched successfully.', $remainingItems);
     }
 
-    public function destroy(string $id, string $supplierItemId) {
-        if (!Str::isUuid($id)) {
+    public function destroy(string $id, string $supplier_item_id)
+    {
+        if (! Str::isUuid($id)) {
             return $this->badRequest('Invalid supplier ID.');
         }
 
         $supplier = Supplier::find($id);
-        if (!$supplier) {
+        if (! $supplier) {
             return $this->notFound('Supplier not found.');
         }
 
-        $supplierItem = $supplier->supplierItems()->find($supplierItemId);
-        if (!$supplierItem) {
+        $supplierItem = $supplier->supplierItems()->find($supplier_item_id);
+        if (! $supplierItem) {
             return $this->notFound('Supplier item not found');
         }
 
