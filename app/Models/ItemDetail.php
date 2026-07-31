@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'item_id',
-    'description'
+    'description',
 ])]
 #[WithoutTimestamps]
 class ItemDetail extends Model
@@ -21,7 +21,7 @@ class ItemDetail extends Model
         return $this->belongsTo(Item::class);
     }
 
-    public function supplierItem(): HasMany
+    public function supplierItems(): HasMany
     {
         return $this->hasMany(SupplierItem::class);
     }

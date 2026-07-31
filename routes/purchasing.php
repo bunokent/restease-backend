@@ -16,6 +16,7 @@ Route::middleware('auth:sanctum')->prefix('suppliers')->group(function () {
 
     Route::get('/{id}/items', [SupplierItemController::class, 'index']);
     Route::post('/{id}/items/create', [SupplierItemController::class, 'create']);
+    Route::patch('/{id}/items/update', [SupplierItemController::class, 'bulkUpdate']);
     Route::patch('/{id}/items/{supplier_item_id}/', [SupplierItemController::class, 'update']);
     Route::delete('/{id}/items/{supplier_item_id}', [SupplierItemController::class, 'destroy']);
 });

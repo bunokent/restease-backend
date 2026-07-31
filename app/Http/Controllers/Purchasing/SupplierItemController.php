@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Purchasing;
 
 use App\Http\Controllers\ApiController;
+use App\Http\Requests\Purchasing\BulkUpdateSupplierItemRequest;
 use App\Http\Requests\Purchasing\CreateSupplierItemRequest;
 use App\Http\Requests\Purchasing\UpdateSupplierItemRequest;
+use App\Http\Resources\Purchasing\SupplierItemIndexResource;
 use App\Models\Item;
 use App\Models\Supplier;
 use Illuminate\Http\JsonResponse;
@@ -32,9 +34,11 @@ class SupplierItemController extends ApiController
                     ->whereColumn('items.id', 'item_details.item_id')
                     ->limit(1)
             );
-        }, 'itemDetails.item']);
+        }, 'itemDetails.item', 'itemDetails.supplierItems' => function ($builder) use ($supplier) {
+            $builder->where('supplier_id', $supplier->id)->limit(1);
+        }]);
 
-        return $this->ok('Supplier items fetched successfully', $supplier->itemDetails);
+        return $this->ok('Supplier items fetched successfully', SupplierItemIndexResource::collection($supplier->itemDetails));
     }
 
     public function create(CreateSupplierItemRequest $request, string $id): JsonResponse
@@ -98,9 +102,52 @@ class SupplierItemController extends ApiController
                     ->whereColumn('items.id', 'item_details.item_id')
                     ->limit(1)
             );
-        }, 'itemDetails.item']);
+        }, 'itemDetails.item', 'itemDetails.supplierItems' => function ($builder) use ($supplier) {
+            $builder->where('supplier_id', $supplier->id)->limit(1);
+        }]);
 
-        return $this->ok('Supplier Item updated Successfully', $supplier->itemDetails);
+        return $this->ok('Supplier Item updated Successfully', SupplierItemIndexResource::collection($supplier->itemDetails));
+    }
+
+    public function bulkUpdate(BulkUpdateSupplierItemRequest $request, string $id)
+    {
+        $data = $request->validated();
+
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Supplier ID is invalid');
+        }
+
+        $supplier = Supplier::find($id);
+
+        if (! $supplier) {
+            return $this->notFound('Supplier not found.');
+        }
+
+        $items = [];
+        foreach ($data['items'] as $item) {
+            $items[$item['item_detail_id']] = ['price' => $item['price']];
+        }
+
+        try {
+            DB::transaction(function () use ($supplier, $items) {
+                $supplier->itemDetails()->sync($items);
+            });
+        } catch (Throwable $throwable) {
+            // for debugging purpose
+            return $this->dump($throwable);
+        }
+
+        $supplier->load(['itemDetails' => function ($builder) {
+            $builder->orderBy(
+                Item::select('name')
+                    ->whereColumn('items.id', 'item_details.item_id')
+                    ->limit(1)
+            );
+        }, 'itemDetails.item', 'itemDetails.supplierItems' => function ($builder) use ($supplier) {
+            $builder->where('supplier_id', $supplier->id)->limit(1);
+        }]);
+
+        return $this->ok('Item(s) updated successfully.', SupplierItemIndexResource::collection($supplier->itemDetails));
     }
 
     public function getRemainingItems(string $id): JsonResponse
