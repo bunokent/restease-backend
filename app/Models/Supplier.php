@@ -16,7 +16,7 @@ use Propaganistas\LaravelPhone\Casts\RawPhoneNumberCast;
     'contact_person',
     'contact_number',
     'address',
-    'since'
+    'since',
 ])]
 #[WithoutTimestamps]
 class Supplier extends Model
