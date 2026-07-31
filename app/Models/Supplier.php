@@ -28,11 +28,11 @@ class Supplier extends Model
         return $this->hasMany(SupplierItem::class);
     }
 
-    public function items(): BelongsToMany
+    public function itemDetails(): BelongsToMany
     {
-        return $this->belongsToMany(Item::class, 'supplier_items')
+        return $this->belongsToMany(ItemDetail::class, 'supplier_items')
             ->using(SupplierItem::class)
-            ->withPivot('price');
+            ->withPivot(['price', 'id']);
     }
 
     protected function casts(): array

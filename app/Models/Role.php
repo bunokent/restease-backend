@@ -21,9 +21,9 @@ class Role extends Model
         );
     }
 
-    public function users(): BelongsToMany
+    public function employees(): BelongsToMany
     {
-        return $this->belongsToMany(User::class, 'employee_roles');
+        return $this->belongsToMany(Employee::class, 'employee_roles');
     }
 
     public function permissions(): BelongsToMany

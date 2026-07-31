@@ -10,11 +10,13 @@ class SupplierItemResource extends JsonResource
     public function baseFields(): array
     {
         return [
-            'item_id' => $this->item_id,
+            'id' => $this->id,
+            'item_detail_id' => $this->item_detail_id,
             'supplier_id' => $this->supplier_id,
-            'price' => $this->price
+            'price' => $this->price,
         ];
     }
+
     /**
      * Transform the resource into an array.
      *

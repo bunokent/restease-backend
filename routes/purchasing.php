@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Purchasing\SupplierController;
+use App\Http\Controllers\Purchasing\SupplierItemController;
 
 /**
  * ★─────── Purchasing ───────★
@@ -10,5 +11,12 @@ Route::middleware('auth:sanctum')->prefix('suppliers')->group(function () {
     Route::post('/create', [SupplierController::class, 'create']);
     Route::get('/{id}', [SupplierController::class, 'show']);
     Route::patch('/{id}/update', [SupplierController::class, 'update']);
-});
 
+    Route::get('/{id}/get-remaining-items', [SupplierItemController::class, 'getRemainingItems']);
+
+    Route::get('/{id}/items', [SupplierItemController::class, 'index']);
+    Route::post('/{id}/items/create', [SupplierItemController::class, 'create']);
+    Route::patch('/{id}/items/update', [SupplierItemController::class, 'bulkUpdate']);
+    Route::patch('/{id}/items/{supplier_item_id}/', [SupplierItemController::class, 'update']);
+    Route::delete('/{id}/items/{supplier_item_id}', [SupplierItemController::class, 'destroy']);
+});

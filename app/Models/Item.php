@@ -29,18 +29,6 @@ class Item extends Model
         return $this->hasMany(ItemInventory::class);
     }
 
-    public function supplierItem(): HasMany
-    {
-        return $this->hasMany(SupplierItem::class);
-    }
-
-    public function suppliers(): BelongsToMany
-    {
-        return $this->belongsToMany(Supplier::class)
-            ->using(SupplierItem::class)
-            ->withPivot('price');
-    }
-
     protected function casts(): array
     {
         return [
