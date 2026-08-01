@@ -14,7 +14,7 @@ class SupplierController extends ApiController
 {
     public function index(): JsonResponse
     {
-        $supplier = Supplier::orderBy('name', 'asc')->get();
+        $supplier = Supplier::withCount('itemDetails')->orderBy('name', 'asc')->get();
 
         return $this->ok('Supplier fetched successfully', SupplierResource::collection($supplier));
     }
@@ -46,8 +46,10 @@ class SupplierController extends ApiController
             'contact_person' => trim($data['contact_person']),
             'contact_number' => $phone->formatNational(),
             'address' => trim($data['address']),
-            'since' => $data['since']
+            'since' => $data['since'],
         ]);
+
+        $supplier->refresh();
 
         return $this->created('Supplier created successfully', new SupplierResource($supplier));
     }
@@ -90,6 +92,7 @@ class SupplierController extends ApiController
             'contact_person' => trim($data['contact_person']) ?? $supplier->contact_person,
             'contact_number' => $phone->formatNational() ?? $supplier->contact_number->formatNational(),
             'address' => trim($data['address']) ?? $supplier->address,
+            'status' => $data['status'] ?? $supplier->status,
             'since' => $data['since'] ?? $supplier->since,
         ];
 
@@ -101,5 +104,22 @@ class SupplierController extends ApiController
         $supplier->refresh();
 
         return $this->ok('Supplier updated successfully', new SupplierResource($supplier));
+    }
+
+    public function destroy(string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid id format');
+        }
+
+        $supplier = Supplier::find($id);
+
+        if (! $supplier) {
+            return $this->notFound('Supplier does not exists.');
+        }
+
+        $supplier->delete();
+
+        return $this->ok('Supplier deleted successfully');
     }
 }

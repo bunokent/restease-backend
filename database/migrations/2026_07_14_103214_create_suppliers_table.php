@@ -13,11 +13,13 @@ return new class extends Migration
     {
         Schema::create('suppliers', function (Blueprint $table) {
             $table->uuid('id')->primary();
+
             $table->string('name')->unique();
             $table->string('email')->unique();
             $table->string('contact_person');
             $table->string('contact_number');
             $table->string('address');
+            $table->enum('status', ['active', 'inactive'])->default('active');
             $table->integer('since');
         });
     }
