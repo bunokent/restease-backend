@@ -9,15 +9,22 @@ class SupplierResource extends JsonResource
 {
     public function baseFields(): array
     {
-        return [
+        $fields = [
             'id' => $this->id,
             'name' => $this->name,
             'email' => $this->email,
             'contact_person' => $this->contact_person,
             'contact_number' => $this->contact_number->formatNational(),
+            'status' => $this->status,
             'address' => $this->address,
-            'since' => $this->since
+            'since' => $this->since,
         ];
+
+        if (isset($this->item_details_count)) {
+            $fields['total_items'] = $this->item_details_count;
+        }
+
+        return $fields;
     }
 
     /**

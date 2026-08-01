@@ -11,6 +11,7 @@ Route::middleware('auth:sanctum')->prefix('suppliers')->group(function () {
     Route::post('/create', [SupplierController::class, 'create']);
     Route::get('/{id}', [SupplierController::class, 'show']);
     Route::patch('/{id}/update', [SupplierController::class, 'update']);
+    Route::delete('/{id}', [SupplierController::class, 'destroy']);
 
     Route::get('/{id}/get-remaining-items', [SupplierItemController::class, 'getRemainingItems']);
 

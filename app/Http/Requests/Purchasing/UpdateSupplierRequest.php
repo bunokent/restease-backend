@@ -28,7 +28,8 @@ class UpdateSupplierRequest extends FormRequest
             'contact_person' => ['required', 'string', 'max:255'],
             'contact_number' => ['required', 'string', 'phone:PH'],
             'address' => ['required', 'string', 'max:255'],
-            'since' => ['required', 'integer', 'min:1900', 'max:' . date('Y')]
+            'status' => ['required', 'string', 'in:active,inactive'],
+            'since' => ['required', 'integer', 'min:1900', 'max:'.date('Y')],
         ];
     }
 
@@ -37,7 +38,7 @@ class UpdateSupplierRequest extends FormRequest
         return [
             'contact_number.phone' => 'The contact number must be valid.',
             'since.min' => 'Year must be 1900 or later.',
-            'since.max' => 'Year must be ' . date('Y') . ' or earlier.'
+            'since.max' => 'Year must be '.date('Y').' or earlier.',
         ];
     }
 }
