@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'request_item_id',
     'employee_id',
-    'item_id',
+    'item_detail_id',
     'quantity',
     'status',
     'reason',

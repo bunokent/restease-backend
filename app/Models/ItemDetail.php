@@ -21,6 +21,11 @@ class ItemDetail extends Model
         return $this->belongsTo(Item::class);
     }
 
+    public function requestItem(): HasMany
+    {
+        return $this->hasMany(RequestItem::class);
+    }
+
     public function supplierItems(): HasMany
     {
         return $this->hasMany(SupplierItem::class);
