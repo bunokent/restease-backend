@@ -6,14 +6,17 @@ use App\Http\Controllers\ApiController;
 use App\Http\Requests\RequisitionRequests\AddRequestItemRequest;
 use App\Http\Requests\RequisitionRequests\CreateRequestRequest;
 use App\Http\Requests\RequisitionRequests\UpdateRequestItemRequest;
+use App\Http\Resources\ItemDetailResource;
 use App\Http\Resources\ItemResource;
 use App\Http\Resources\Requisition\RequestItemUpdateResource;
 use App\Http\Resources\Requisition\RequestResource;
 use App\Models\Employee;
 use App\Models\Item;
+use App\Models\ItemDetail;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\RequestItemUpdate;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -25,13 +28,19 @@ class RequestController extends ApiController
     {
         $items = Item::all();
 
-        if ($items->isEmpty()) {
-            return $this->notFound('No items found.');
-        }
-
         return $this->ok(
             'Items fetched successfully.',
             ItemResource::collection($items)
+        );
+    }
+
+    public function getByItem(string $itemId): JsonResponse
+    {
+        $details = ItemDetail::where('item_id', $itemId)->get();
+
+        return $this->ok(
+            'Item details fetched successfully.',
+            ItemDetailResource::collection($details)
         );
     }
 
@@ -40,12 +49,15 @@ class RequestController extends ApiController
     {
         $employeeId = Employee::where('user_id', $userId)->value('id');
 
+        $emp_role = User::where('id', $userId)->value('active_role');
+
         $requests = Request::with([
             'employee',
             'requestItems.item',
             'requestItems.requestItemUpdates',
         ])
             ->where('employee_id', $employeeId)
+            ->where('emp_role', $emp_role)
             ->latest()
             ->get();
 
@@ -81,45 +93,63 @@ class RequestController extends ApiController
 
         $employee_id = Employee::where('user_id', $data['user_id'])->value('id');
 
-        DB::beginTransaction();
-
         try {
 
-            $requisition = Request::create([
-                'request_number' => 'REQ-'.Str::upper(Str::random(8)),
-                'employee_id' => $employee_id,
-                'status' => 'pending',
-            ]);
+            $requisition = null;
 
-            foreach ($data['items'] as $item) {
-
-                $requestItem = RequestItem::create([
-                    'request_id' => $requisition->id,
-                    'item_id' => $item['item_id'],
-                    'quantity' => $item['quantity'],
-                    'status' => 'pending',
-                    'reason' => $item['reason'],
-                    'needed_at' => $item['needed_at'],
-                ]);
-
-                RequestItemUpdate::create([
-                    'request_item_id' => $requestItem->id,
+            DB::transaction(function () use ($data, $employee_id, &$requisition) {
+                $requisition = Request::create([
+                    'request_number' => 'REQ-'.Str::upper(Str::random(8)),
                     'employee_id' => $employee_id,
-                    'item_id' => $item['item_id'],
-                    'quantity' => $item['quantity'],
+                    'emp_role' => $data['emp_role'],
                     'status' => 'pending',
-                    'reason' => $item['reason'],
-                    'needed_at' => $item['needed_at'],
                 ]);
-            }
 
-            DB::commit();
+                foreach ($data['items'] as $item) {
 
-            $requisition->load([
-                'employee',
-                'requestItems.item',
-                'requestItems.requestItemUpdates',
-            ]);
+                    $item_detail_id = $item['item_detail_id'] ?? null;
+
+                    if ($item_detail_id === null) {
+                        $newItem = Item::create([
+                            'name' => $item['item_name'],
+                            'type' => $item['item_type'],
+                            'unit' => $item['item_unit'],
+                        ]);
+
+                        $item_detail = ItemDetail::create([
+                            'item_id' => $newItem->id,
+                            'description' => $item['item_detail_description'],
+                        ]);
+
+                        $item_detail_id = $item_detail->id;
+                    }
+
+                    $requestItem = RequestItem::create([
+                        'request_id' => $requisition->id,
+                        'item_detail_id' => $item_detail_id,
+                        'quantity' => $item['quantity'],
+                        'status' => 'pending',
+                        'reason' => $item['reason'] ?? null,
+                        'needed_at' => $item['needed_at'] ?? null,
+                    ]);
+
+                    RequestItemUpdate::create([
+                        'request_item_id' => $requestItem->id,
+                        'employee_id' => $employee_id,
+                        'item_detail_id' => $item_detail_id,
+                        'quantity' => $item['quantity'],
+                        'status' => 'pending',
+                        'reason' => $item['reason'] ?? null,
+                        'needed_at' => $item['needed_at'] ?? null,
+                    ]);
+                }
+
+                $requisition->load([
+                    'employee',
+                    'requestItems.itemDetail',
+                    'requestItems.requestItemUpdates',
+                ]);
+            });
 
             return $this->created(
                 'Request created successfully.',
@@ -127,8 +157,6 @@ class RequestController extends ApiController
             );
 
         } catch (Throwable $e) {
-
-            DB::rollBack();
 
             return $this->dump($e->getMessage());
         }
@@ -148,15 +176,19 @@ class RequestController extends ApiController
             return $this->forbidden('Approved requests cannot be cancelled.');
         }
 
-        DB::transaction(function () use ($request) {
-            $request->update([
-                'status' => 'cancelled',
-            ]);
+        try {
+            DB::transaction(function () use ($request) {
+                $request->update([
+                    'status' => 'cancelled',
+                ]);
 
-            $request->requestItems()->update([
-                'status' => 'cancelled',
-            ]);
-        });
+                $request->requestItems()->update([
+                    'status' => 'cancelled',
+                ]);
+            });
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
 
         return $this->ok('Request cancelled successfully.');
     }
@@ -172,36 +204,32 @@ class RequestController extends ApiController
 
         $data = $request->validated();
 
-        DB::beginTransaction();
-
         try {
 
-            $item = RequestItem::create([
-                'request_id' => $requisition->id,
-                'item_id' => $data['item_id'],
-                'quantity' => $data['quantity'],
-                'status' => $data['status'],
-                'reason' => $data['reason'],
-                'needed_at' => $data['needed_at'],
-            ]);
+            DB::Transaction(function () use ($data, $requisition) {
+                $item = RequestItem::create([
+                    'request_id' => $requisition->id,
+                    'item_detail_id' => $data['item_id'],
+                    'quantity' => $data['quantity'],
+                    'status' => $data['status'],
+                    'reason' => $data['reason'],
+                    'needed_at' => $data['needed_at'],
+                ]);
 
-            RequestItemUpdate::create([
-                'request_item_id' => $item->id,
-                'employee_id' => $requisition->employee_id,
-                'item_id' => $data['item_id'],
-                'quantity' => $data['quantity'],
-                'status' => $data['status'],
-                'reason' => $data['reason'],
-                'needed_at' => $data['needed_at'],
-            ]);
-
-            DB::commit();
+                RequestItemUpdate::create([
+                    'request_item_id' => $item->id,
+                    'employee_id' => $requisition->employee_id,
+                    'item_id' => $data['item_id'],
+                    'quantity' => $data['quantity'],
+                    'status' => $data['status'],
+                    'reason' => $data['reason'],
+                    'needed_at' => $data['needed_at'],
+                ]);
+            });
 
             return $this->created('Item added successfully.');
 
         } catch (Throwable $e) {
-
-            DB::rollBack();
 
             return $this->dump($e->getMessage());
         }
@@ -218,37 +246,33 @@ class RequestController extends ApiController
 
         $data = $request->validated();
 
-        DB::beginTransaction();
-
         try {
 
-            $requestItem->update([
-                'item_id' => $data['item_id'],
-                'quantity' => $data['quantity'],
-                'reason' => $data['reason'],
-                'needed_at' => $data['needed_at'],
-                'status' => $data['status'],
-            ]);
+            DB::Transaction(function () use ($requestItem, $data) {
+                $requestItem->update([
+                    'item_id' => $data['item_id'],
+                    'quantity' => $data['quantity'],
+                    'reason' => $data['reason'],
+                    'needed_at' => $data['needed_at'],
+                    'status' => $data['status'],
+                ]);
 
-            RequestItemUpdate::create([
-                'request_item_id' => $requestItem->id,
-                'employee_id' => $requestItem->request->employee_id,
-                'item_id' => $data['item_id'],
-                'quantity' => $data['quantity'],
-                'status' => $data['status'],
-                'reason' => $data['reason'],
-                'needed_at' => $data['needed_at'],
-            ]);
-
-            DB::commit();
+                RequestItemUpdate::create([
+                    'request_item_id' => $requestItem->id,
+                    'employee_id' => $requestItem->request->employee_id,
+                    'item_id' => $data['item_id'],
+                    'quantity' => $data['quantity'],
+                    'status' => $data['status'],
+                    'reason' => $data['reason'],
+                    'needed_at' => $data['needed_at'],
+                ]);
+            });
 
             return $this->ok('Request item updated successfully.');
 
         } catch (Throwable $e) {
 
-            DB::rollBack();
-
-            return $this->serverError($e->getMessage());
+            return $this->dump($e->getMessage());
         }
     }
 
