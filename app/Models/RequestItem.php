@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'request_id',
-    'item_id',
+    'item_detail_id',
     'quantity',
     'status',
     'reason',
@@ -25,9 +25,9 @@ class RequestItem extends Model
         return $this->belongsTo(Request::class);
     }
 
-    public function item(): BelongsTo
+    public function itemDetail(): BelongsTo
     {
-        return $this->belongsTo(Item::class);
+        return $this->belongsTo(ItemDetail::class);
     }
 
     public function requestItemUpdates(): HasMany

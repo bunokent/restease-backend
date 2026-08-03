@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'employee_id',
     'request_number',
+    'emp_role',
     'status',
 ])]
 
