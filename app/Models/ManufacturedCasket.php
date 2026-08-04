@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'created_by',
     'painted_by',
     'designed_by',
+    'created_by_admin',
     'casket_request_id',
     'serial_num',
     'status',
@@ -22,6 +23,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ManufacturedCasket extends Model
 {
     const UPDATED_AT = null;
+
+    // Status constants for easy reference
+    const STATUS_PENDING = 'pending';
+    const STATUS_CARPENTED = 'carpented';
+    const STATUS_PAINTED = 'painted';
+    const STATUS_DONE = 'done';
 
     public function casketRequest(): BelongsTo
     {
@@ -41,6 +48,11 @@ class ManufacturedCasket extends Model
     public function designer(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'designed_by');
+    }
+
+    public function adminCreator(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'created_by_admin');
     }
 
     protected function casts(): array
