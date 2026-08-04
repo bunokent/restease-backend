@@ -9,17 +9,19 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('manufactured_caskets', function (Blueprint $table) {
-            $table->id(); // Primary key – BIGINT
-
-            $table->foreignUuid('created_by')->constrained('employees');
+            $table->id();
+            
+            // Workers (specific or flexible)
+            $table->foreignUuid('created_by')->nullable()->constrained('employees');
             $table->foreignUuid('painted_by')->nullable()->constrained('employees');
             $table->foreignUuid('designed_by')->nullable()->constrained('employees');
-
+            
+            // Track who created the job order (Admin or Carpenter)
+            $table->foreignUuid('created_by_admin')->nullable()->constrained('employees');
             
             $table->foreignId('casket_request_id')->constrained('casket_requests')->onDelete('cascade');
-
             $table->string('serial_num')->unique();
-            $table->enum('status', ['carpented', 'painted', 'done'])->default('carpented');
+            $table->enum('status', ['pending', 'carpented', 'painted', 'done'])->default('pending');
             $table->timestamp('carpented')->nullable();
             $table->timestamp('painted')->nullable();
             $table->timestamp('designed')->nullable();

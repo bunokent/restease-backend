@@ -7,7 +7,6 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'type',
@@ -18,11 +17,6 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Casket extends Model
 {
     const UPDATED_AT = null;
-
-    public function servicePackage(): HasOne
-    {
-        return $this->hasOne(ServicePackage::class);
-    }
 
     public function casketRequests(): HasMany
     {
