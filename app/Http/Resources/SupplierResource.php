@@ -7,9 +7,14 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class SupplierResource extends JsonResource
 {
-    public function baseFields(): array
+    /**
+     * Transform the resource into an array.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
     {
-        $fields = [
+        return [
             'id' => $this->id,
             'name' => $this->name,
             'email' => $this->email,
@@ -18,22 +23,16 @@ class SupplierResource extends JsonResource
             'status' => $this->status,
             'address' => $this->address,
             'since' => $this->since,
+
+            // relationship
+            'supplier_items' => $this->whenLoaded('supplierItems', fn () => SupplierItemResource::collection($this->supplierItem)),
+            'item_details' => $this->whenLoaded('itemDetails', fn () => ItemDetailResource::collection($this->itemDetails)),
+
+            // pivot
+            'supplier_item' => $this->whenPivotLoaded('supplier_items', fn () => new SupplierItemResource($this->pivot)),
+
+            // additional count relationship
+            'total_items' => $this->whenCounted('itemDetails', fn () => $this->item_details_count),
         ];
-
-        if (isset($this->item_details_count)) {
-            $fields['total_items'] = $this->item_details_count;
-        }
-
-        return $fields;
-    }
-
-    /**
-     * Transform the resource into an array.
-     *
-     * @return array<string, mixed>
-     */
-    public function toArray(Request $request): array
-    {
-        return $this->baseFields();
     }
 }

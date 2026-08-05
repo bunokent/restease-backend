@@ -6,7 +6,7 @@ use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\BulkUpdateSupplierItemRequest;
 use App\Http\Requests\Purchasing\CreateSupplierItemRequest;
 use App\Http\Requests\Purchasing\UpdateSupplierItemRequest;
-use App\Http\Resources\Purchasing\SupplierItemIndexResource;
+use App\Http\Resources\ItemDetailResource;
 use App\Models\Item;
 use App\Models\Supplier;
 use Illuminate\Http\JsonResponse;
@@ -38,7 +38,7 @@ class SupplierItemController extends ApiController
             $builder->where('supplier_id', $supplier->id)->limit(1);
         }]);
 
-        return $this->ok('Supplier items fetched successfully', SupplierItemIndexResource::collection($supplier->itemDetails));
+        return $this->ok('Supplier items fetched successfully', ItemDetailResource::collection($supplier->itemDetails));
     }
 
     public function create(CreateSupplierItemRequest $request, string $id): JsonResponse
@@ -71,7 +71,7 @@ class SupplierItemController extends ApiController
             return $this->dump($throwable);
         }
 
-        return $this->created('Item(s) created successfully.', $supplier->itemDetails()->with('item')->get());
+        return $this->created('Item(s) created successfully.', ItemDetailResource::collection($supplier->itemDetails()->with('item')->get()));
     }
 
     public function update(UpdateSupplierItemRequest $request, string $id, string $supplier_item_id)
@@ -106,7 +106,7 @@ class SupplierItemController extends ApiController
             $builder->where('supplier_id', $supplier->id)->limit(1);
         }]);
 
-        return $this->ok('Supplier Item updated Successfully', SupplierItemIndexResource::collection($supplier->itemDetails));
+        return $this->ok('Supplier Item updated Successfully', ItemDetailResource::collection($supplier->itemDetails));
     }
 
     public function bulkUpdate(BulkUpdateSupplierItemRequest $request, string $id)
@@ -147,7 +147,7 @@ class SupplierItemController extends ApiController
             $builder->where('supplier_id', $supplier->id)->limit(1);
         }]);
 
-        return $this->ok('Item(s) updated successfully.', SupplierItemIndexResource::collection($supplier->itemDetails));
+        return $this->ok('Item(s) updated successfully.', ItemDetailResource::collection($supplier->itemDetails));
     }
 
     public function getRemainingItems(string $id): JsonResponse

@@ -45,7 +45,7 @@ class User extends Authenticatable
         return $this->belongsToMany(Permission::class, 'user_permissions');
     }
 
-    public function userToken(): HasMany
+    public function userTokens(): HasMany
     {
         return $this->hasMany(UserToken::class);
     }

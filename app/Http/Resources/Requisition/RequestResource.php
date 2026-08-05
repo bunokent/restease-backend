@@ -2,7 +2,7 @@
 
 namespace App\Http\Resources\Requisition;
 
-use App\Http\Resources\HRIS\EmpProfileResource;
+use App\Http\Resources\EmployeeResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -24,7 +24,7 @@ class RequestResource extends JsonResource
         return array_merge(
             $this->baseFields(),
             [
-                'employee' => new EmpProfileResource(
+                'employee' => new EmployeeResource(
                     $this->whenLoaded('employee')
                 ),
                 'request_items' => RequestItemResource::collection(

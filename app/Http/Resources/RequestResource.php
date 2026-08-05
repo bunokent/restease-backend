@@ -1,0 +1,31 @@
+<?php
+
+namespace App\Http\Resources;
+
+use App\Http\Resources\Requisition\RequestItemResource;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class RequestResource extends JsonResource
+{
+    /**
+     * Transform the resource into an array.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'employee_id' => $this->employee_id,
+            'request_number' => $this->request_number,
+            'emp_role' => $this->emp_role,
+            'status' => $this->status,
+            'created_at' => $this->created_at,
+
+            // relationship
+            'employee' => $this->whenLoaded('employee', fn () => new EmployeeResource($this->employee)),
+            'request_items' => $this->whenLoaded('requestItems', fn () => RequestItemResource::collection($this->requestItems)),
+        ];
+    }
+}

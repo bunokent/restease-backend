@@ -6,7 +6,6 @@ use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\HRIS\EditEmployeeRoleRequest;
 use App\Http\Resources\EmployeeResource;
-use App\Http\Resources\HRIS\EmpRoleResource;
 use App\Models\Employee;
 use App\Models\Role;
 use Illuminate\Http\JsonResponse;
@@ -17,20 +16,19 @@ use Throwable;
 
 class EmployeeRoleController extends ApiController
 {
-
     /**
      *  Get Employees Role(s) & Permission(s)
      */
     public function index(Request $request): JsonResponse
     {
         $employee = $request->user()->employee;
-        if (!$employee->hasRoleName(RoleName::Admin->value) && !$employee->hasRoleName(RoleName::HRPersonnel->value)) {
+        if (! $employee->hasRoleName(RoleName::Admin->value) && ! $employee->hasRoleName(RoleName::HRPersonnel->value)) {
             return $this->unauthorized();
         }
 
         $query = Employee::with(['roles', 'user.permissions']);
         if ($employee->hasRoleName(RoleName::HRPersonnel->value)) {
-            $query->whereDoesntHave('roles', function($builder) {
+            $query->whereDoesntHave('roles', function ($builder) {
                 $builder->whereIn('name', [
                     RoleName::Admin->value,
                     RoleName::HRPersonnel->value,
@@ -38,8 +36,9 @@ class EmployeeRoleController extends ApiController
             });
         }
 
-        $employees = $query->get();
-        return $this->ok('Employees roles fetched successfully.', EmpRoleResource::collection($employees));
+        $employees = $query->orderBy('l_name')->get();
+
+        return $this->ok('Employees roles fetched successfully.', EmployeeResource::collection($employees));
     }
 
     /**
@@ -47,29 +46,36 @@ class EmployeeRoleController extends ApiController
      */
     public function show(string $id): JsonResponse
     {
-        if (!Str::isUuid($id))
+        if (! Str::isUuid($id)) {
             return $this->badRequest();
+        }
 
-        $employee =  Employee::with(['roles', 'user.permissions'])->find($id);
+        $employee = Employee::with(['roles', 'user.permissions'])->find($id);
 
-        if (!$employee)
+        if (! $employee) {
             $this->badRequest();
+        }
 
         $roles = $employee->roles->pluck('id')->toArray();
         $permissions = $employee->user->permissions->pluck('id')->toArray();
 
-        return $this->ok('Employee roles fetched successfully.', ['employee' => new EmployeeResource($employee), 'roles' => $roles, 'permissions' => $permissions]);
+        return $this->ok('Employee roles fetched successfully.', [
+            'employee' => new EmployeeResource($employee),
+            'roles' => $roles,
+            'permissions' => $permissions,
+        ]);
     }
 
     /**
      *  Update Employee Role(s) & Permission(s)
      */
-    public function update(EditEmployeeRoleRequest $request, string $id) : JsonResponse
+    public function update(EditEmployeeRoleRequest $request, string $id): JsonResponse
     {
         $data = $request->validated();
 
-        if (!Str::isUuid($id))
+        if (! Str::isUuid($id)) {
             return $this->badRequest('Invalid employee ID format.');
+        }
 
         $employee = Employee::find($id);
 
@@ -80,17 +86,17 @@ class EmployeeRoleController extends ApiController
         if (array_key_exists('permissions', $data)) {
             $roles = Role::with('permissions')->whereIn('id', $data['roles'])->get();
 
-            $rolePermissionIds = $roles->flatMap(fn($role) => $role->permissions->pluck('id'))->unique()->toArray();
+            $rolePermissionIds = $roles->flatMap(fn ($role) => $role->permissions->pluck('id'))->unique()->toArray();
 
             $invalidPermissions = array_diff($data['permissions'], $rolePermissionIds);
 
             if (count($invalidPermissions) > 0) {
-                return $this->badRequest("Invalid permission(s)");
+                return $this->badRequest('Invalid permission(s)');
             }
         }
 
         try {
-            DB::transaction(function() use ($employee, $data){
+            DB::transaction(function () use ($employee, $data) {
                 $employee->roles()->sync($data['roles']);
 
                 if (array_key_exists('permissions', $data)) {
@@ -107,9 +113,9 @@ class EmployeeRoleController extends ApiController
         $roles = $employee->roles->pluck('id')->toArray();
         $permissions = $employee->user->permissions->pluck('id')->toArray();
 
-        return $this->ok("Employee Role & Permission updated successful.", [
+        return $this->ok('Employee Role & Permission updated successful.', [
             'roles' => $roles,
-            'permissions' => $permissions
+            'permissions' => $permissions,
         ]);
     }
 }

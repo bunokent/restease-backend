@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Purchasing\PurchaseOrderController;
+use App\Http\Controllers\Purchasing\PurchaseRequestController;
 use App\Http\Controllers\Purchasing\SupplierController;
 use App\Http\Controllers\Purchasing\SupplierItemController;
 
@@ -20,4 +22,14 @@ Route::middleware('auth:sanctum')->prefix('suppliers')->group(function () {
     Route::patch('/{id}/items/update', [SupplierItemController::class, 'bulkUpdate']);
     Route::patch('/{id}/items/{supplier_item_id}/', [SupplierItemController::class, 'update']);
     Route::delete('/{id}/items/{supplier_item_id}', [SupplierItemController::class, 'destroy']);
+});
+
+Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () {
+    Route::get('/', [PurchaseOrderController::class, 'index']);
+});
+
+Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function () {
+    Route::get('/', [PurchaseRequestController::class, 'index']);
+    Route::get('/convert-to-po', [PurchaseRequestController::class, 'convertToPOIndex']);
+    Route::get('/{id}', [PurchaseRequestController::class, 'show']);
 });
