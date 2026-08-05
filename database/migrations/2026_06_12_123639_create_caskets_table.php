@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('caskets', function (Blueprint $table) {
-            $table->id(); // ✅ BIGINT auto-increment
+            $table->id(); 
             $table->string('type');
             $table->string('color');
             $table->string('size');

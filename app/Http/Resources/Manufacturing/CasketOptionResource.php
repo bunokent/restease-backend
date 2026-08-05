@@ -12,7 +12,7 @@ class CasketOptionResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'value' => $this->id, 
+            'value' => $this->id,
             'label' => $this->type . ' (' . $this->color . ', ' . $this->size . ') - ₱' . number_format((float) $this->price, 2),
         ];
     }

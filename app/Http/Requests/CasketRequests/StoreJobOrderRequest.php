@@ -26,16 +26,4 @@ class StoreJobOrderRequest extends FormRequest
             'custom_price' => 'nullable|numeric|min:0|max:999999.99',
         ];
     }
-
-    public function messages(): array
-    {
-        return [
-            'casket_id.required' => 'Please select a casket.',
-            'casket_id.exists' => 'The selected casket does not exist.',
-            'carpenter_id.required' => 'Please assign a carpenter.',
-            'carpenter_id.exists' => 'The selected carpenter does not exist.',
-            'deadline.required' => 'Please set a deadline.',
-            'deadline.after' => 'The deadline must be a future date.',
-        ];
-    }
 }

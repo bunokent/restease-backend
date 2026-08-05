@@ -6,10 +6,12 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'item_id',
-    'description'
+    'description',
 ])]
 #[WithoutTimestamps]
 class ItemDetail extends Model
@@ -17,5 +19,22 @@ class ItemDetail extends Model
     public function item(): BelongsTo
     {
         return $this->belongsTo(Item::class);
+    }
+
+    public function requestItem(): HasMany
+    {
+        return $this->hasMany(RequestItem::class);
+    }
+
+    public function supplierItems(): HasMany
+    {
+        return $this->hasMany(SupplierItem::class);
+    }
+
+    public function suppliers(): BelongsToMany
+    {
+        return $this->belongsToMany(Supplier::class, 'supplier_items')
+            ->using(SupplierItem::class)
+            ->withPivot(['price', 'id']);
     }
 }

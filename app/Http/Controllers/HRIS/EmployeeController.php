@@ -9,7 +9,7 @@ use App\Enums\TokenType;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\HRIS\CreateEmployeeRequest;
 use App\Http\Requests\HRIS\EditEmployeeRequest;
-use App\Http\Resources\HRIS\EmpProfileResource;
+use App\Http\Resources\EmployeeResource;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
@@ -44,11 +44,11 @@ class EmployeeController extends ApiController
             })->get();
         }
 
-        $employees = $query->get();
+        $employees = $query->orderBy('l_name')->get();
 
         return $this->ok(
             'Employees data fetched successfully.',
-            EmpProfileResource::collection($employees)
+            EmployeeResource::collection($employees)
         );
     }
 
@@ -114,7 +114,7 @@ class EmployeeController extends ApiController
 
         $sendVerificationEmail->execute($user, $token, $roles, $employee->f_name);
 
-        return $this->created('Employee added successfully.', new EmpProfileResource($employee));
+        return $this->created('Employee added successfully.', new EmployeeResource($employee));
     }
 
     /**
@@ -134,7 +134,7 @@ class EmployeeController extends ApiController
 
         return $this->ok(
             'Employee data fetched successfully.',
-            new EmpProfileResource($employee)
+            new EmployeeResource($employee)
         );
     }
 
@@ -166,7 +166,7 @@ class EmployeeController extends ApiController
                         'email_verified_at' => null,
                     ]);
 
-                    $activeToken = $employee->user->userToken()
+                    $activeToken = $employee->user->userTokens()
                         ->where('expires_at', '>', now())
                         ->whereNull('used_at')
                         ->first();
@@ -193,6 +193,6 @@ class EmployeeController extends ApiController
             'address' => strtolower(trim($data['address'])),
         ]);
 
-        return $this->ok('Employee updated successfully', new EmpProfileResource($employee->fresh()->load('user')));
+        return $this->ok('Employee updated successfully', new EmployeeResource($employee->fresh()->load('user')));
     }
 }

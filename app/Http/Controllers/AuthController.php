@@ -12,7 +12,7 @@ use App\Http\Requests\Authentication\PasswordResetLinkRequest;
 use App\Http\Requests\Authentication\UpdatePasswordRequest;
 use App\Http\Requests\Authentication\ValidateTokenRequests;
 use App\Http\Requests\Authentication\VerifyEmailRequest;
-use App\Http\Resources\Auth\UserInfoResource;
+use App\Http\Resources\UserResource;
 use App\Mail\ForgotPasswordMail;
 use App\Mail\PostSetupMail;
 use App\Mail\ResetPasswordMail;
@@ -34,11 +34,12 @@ class AuthController extends ApiController
     /**
      * Get current user info
      */
-    public function getUser(Request $request): JsonResponse {
+    public function getUser(Request $request): JsonResponse
+    {
         $user = $request->user();
         $user->load('employee:f_name,m_name,l_name');
 
-        return $this->ok("User fetched successful.", new UserInfoResource($user));
+        return $this->ok('User fetched successful.', new UserResource($user));
     }
 
     /**
@@ -54,7 +55,7 @@ class AuthController extends ApiController
 
         $credentials = [
             'email' => $loginData['email'],
-            'password' => $loginData['password']
+            'password' => $loginData['password'],
         ];
 
         if (! Auth::attempt($credentials)) {
@@ -65,11 +66,13 @@ class AuthController extends ApiController
 
         if (! $employee) {
             Auth::logout();
+
             return $this->unauthorized('Invalid credentials.');
         }
 
         if (! $employee->hasRoleName($loginData['role'])) {
             Auth::logout();
+
             return $this->unauthorized('Invalid credentials.');
         }
 
@@ -79,7 +82,8 @@ class AuthController extends ApiController
 
         // for postman line of code
         $token = Auth::user()->createToken('access-token')->plainTextToken;
-        return $this->ok("Login successful.", $token);
+
+        return $this->ok('Login successful.', $token);
     }
 
     /**
@@ -102,11 +106,10 @@ class AuthController extends ApiController
         VerifyEmailRequest $request,
         GenerateToken $generateToken,
         SendVerificationEmail $sendVerificationEmail,
-    ): JsonResponse
-    {
+    ): JsonResponse {
         $email = $request->validated()['email'];
 
-        $user = User::with("employee.roles:name")->whereNull('email_verified_at')->where('email', $email)->first();
+        $user = User::with('employee.roles:name')->whereNull('email_verified_at')->where('email', $email)->first();
 
         $token = $generateToken->execute($user, TokenType::Setup->value);
 
@@ -137,11 +140,11 @@ class AuthController extends ApiController
 
         $token = $generateToken->execute($user, TokenType::ForgotPassword->value);
 
-        $url = config('app.frontend_url') . '/auth/reset-password?token=' . $token . '&token_type=' . TokenType::ForgotPassword->value;
+        $url = config('app.frontend_url').'/auth/reset-password?token='.$token.'&token_type='.TokenType::ForgotPassword->value;
 
         Mail::to($email)->send(new ForgotPasswordMail($url));
 
-        return $this->ok("Please check your email for password reset link.");
+        return $this->ok('Please check your email for password reset link.');
     }
 
     /**
@@ -180,10 +183,11 @@ class AuthController extends ApiController
             return $this->badRequest();
         }
 
-        $user =  $userToken->load(['user:id,email', 'user.employee:id,f_name,user_id'])->user;
+        $user = $userToken->load(['user:id,email', 'user.employee:id,f_name,user_id'])->user;
 
         if (! $user) {
             $userToken->update(['used_at' => now()]);
+
             return $this->badRequest();
         }
 
@@ -201,5 +205,4 @@ class AuthController extends ApiController
 
         return $this->ok('Password updated successfully.');
     }
-
 }

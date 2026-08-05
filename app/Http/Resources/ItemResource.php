@@ -2,21 +2,11 @@
 
 namespace App\Http\Resources;
 
-use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class ItemResource extends JsonResource
 {
-
-    public function baseFields(): array {
-        return [
-            'name' => $this->name,
-            'type' => $this->type,
-            'unit' => $this->unit,
-            'created_at' => $this->created_at->toDateString(),
-        ];
-    }
     /**
      * Transform the resource into an array.
      *
@@ -24,6 +14,12 @@ class ItemResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return $this->baseFields();
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'type' => $this->type,
+            'unit' => $this->unit,
+            'created_at' => $this->created_at->toDateString(),
+        ];
     }
 }
