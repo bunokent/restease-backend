@@ -7,15 +7,6 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class UserResource extends JsonResource
 {
-    public function baseFields(): array
-    {
-        return [
-            'id' => $this->id,
-            'email' => $this->email,
-            'active_role' => $this->active_role,
-        ];
-    }
-
     /**
      * Transform the resource into an array.
      *
@@ -23,6 +14,14 @@ class UserResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return $this->baseFields();
+        return [
+            'id' => $this->id,
+            'email' => $this->email,
+            'active_role' => $this->active_role,
+
+            // relationship
+            'employee' => $this->whenLoaded('employee', fn () => new EmployeeResource($this->employee)),
+            'permissions' => $this->whenLoaded('permissions', fn () => PermissionResource::collection($this->permissions)),
+        ];
     }
 }

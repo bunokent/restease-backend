@@ -12,8 +12,8 @@ class EmployeeResource extends JsonResource
      *
      * @return array<string, mixed>
      */
-
-    public function baseFields(): array {
+    public function toArray(Request $request): array
+    {
         return [
             'id' => $this->id,
             'code' => $this->code,
@@ -28,10 +28,10 @@ class EmployeeResource extends JsonResource
             'status' => $this->status,
             'employment_status' => $this->employment_status,
             'address' => $this->address,
+
+            // relationship
+            'user' => $this->whenLoaded('user', fn () => new UserResource($this->user)),
+            'roles' => $this->whenLoaded('roles', fn () => RoleResource::collection($this->roles)),
         ];
-    }
-    public function toArray(Request $request): array
-    {
-        return $this->baseFields();
     }
 }

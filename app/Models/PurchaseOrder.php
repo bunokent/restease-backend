@@ -19,7 +19,6 @@ use Illuminate\Database\Eloquent\Model;
     'remarks',
     'denial_reason',
     'due_date',
-    'po_date',
     'created_at',
 ])]
 #[WithoutTimestamps]

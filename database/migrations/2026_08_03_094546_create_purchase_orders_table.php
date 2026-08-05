@@ -27,7 +27,6 @@ return new class extends Migration
             $table->text('denial_reason')->nullable();
 
             $table->timestamp('due_date')->nullable();
-            $table->timestamp('po_date')->useCurrent();
             $table->timestamp('created_at')->useCurrent();
         });
 
