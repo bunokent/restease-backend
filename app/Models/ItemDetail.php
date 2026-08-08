@@ -37,4 +37,9 @@ class ItemDetail extends Model
             ->using(SupplierItem::class)
             ->withPivot(['price', 'id']);
     }
+
+    public function purchaseItems(): HasMany
+    {
+        return $this->hasMany(PurchaseItem::class);
+    }
 }

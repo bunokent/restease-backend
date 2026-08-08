@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -14,11 +15,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'emp_role',
     'status',
 ])]
-
+#[WithoutTimestamps]
 class Request extends Model
 {
-    const UPDATED_AT = null;
-
     use HasUuids;
 
     public function employee(): BelongsTo

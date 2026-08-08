@@ -3,23 +3,26 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
+    'edited_by',
     'request_id',
     'item_detail_id',
     'quantity',
     'status',
     'reason',
     'needed_at',
+    'created_at',
 ])]
 
+#[WithoutTimestamps]
 class RequestItem extends Model
 {
-    const UPDATED_AT = null;
-
     public function request(): BelongsTo
     {
         return $this->belongsTo(Request::class);
@@ -33,5 +36,10 @@ class RequestItem extends Model
     public function requestItemUpdates(): HasMany
     {
         return $this->hasMany(RequestItemUpdate::class);
+    }
+
+    public function purchaseItems(): BelongsToMany
+    {
+        return $this->belongsToMany(PurchaseItem::class, 'purchase_request_items');
     }
 }

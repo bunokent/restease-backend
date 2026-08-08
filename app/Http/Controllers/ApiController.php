@@ -4,10 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Http\Resources\RoleResource;
-use App\Models\Role;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 class ApiController
@@ -49,7 +46,7 @@ class ApiController
     /**
      *  =============== SUCCESS RESPONSE ===============
      */
-    protected function ok(string $message , mixed $data = null): JsonResponse
+    protected function ok(string $message, mixed $data = null): JsonResponse
     {
         return $this->decide_response($message, $data, Response::HTTP_OK);
     }
@@ -89,18 +86,19 @@ class ApiController
 
     protected function internalServerError(?string $message = null): JsonResponse
     {
-        return  $this->decide_response($message ?? 'Internal Server Error', null, Response::HTTP_INTERNAL_SERVER_ERROR);
+        return $this->decide_response($message ?? 'Internal Server Error', null, Response::HTTP_INTERNAL_SERVER_ERROR);
     }
 
     protected function requestTimeout(?string $message = null): JsonResponse
     {
-        return  $this->decide_response($message ?? 'Request Timeout', null, Response::HTTP_REQUEST_TIMEOUT);
+        return $this->decide_response($message ?? 'Request Timeout', null, Response::HTTP_REQUEST_TIMEOUT);
     }
 
     protected function unprocessableEntity(mixed $data): JsonResponse
     {
         return response()->json($data, Response::HTTP_UNPROCESSABLE_ENTITY);
     }
+
     /**
      *  =============== META REQUESTS  ===============
      */
@@ -110,7 +108,7 @@ class ApiController
     public function dump(mixed $data): JsonResponse
     {
         return response()->json([
-            'debug' => $data
+            'debug' => $data,
         ]);
     }
 }

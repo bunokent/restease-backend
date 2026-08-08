@@ -20,6 +20,9 @@ class ItemResource extends JsonResource
             'type' => $this->type,
             'unit' => $this->unit,
             'created_at' => $this->created_at->toDateString(),
+
+            // relationship
+            'details' => $this->whenLoaded('details', fn () => ItemDetailResource::collection($this->details)),
         ];
     }
 }

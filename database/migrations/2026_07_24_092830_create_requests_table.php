@@ -23,7 +23,9 @@ return new class extends Migration
         Schema::create('request_items', function (Blueprint $table) {
             $table->id();
             $table->foreignUuid('request_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('edited_by')->nullable()->constrained('employees', 'id')->cascadeOnDelete();
             $table->foreignId('item_detail_id')->nullable()->constrained()->cascadeOnDelete();
+
             $table->decimal('quantity', 10, 2);
             $table->enum('status', ['pending', 'approved', 'declined', 'cancelled', 'completed'])->default('pending');
             $table->string('reason')->nullable();
@@ -34,7 +36,7 @@ return new class extends Migration
         Schema::create('request_item_updates', function (Blueprint $table) {
             $table->id();
             $table->foreignId('request_item_id')->constrained()->cascadeOnDelete();
-            $table->foreignUuid('employee_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('edited_by')->nullable()->constrained('employees', 'id')->cascadeOnDelete();
             $table->foreignId('item_detail_id')->constrained()->cascadeOnDelete();
             $table->decimal('quantity', 10, 2);
             $table->enum('status', ['pending', 'approved', 'declined', 'cancelled', 'completed'])->default('pending');
