@@ -21,7 +21,7 @@ class ItemDetailResource extends JsonResource
 
             // relationship
             'item' => $this->whenLoaded('item', fn () => new ItemResource($this->item)),
-            'suppliers' => $this->whenLoaded('item', fn () => SupplierResource::collection($this->suppliers)),
+            'suppliers' => $this->whenLoaded('suppliers', fn () => SupplierResource::collection($this->suppliers)),
             'supplier_items' => $this->whenLoaded('supplierItems', fn () => SupplierItemResource::collection($this->supplierItems)),
 
             // pivot

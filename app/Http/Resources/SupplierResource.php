@@ -25,7 +25,7 @@ class SupplierResource extends JsonResource
             'since' => $this->since,
 
             // relationship
-            'supplier_items' => $this->whenLoaded('supplierItems', fn () => SupplierItemResource::collection($this->supplierItem)),
+            'supplier_items' => $this->whenLoaded('supplierItems', fn () => SupplierItemResource::collection($this->supplierItems)),
             'item_details' => $this->whenLoaded('itemDetails', fn () => ItemDetailResource::collection($this->itemDetails)),
 
             // pivot

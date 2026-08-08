@@ -2,7 +2,6 @@
 
 namespace App\Http\Resources;
 
-use App\Http\Resources\Requisition\RequestItemResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -26,6 +25,9 @@ class RequestResource extends JsonResource
             // relationship
             'employee' => $this->whenLoaded('employee', fn () => new EmployeeResource($this->employee)),
             'request_items' => $this->whenLoaded('requestItems', fn () => RequestItemResource::collection($this->requestItems)),
+
+            // relationship count
+            'total_request_items' => $this->whenCounted('requestItems', fn () => $this->request_items_count),
         ];
     }
 }

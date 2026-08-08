@@ -3,23 +3,23 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'request_item_id',
-    'employee_id',
+    'edited_by',
     'item_detail_id',
     'quantity',
     'status',
     'reason',
     'needed_at',
+    'created_at',
 ])]
-
+#[WithoutTimestamps]
 class RequestItemUpdate extends Model
 {
-    const UPDATED_AT = null;
-
     public function requestItem(): BelongsTo
     {
         return $this->belongsTo(RequestItem::class);

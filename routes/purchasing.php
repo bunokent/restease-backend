@@ -31,5 +31,6 @@ Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () 
 Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function () {
     Route::get('/', [PurchaseRequestController::class, 'index']);
     Route::get('/convert-to-po', [PurchaseRequestController::class, 'convertToPOIndex']);
+    Route::post('/convert-to-po', [PurchaseRequestController::class, 'convertToPO']);
     Route::get('/{id}', [PurchaseRequestController::class, 'show']);
 });

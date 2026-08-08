@@ -83,7 +83,7 @@ class RequestSeeder extends Seeder
                     // Create Request Item Update (initial creation log)
                     RequestItemUpdate::create([
                         'request_item_id' => $requestItem->id,
-                        'employee_id' => $employee->id,
+                        'edited_by' => $employee->id,
                         'item_detail_id' => $itemDetail->id,
                         'quantity' => $quantity,
                         'status' => $itemStatus,

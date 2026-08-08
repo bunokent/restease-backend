@@ -33,12 +33,19 @@ return new class extends Migration
         Schema::create('purchase_items', function (Blueprint $table) {
             $table->id();
             $table->foreignUuid('purchase_order_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('request_item_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('item_detail_id')->constrained()->cascadeOnDelete();
 
             $table->decimal('quantity');
             $table->decimal('unit_price');
             $table->decimal('total');
 
+        });
+
+        Schema::create('purchase_request_items', function (Blueprint $table) {
+            $table->foreignId('purchase_item_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('request_item_id')->constrained()->cascadeOnDelete();
+
+            $table->primary(['purchase_item_id', 'request_item_id']);
         });
     }
 
@@ -48,6 +55,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('purchase_items');
+        Schema::dropIfExists('purchase_request_items');
         Schema::dropIfExists('purchase_orders');
     }
 };

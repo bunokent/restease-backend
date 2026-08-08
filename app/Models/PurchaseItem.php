@@ -5,13 +5,26 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 #[Fillable([
     'purchase_order_id',
-    'request_item_id',
+    'item_detail_id',
     'quantity',
     'unit_price',
     'total',
 ])]
 #[WithoutTimestamps]
-class PurchaseItem extends Model {}
+class PurchaseItem extends Model
+{
+    public function requestItems(): BelongsToMany
+    {
+        return $this->belongsToMany(RequestItem::class, 'purchase_request_items');
+    }
+
+    public function itemDetail(): BelongsTo
+    {
+        return $this->belongsTo(ItemDetail::class);
+    }
+}
