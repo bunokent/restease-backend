@@ -18,11 +18,11 @@ return new class extends Migration
             $table->string('code')->unique();
             $table->string('address');
             $table->float('price', 10, 2);
-             $table->enum('status', ['available', 'unavailable', 'maintenance'])
+            $table->enum('status', ['available', 'unavailable', 'maintenance'])
                 ->default('available');
             $table->timestamps();
         });
-    
+
     }
 
     /**

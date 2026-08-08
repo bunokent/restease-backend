@@ -1,10 +1,10 @@
 <?php
 
-require __DIR__ . '/authentication.php';
-require __DIR__ . '/purchasing.php';
-require __DIR__ . '/hris.php';
-require __DIR__ . '/plan.php';
-require __DIR__ . '/manufacturing.php';
-require __DIR__ . '/infodissemination.php';
-require __DIR__ . '/chapel.php';
-require __DIR__.' /requisition.php';
+require __DIR__.'/authentication.php';
+require __DIR__.'/purchasing.php';
+require __DIR__.'/hris.php';
+require __DIR__.'/plan.php';
+require __DIR__.'/manufacturing.php';
+require __DIR__.'/infodissemination.php';
+require __DIR__.'/chapel.php';
+require __DIR__.'/requisition.php';

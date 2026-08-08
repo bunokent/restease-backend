@@ -3,16 +3,14 @@
 namespace App\Http\Controllers\ResourceManagement;
 
 use App\Http\Controllers\ApiController;
-use Illuminate\Http\Request;
 use App\Http\Requests\ChapelRequests\CreateChapelRequest;
-use App\Models\Chapel;
 use App\Http\Resources\ChapelResource;
-use Illuminate\Support\Facades\DB;
+use App\Models\Chapel;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 
 class ChapelController extends ApiController
 {
-    
     public function createChapel(CreateChapelRequest $request): JsonResponse
     {
         try {
@@ -27,8 +25,8 @@ class ChapelController extends ApiController
             ]);
 
         } catch (Throwable $error) {
-                // for debugging purpose
-                return $this->dump($error->getMessage());
-            }
+            // for debugging purpose
+            return $this->dump($error->getMessage());
+        }
     }
 }
