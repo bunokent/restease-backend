@@ -26,8 +26,11 @@ class ManufacturedCasket extends Model
 
     // Status constants for easy reference
     const STATUS_PENDING = 'pending';
+
     const STATUS_CARPENTED = 'carpented';
+
     const STATUS_PAINTED = 'painted';
+
     const STATUS_DONE = 'done';
 
     public function casketRequest(): BelongsTo

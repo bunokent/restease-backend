@@ -12,7 +12,7 @@ class JobOrderResource extends JsonResource
     public function toArray(Request $request): array
     {
         $getEmployeeName = function ($employee) {
-            return $employee ? $employee->f_name . ' ' . $employee->l_name : null;
+            return $employee ? $employee->f_name.' '.$employee->l_name : null;
         };
 
         return [
@@ -24,6 +24,7 @@ class JobOrderResource extends JsonResource
             'custom_price' => $this->custom_price ? number_format((float) $this->custom_price, 2) : null,
             'manufactured_casket' => $this->whenLoaded('manufacturedCasket', function () use ($getEmployeeName) {
                 $mc = $this->manufacturedCasket;
+
                 return [
                     'id' => $mc->id,
                     'serial_num' => $mc->serial_num,
