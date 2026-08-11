@@ -7,5 +7,3 @@ require __DIR__.'/plan.php';
 require __DIR__.'/manufacturing.php';
 require __DIR__.'/infodissemination.php';
 require __DIR__.'/requisition.php';
-
-

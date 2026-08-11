@@ -2,7 +2,7 @@
 
 namespace App\Http\Resources\Requisition;
 
-use App\Http\Resources\ItemResource;
+use App\Http\Resources\ItemDetailResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -12,7 +12,7 @@ class RequestItemResource extends JsonResource
     {
         return [
             'request_id' => $this->request_id,
-            'item_id' => $this->item_id,
+            'item_detail_id' => $this->item_detail_id,
             'quantity' => $this->quantity,
             'status' => $this->status,
             'reason' => $this->reason,
@@ -31,8 +31,8 @@ class RequestItemResource extends JsonResource
         return array_merge(
             $this->baseFields(),
             [
-                'item' => new ItemResource(
-                    $this->whenLoaded('item')
+                'item' => new ItemDetailResource(
+                    $this->whenLoaded('itemDetail')
                 ),
                 'updates' => RequestItemUpdateResource::collection(
                     $this->whenLoaded('requestItemUpdates')

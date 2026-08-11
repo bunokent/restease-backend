@@ -26,20 +26,25 @@ class CreateRequestRequest extends FormRequest
                 'exists:item_details,id',
             ],
 
+            'items.*.item_id' => [
+                'nullable',
+                'exists:items,id',
+            ],
+
             'items.*.item_name' => [
-                'required_without:items.*.item_detail_id',
+                'required_if:items.*.is_new_item,true',
                 'string',
                 'max:255',
             ],
 
             'items.*.item_type' => [
-                'required_without:items.*.item_detail_id',
+                'required_if:items.*.is_new_item,true',
                 'string',
                 'max:50',
             ],
 
             'items.*.item_unit' => [
-                'required_without:items.*.item_detail_id',
+                'required_if:items.*.is_new_item,true',
                 'string',
                 'max:50',
             ],
@@ -77,12 +82,13 @@ class CreateRequestRequest extends FormRequest
             'items.array' => 'Items must be an array.',
             'items.min' => 'At least one request item is required.',
 
-            'items.*.item_detail_id.exists' => 'The selected item does not exist.',
+            'items.*.item_detail_id.exists' => 'The selected item detail does not exist.',
+            'items.*.item_id.exists' => 'The selected item does not exist.',
 
-            'items.*.item_name.required_without' => 'Item name is required when not using an existing item.',
-            'items.*.item_type.required_without' => 'Item type is required when not using an existing item.',
-            'items.*.item_unit.required_without' => 'Item unit is required when not using an existing item.',
-            'items.*.item_detail_description.required_without' => 'Item description is required when not using an existing item.',
+            'items.*.item_name.required_if' => 'Item name is required when creating a new item.',
+            'items.*.item_type.required_if' => 'Item type is required when creating a new item.',
+            'items.*.item_unit.required_if' => 'Item unit is required when creating a new item.',
+            'items.*.item_detail_description.required_without' => 'Item description is required when creating a new detail.',
 
             'items.*.quantity.required' => 'Quantity is required.',
             'items.*.quantity.numeric' => 'Quantity must be a number.',

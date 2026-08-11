@@ -15,7 +15,7 @@ class UpdateRequestItemRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'item_id' => ['required', 'uuid', 'exists:items,id'],
+            'item_detail_id' => ['required', 'exists:items,id'],
             'quantity' => ['required', 'numeric', 'gt:0'],
             'status' => [
                 'required',

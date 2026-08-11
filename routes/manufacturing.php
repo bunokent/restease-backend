@@ -12,8 +12,6 @@ Route::get('/ping', function () {
     return 'pong';
 });
 
-
-
 Route::prefix('manufacturing')->group(function () {
     // =============================================
     // 1. CASKET CATALOG
