@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Requisition;
 
 use App\Http\Resources\ItemDetailResource;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -17,7 +18,7 @@ class RequestItemResource extends JsonResource
             'status' => $this->status,
             'reason' => $this->reason,
             'needed_at' => $this->needed_at,
-            'created_at' => $this->created_at->toDateString(),
+            'created_at' => Carbon::parse($this->created_at)->toDateString(),
         ];
     }
 
