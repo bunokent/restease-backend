@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Requisition;
 
 use App\Http\Resources\EmployeeResource;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -12,10 +13,10 @@ class RequestResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'employee_id' => $this->employee_id,
+            'employee_id' => $this->employee_id ?? null,
             'request_number' => $this->request_number,
             'status' => $this->status,
-            'created_at' => $this->created_at->toDateString(),
+            'created_at' => Carbon::parse($this->created_at)->toDateString(),
         ];
     }
 

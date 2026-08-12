@@ -69,8 +69,8 @@ class RequestController extends ApiController
         $emp_role = User::where('id', $userId)->value('active_role');
 
         $requests = Request::with([
-            'employee',
             'requestItems.itemDetail',
+            'requestItems.itemDetail.item',
             'requestItems.requestItemUpdates',
         ])
             ->where('employee_id', $employeeId)
@@ -424,13 +424,13 @@ class RequestController extends ApiController
     }
 
     // Get the update history of a request item
-    public function getRequestItemUpdates(int $requestItemId): JsonResponse
+    public function getRequestItemUpdates(string $requestId): JsonResponse
     {
-        $updates = RequestItemUpdate::where('request_item_id', $requestItemId)
-            ->latest()
-            ->get();
+        $requestItems = RequestItem::where('request_id', $requestId);
 
-        if ($updates->isEmpty()) {
+        $updates = RequestItemUpdate::where('request_item_id', $requestItems->id);
+
+        if (! $updates) {
             return $this->notFound('No updates found.');
         }
 
