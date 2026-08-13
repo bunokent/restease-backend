@@ -12,6 +12,7 @@ class RequestItemResource extends JsonResource
     public function baseFields(): array
     {
         return [
+            'id' => $this->id,
             'request_id' => $this->request_id,
             'item_detail_id' => $this->item_detail_id,
             'quantity' => $this->quantity,

@@ -12,8 +12,8 @@ class RequestItemUpdateResource extends JsonResource
     {
         return [
             'request_item_id' => $this->request_item_id,
-            'employee_id' => $this->employee_id,
-            'item_id' => $this->item_id,
+            'edited_by' => $this->edited_by,
+            'item_detail_id' => $this->item_detail_id,
             'quantity' => $this->quantity,
             'status' => $this->status,
             'reason' => $this->reason,

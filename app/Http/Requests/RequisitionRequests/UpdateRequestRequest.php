@@ -17,6 +17,12 @@ class UpdateRequestRequest extends FormRequest
             // Request Items
             'items' => ['required', 'array', 'min:1'],
 
+            'items.*.request_item_id' => [
+                'nullable',
+                'integer',
+                'exists:request_items,id',
+            ],
+
             'items.*.item_detail_id' => [
                 'nullable',
                 'exists:item_details,id',
@@ -77,6 +83,7 @@ class UpdateRequestRequest extends FormRequest
             'items.array' => 'Items must be an array.',
             'items.min' => 'At least one request item is required.',
 
+            'items.*.request_item_id.exists' => 'The selected request item does not exist.',
             'items.*.item_detail_id.exists' => 'The selected item detail does not exist.',
             'items.*.item_id.exists' => 'The selected item does not exist.',
 
