@@ -112,6 +112,43 @@ class PurchaseOrderController extends ApiController
             return $this->dump($throwable->getMessage());
         }
 
+        $purchaseOrder->load(['purchaseItems', 'purchaseItems.requestItems' => function ($builder) {
+            $builder->with(['request', 'request.employee']);
+        }, 'purchaseItems.itemDetail' => function ($builder) {
+            return $builder->with('item');
+        }, 'supplier']);
+
         return $this->ok('Purchase order updated successfully.', $purchaseOrder->refresh());
+    }
+
+    public function destroy(string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::with(['purchaseItems', 'purchaseItems.requestItems'])->find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        if ($purchaseOrder->status !== 'pending') {
+            return $this->badRequest('Purchase order is not in pending status');
+        }
+
+        foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
+            foreach ($purchaseItem->requestItems as $requestItem) {
+                $requestItem->update(['status' => 'pending']);
+
+                $requestItem->request->update(['status' => 'pending']);
+            }
+
+            $purchaseItem->delete();
+        }
+
+        $purchaseOrder->delete();
+
+        return $this->ok('Purchase order deleted successfully.');
     }
 }
