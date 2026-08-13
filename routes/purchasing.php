@@ -26,6 +26,7 @@ Route::middleware('auth:sanctum')->prefix('suppliers')->group(function () {
 
 Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () {
     Route::get('/', [PurchaseOrderController::class, 'index']);
+    Route::get('/{id}', [PurchaseOrderController::class, 'show']);
 });
 
 Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function () {

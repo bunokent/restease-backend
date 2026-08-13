@@ -27,4 +27,9 @@ class PurchaseItem extends Model
     {
         return $this->belongsTo(ItemDetail::class);
     }
+
+    public function purchaseOrder(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseOrder::class);
+    }
 }
