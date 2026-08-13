@@ -69,6 +69,7 @@ class RequestController extends ApiController
         $emp_role = User::where('id', $userId)->value('active_role');
 
         $requests = Request::with([
+            'requestItems',
             'requestItems.itemDetail',
             'requestItems.itemDetail.item',
             'requestItems.requestItemUpdates',
@@ -166,7 +167,7 @@ class RequestController extends ApiController
 
                     RequestItemUpdate::create([
                         'request_item_id' => $requestItem->id,
-                        'employee_id' => $employee_id,
+                        'edited_by' => $employee_id,
                         'item_detail_id' => $item_detail_id,
                         'quantity' => $item['quantity'],
                         'status' => 'pending',
@@ -211,12 +212,26 @@ class RequestController extends ApiController
                 // Get employee_id from the request
                 $employee_id = $requestModel->employee_id;
 
-                // Delete existing request items
-                RequestItem::where('request_id', $requestModel->id)->delete();
+                // Get existing request items
+                $existingItems = RequestItem::where('request_id', $requestModel->id)
+                    ->orderBy('id')
+                    ->get();
 
-                // Process each item
-                foreach ($validated['items'] as $item) {
+                // Create a map of existing items by their ID for easy lookup
+                $existingItemsMap = $existingItems->keyBy('id');
+
+                // Track which existing items are being kept/updated
+                $processedItemIds = [];
+
+                // Process each item from the request
+                foreach ($validated['items'] as $index => $item) {
                     $item_detail_id = $item['item_detail_id'] ?? null;
+                    $quantity = $item['quantity'];
+                    $reason = $item['reason'] ?? null;
+                    $needed_at = $item['needed_at'] ?? null;
+
+                    // ✅ Get request_item_id from validated data
+                    $request_item_id = $item['request_item_id'] ?? null;
 
                     // Case 1: Creating both new item and detail
                     if ($item_detail_id === null && isset($item['item_name']) && isset($item['item_type']) && isset($item['item_unit'])) {
@@ -245,28 +260,82 @@ class RequestController extends ApiController
                     // Case 3: Invalid case - should not happen with proper validation
                     elseif ($item_detail_id === null) {
                         dump('Invalid item data provided.');
+
+                        continue;
                     }
 
-                    // Create the request item
-                    $requestItem = RequestItem::create([
-                        'request_id' => $requestModel->id,
-                        'item_detail_id' => $item_detail_id,
-                        'quantity' => $item['quantity'],
-                        'status' => 'pending',
-                        'reason' => $item['reason'] ?? null,
-                        'needed_at' => $item['needed_at'] ?? null,
+                    // Convert request_item_id to integer for comparison
+                    $request_item_id_int = $request_item_id ? (int) $request_item_id : null;
+
+                    // Check if this is an existing item (has request_item_id)
+                    if ($request_item_id_int && $existingItemsMap->has($request_item_id_int)) {
+                        // UPDATE EXISTING ITEM
+                        $existingItem = $existingItemsMap->get($request_item_id_int);
+
+                        // ALWAYS create an update record with OLD values before updating
+                        RequestItemUpdate::create([
+                            'request_item_id' => $existingItem->id,
+                            'edited_by' => $employee_id,
+                            'item_detail_id' => $existingItem->item_detail_id,
+                            'quantity' => $existingItem->quantity,
+                            'status' => $existingItem->status,
+                            'reason' => $existingItem->reason,
+                            'needed_at' => $existingItem->needed_at,
+                        ]);
+
+                        // Update the existing request item with NEW values
+                        $existingItem->update([
+                            'item_detail_id' => $item_detail_id,
+                            'quantity' => $quantity,
+                            'status' => 'pending',
+                            'reason' => $reason,
+                            'needed_at' => $needed_at,
+                        ]);
+
+                        $processedItemIds[] = $existingItem->id;
+                    } else {
+                        // ADD NEW ITEM
+                        $requestItem = RequestItem::create([
+                            'request_id' => $requestModel->id,
+                            'item_detail_id' => $item_detail_id,
+                            'quantity' => $quantity,
+                            'status' => 'pending',
+                            'reason' => $reason,
+                            'needed_at' => $needed_at,
+                        ]);
+
+                        // Create initial update record for new items
+                        RequestItemUpdate::create([
+                            'request_item_id' => $requestItem->id,
+                            'edited_by' => $employee_id,
+                            'item_detail_id' => $item_detail_id,
+                            'quantity' => $quantity,
+                            'status' => 'pending',
+                            'reason' => $reason,
+                            'needed_at' => $needed_at,
+                        ]);
+
+                        $processedItemIds[] = $requestItem->id;
+                    }
+                }
+
+                // DELETE ITEMS THAT WERE NOT IN THE UPDATED REQUEST
+                $itemsToDelete = $existingItems->whereNotIn('id', $processedItemIds);
+
+                foreach ($itemsToDelete as $itemToDelete) {
+                    // Create update record for deletion
+                    RequestItemUpdate::create([
+                        'request_item_id' => $itemToDelete->id,
+                        'edited_by' => $employee_id,
+                        'item_detail_id' => $itemToDelete->item_detail_id,
+                        'quantity' => $itemToDelete->quantity,
+                        'status' => 'cancelled',
+                        'reason' => 'Item removed from request',
+                        'needed_at' => $itemToDelete->needed_at,
                     ]);
 
-                    // Create request item update record
-                    RequestItemUpdate::create([
-                        'request_item_id' => $requestItem->id,
-                        'employee_id' => $employee_id,
-                        'item_detail_id' => $item_detail_id,
-                        'quantity' => $item['quantity'],
-                        'status' => 'pending',
-                        'reason' => $item['reason'] ?? null,
-                        'needed_at' => $item['needed_at'] ?? null,
-                    ]);
+                    // Delete the request item
+                    $itemToDelete->delete();
                 }
 
                 // Load the updated request with relations
