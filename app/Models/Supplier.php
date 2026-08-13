@@ -36,6 +36,11 @@ class Supplier extends Model
             ->withPivot(['price', 'id']);
     }
 
+    public function purchaseOrders(): HasMany
+    {
+        return $this->hasMany(PurchaseOrder::class);
+    }
+
     protected function casts(): array
     {
         return [

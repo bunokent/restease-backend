@@ -36,8 +36,8 @@ return new class extends Migration
             $table->foreignId('item_detail_id')->constrained()->cascadeOnDelete();
 
             $table->decimal('quantity');
-            $table->decimal('unit_price');
-            $table->decimal('total');
+            $table->decimal('unit_price', 15, 2);
+            $table->decimal('total', 15, 2);
 
         });
 

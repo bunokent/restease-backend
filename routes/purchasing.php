@@ -4,6 +4,7 @@ use App\Http\Controllers\Purchasing\PurchaseOrderController;
 use App\Http\Controllers\Purchasing\PurchaseRequestController;
 use App\Http\Controllers\Purchasing\SupplierController;
 use App\Http\Controllers\Purchasing\SupplierItemController;
+use Illuminate\Support\Facades\Route;
 
 /**
  * ★─────── Purchasing ───────★
@@ -26,6 +27,9 @@ Route::middleware('auth:sanctum')->prefix('suppliers')->group(function () {
 
 Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () {
     Route::get('/', [PurchaseOrderController::class, 'index']);
+    Route::get('/{id}', [PurchaseOrderController::class, 'show']);
+    Route::delete('/{id}', [PurchaseOrderController::class, 'destroy']);
+    Route::patch('/{id}', [PurchaseOrderController::class, 'update']);
 });
 
 Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function () {
