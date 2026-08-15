@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
 
-class RequestController extends ApiController
+class ItemRequestController extends ApiController
 {
     public function index(): JsonResponse
     {
