@@ -31,6 +31,7 @@ class ChapelController extends ApiController
             return $this->dump($error->getMessage());
         }
     }
+
     public function getChapelById(string $id): JsonResponse
     {
         try {
@@ -45,6 +46,7 @@ class ChapelController extends ApiController
             return $this->dump($error->getMessage());
         }
     }
+
     public function getAllChapels(): JsonResponse
     {
         try {
@@ -59,28 +61,31 @@ class ChapelController extends ApiController
             return $this->dump($error->getMessage());
         }
     }
-public function updateChapel(string $id, updateChapelRequest $request): JsonResponse
-{
-    try {
-        $data = $request->validated();
 
-        // Force status to always be available
-        $data['status'] = 'available';
+    public function updateChapel(string $id, updateChapelRequest $request): JsonResponse
+    {
+        try {
+            $data = $request->validated();
 
-        $chapel = DB::transaction(function () use ($id, $data) {
-            $chapel = Chapel::findOrFail($id);
-            $chapel->update($data);
-            return $chapel;
-        });
+            // Force status to always be available
+            $data['status'] = 'available';
 
-        return $this->ok('Chapel updated successfully', [
-            'chapel' => new ChapelResource($chapel),
-        ]);
+            $chapel = DB::transaction(function () use ($id, $data) {
+                $chapel = Chapel::findOrFail($id);
+                $chapel->update($data);
 
-    } catch (Throwable $error) {
-        return $this->dump($error->getMessage());
+                return $chapel;
+            });
+
+            return $this->ok('Chapel updated successfully', [
+                'chapel' => new ChapelResource($chapel),
+            ]);
+
+        } catch (Throwable $error) {
+            return $this->dump($error->getMessage());
+        }
     }
-}
+
     public function updateChapelStatus(string $id, updateChapelStatus $request): JsonResponse
     {
         try {
@@ -89,6 +94,7 @@ public function updateChapel(string $id, updateChapelRequest $request): JsonResp
             $chapel = DB::transaction(function () use ($id, $data) {
                 $chapel = Chapel::findOrFail($id);
                 $chapel->update(['status' => $data['status']]);
+
                 return $chapel;
             });
 

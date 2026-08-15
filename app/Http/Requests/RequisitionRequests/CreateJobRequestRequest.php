@@ -1,0 +1,39 @@
+<?php
+
+namespace App\Http\Requests\RequisitionRequests;
+
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+class CreateJobRequestRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'employee_id' => ['required', 'uuid', 'exists:employees,id'],
+            'job_type_id' => ['required', 'integer', 'exists:job_types,id'],
+            'description' => ['required', 'string', 'max:1000'],
+            'status' => ['sometimes', Rule::in(['pending', 'approved', 'disapproved', 'completed'])],
+            'urgency' => ['nullable', 'date'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'employee_id.required' => 'The employee ID is required.',
+            'employee_id.uuid' => 'The employee ID must be a valid UUID.',
+            'employee_id.exists' => 'The selected employee does not exist.',
+            'job_type_id.required' => 'The job type ID is required.',
+            'job_type_id.exists' => 'The selected job type does not exist.',
+            'description.required' => 'The description is required.',
+            'status.in' => 'The status must be pending, approved, disapproved, or completed.',
+            'urgency.date' => 'The urgency must be a valid date.',
+        ];
+    }
+}

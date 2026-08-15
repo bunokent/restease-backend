@@ -11,24 +11,26 @@ return new class extends Migration
      */
     public function up(): void
     {
-        
-    Schema::create('company', function (Blueprint $table) {
-        $table->uuid('id')->primary();
-        $table->string('company_name');
-        $table->string('logo_path')->nullable();
-        $table->string('main_color');
-        $table->string('accent_color');
-        $table->string('vission');
-        $table->string('mission');
-        $table->string('address');
-        $table->string('phone_number');
-        $table->string('email')->unique();
-        $table->timestamps();
-    });
 
-    /**
-     * Reverse the migrations.
-     */}
+        Schema::create('company', function (Blueprint $table) {
+            $table->uuid('id')->primary();
+            $table->string('company_name');
+            $table->string('logo_path')->nullable();
+            $table->string('main_color');
+            $table->string('accent_color');
+            $table->string('vission');
+            $table->string('mission');
+            $table->string('address');
+            $table->string('phone_number');
+            $table->string('email')->unique();
+            $table->timestamps();
+        });
+
+        /**
+         * Reverse the migrations.
+         */
+    }
+
     public function down(): void
     {
         //
