@@ -30,6 +30,8 @@ Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () 
     Route::get('/{id}', [PurchaseOrderController::class, 'show']);
     Route::delete('/{id}', [PurchaseOrderController::class, 'destroy']);
     Route::patch('/{id}', [PurchaseOrderController::class, 'update']);
+    Route::post('/{id}/approve', [PurchaseOrderController::class, 'approve']);
+    Route::post('/{id}/decline', [PurchaseOrderController::class, 'decline']);
 });
 
 Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function () {

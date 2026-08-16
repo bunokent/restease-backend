@@ -82,7 +82,7 @@ class PurchaseRequestController extends ApiController
                     foreach ($data['purchase_orders'] as $po) {
                         do {
                             $year = now()->format('Y');
-                            $poNumber = 'PO-'.$year.'-'.Str::random(6);
+                            $poNumber = 'PO-'.$year.'-'.strtoupper(Str::random(6));
                         } while (PurchaseOrder::where('po_number', $poNumber)->exists());
 
                         $purchaseOrder = PurchaseOrder::create([
