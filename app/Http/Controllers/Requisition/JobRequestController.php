@@ -6,6 +6,7 @@ use App\Http\Controllers\ApiController;
 use App\Http\Requests\RequisitionRequests\CreateJobRequestRequest;
 use App\Http\Requests\RequisitionRequests\UpdateJobRequestRequest;
 use App\Http\Resources\JobRequestResource;
+use App\Models\Employee;
 use App\Models\JobRequest;
 use App\Models\JobType;
 use Illuminate\Http\JsonResponse;
@@ -60,10 +61,12 @@ class JobRequestController extends ApiController
     {
         $validated = $request->validated();
 
+        $employee_id = Employee::where('user_id', $validated['user_id'])->value('id');
+
         try {
-            DB::transaction(function () use ($validated, &$jobRequest) {
+            DB::transaction(function () use ($validated, $employee_id, &$jobRequest) {
                 $jobRequest = JobRequest::create([
-                    'employee_id' => $validated['employee_id'],
+                    'employee_id' => $employee_id,
                     'job_type_id' => $validated['job_type_id'],
                     'description' => $validated['description'],
                     'status' => 'pending',
