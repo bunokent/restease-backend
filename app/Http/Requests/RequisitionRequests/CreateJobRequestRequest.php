@@ -15,7 +15,7 @@ class CreateJobRequestRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'employee_id' => ['required', 'uuid', 'exists:employees,id'],
+            'user_id' => ['required', 'uuid', 'exists:users,id'],
             'job_type_id' => ['required', 'integer', 'exists:job_types,id'],
             'description' => ['required', 'string', 'max:1000'],
             'status' => ['sometimes', Rule::in(['pending', 'approved', 'disapproved', 'completed'])],
