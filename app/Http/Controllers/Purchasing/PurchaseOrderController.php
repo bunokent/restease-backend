@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Purchasing;
 
 use App\Http\Controllers\ApiController;
+use App\Http\Requests\Purchasing\ApprovePORequest;
+use App\Http\Requests\Purchasing\DeclinePORequest;
 use App\Http\Requests\Purchasing\UpdatePurchaseOrder;
 use App\Models\PurchaseItem;
 use App\Models\PurchaseOrder;
+use App\Models\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -93,8 +96,6 @@ class PurchaseOrderController extends ApiController
                             ]);
                         }
 
-                        $pI->delete();
-
                         continue;
                     }
 
@@ -118,7 +119,7 @@ class PurchaseOrderController extends ApiController
             return $builder->with('item');
         }, 'supplier']);
 
-        return $this->ok('Purchase order updated successfully.', $purchaseOrder->refresh());
+        return $this->ok('Purchase order updated successfully.', $purchaseOrder);
     }
 
     public function destroy(string $id): JsonResponse
@@ -150,5 +151,104 @@ class PurchaseOrderController extends ApiController
         $purchaseOrder->delete();
 
         return $this->ok('Purchase order deleted successfully.');
+    }
+
+    public function decline(string $id, DeclinePORequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::with(['purchaseItems', 'purchaseItems.requestItems'])->find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        if ($purchaseOrder->status !== 'pending') {
+            return $this->badRequest('Purchase order is not in pending status');
+        }
+
+        try {
+            DB::transaction(function () use ($purchaseOrder, $data) {
+                foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
+                    foreach ($purchaseItem->requestItems as $requestItem) {
+                        $requestItem->update([
+                            'status' => 'declined',
+                            'reason' => $data['reason'],
+                        ]);
+                    }
+                }
+
+                $requestIds = $purchaseOrder->purchaseItems->flatMap(fn ($poItem) => $poItem->requestItems->pluck('request_id'))->unique();
+
+                foreach ($requestIds as $requestId) {
+                    $req = Request::findOrFail($requestId);
+
+                    if ($req->requestItems()->where('status', '!=', 'declined')->doesntExist()) {
+                        $req->update(['status' => 'declined']);
+                    }
+                }
+
+                $purchaseOrder->update([
+                    'status' => 'declined',
+                    'denial_reason' => $data['reason'],
+                ]);
+            });
+        } catch (\Throwable $throwable) {
+            return $this->dump($throwable->getMessage());
+        }
+
+        return $this->ok('Purchase order declined.');
+    }
+
+    public function approve(string $id, ApprovePORequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::with(['purchaseItems', 'purchaseItems.requestItems'])->find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        if ($purchaseOrder->status !== 'pending') {
+            return $this->badRequest('Purchase order is not in pending status');
+        }
+
+        try {
+            DB::transaction(function () use ($purchaseOrder, $data) {
+                foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
+                    foreach ($purchaseItem->requestItems as $requestItem) {
+                        $requestItem->update([
+                            'status' => 'approved',
+                        ]);
+                    }
+                }
+
+                $requestIds = $purchaseOrder->purchaseItems->flatMap(fn ($pI) => $pI->requestItems->pluck('request_id'))->unique();
+
+                foreach ($requestIds as $requestId) {
+                    $req = Request::findOrFail($requestId);
+
+                    if ($req->requestItems()->where('status', '!=', 'approved')->doesntExist()) {
+                        $req->update(['status' => 'approved']);
+                    }
+                }
+
+                $purchaseOrder->update([
+                    'status' => 'approved',
+                    'remarks' => $data['remarks'] ?? null,
+                ]);
+            });
+        } catch (\Throwable $throwable) {
+            return $this->dump($throwable->getMessage());
+        }
+
+        return $this->ok('Purchase order approved successfully.');
     }
 }
