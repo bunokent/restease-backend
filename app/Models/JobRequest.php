@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'employee_id',
     'job_type_id',
+    'emp_role',
     'description',
     'urgency',
     'status',

@@ -3,10 +3,10 @@
 namespace App\Http\Controllers\Requisition;
 
 use App\Http\Controllers\ApiController;
-use App\Http\Requests\RequisitionRequests\AddRequestItemRequest;
-use App\Http\Requests\RequisitionRequests\CreateRequestRequest;
-use App\Http\Requests\RequisitionRequests\UpdateRequestItemRequest;
-use App\Http\Requests\RequisitionRequests\UpdateRequestRequest;
+use App\Http\Requests\Requisition\AddRequestItemRequest;
+use App\Http\Requests\Requisition\CreateRequestRequest;
+use App\Http\Requests\Requisition\UpdateRequestItemRequest;
+use App\Http\Requests\Requisition\UpdateRequestRequest;
 use App\Http\Resources\ItemDetailResource;
 use App\Http\Resources\ItemResource;
 use App\Http\Resources\Requisition\RequestItemUpdateResource;

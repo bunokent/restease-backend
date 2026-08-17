@@ -21,6 +21,7 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('employee_id')->constrained()->cascadeOnDelete();
             $table->foreignId('job_type_id')->constrained()->cascadeOnDelete();
+            $table->string('emp_role');
             $table->string('description');
             $table->enum('status', ['pending', 'approved', 'disapproved', 'cancelled', 'completed'])->default('pending');
             $table->timestamp('urgency')->nullable();
