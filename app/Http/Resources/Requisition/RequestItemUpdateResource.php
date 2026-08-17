@@ -29,6 +29,13 @@ class RequestItemUpdateResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return $this->baseFields();
+        return array_merge(
+            $this->baseFields(),
+            [
+                'item_detail_description' => $this->whenLoaded('itemDetail', function () {
+                    return $this->itemDetail->description ?? null;
+                }),
+            ]
+        );
     }
 }

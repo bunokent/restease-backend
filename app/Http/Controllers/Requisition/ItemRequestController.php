@@ -73,6 +73,7 @@ class ItemRequestController extends ApiController
             'requestItems.itemDetail',
             'requestItems.itemDetail.item',
             'requestItems.requestItemUpdates',
+            'requestItems.requestItemUpdates.itemDetail',
         ])
             ->where('employee_id', $employeeId)
             ->where('emp_role', $emp_role)
@@ -319,23 +320,38 @@ class ItemRequestController extends ApiController
                     }
                 }
 
-                // DELETE ITEMS THAT WERE NOT IN THE UPDATED REQUEST
-                $itemsToDelete = $existingItems->whereNotIn('id', $processedItemIds);
+                // MARK ITEMS FOR CANCELLATION (instead of deleting)
+                $itemsToCancel = $existingItems->whereNotIn('id', $processedItemIds);
 
-                foreach ($itemsToDelete as $itemToDelete) {
-                    // Create update record for deletion
+                foreach ($itemsToCancel as $itemToCancel) {
+                    // ✅ UPDATE: Create update record with OLD values before cancelling
                     RequestItemUpdate::create([
-                        'request_item_id' => $itemToDelete->id,
+                        'request_item_id' => $itemToCancel->id,
                         'edited_by' => $employee_id,
-                        'item_detail_id' => $itemToDelete->item_detail_id,
-                        'quantity' => $itemToDelete->quantity,
-                        'status' => 'cancelled',
-                        'reason' => 'Item removed from request',
-                        'needed_at' => $itemToDelete->needed_at,
+                        'item_detail_id' => $itemToCancel->item_detail_id,
+                        'quantity' => $itemToCancel->quantity,
+                        'status' => $itemToCancel->status, // Store the old status
+                        'reason' => $itemToCancel->reason,
+                        'needed_at' => $itemToCancel->needed_at,
                     ]);
 
-                    // Delete the request item
-                    $itemToDelete->delete();
+                    // ✅ UPDATE: Update the request item status to 'cancelled' instead of deleting
+                    $itemToCancel->update([
+                        'status' => 'cancelled',
+                        'reason' => 'Item removed from request',
+                        // Keep the same quantity, item_detail_id, etc.
+                    ]);
+
+                    // ✅ ADDED: Create another update record showing the cancellation
+                    RequestItemUpdate::create([
+                        'request_item_id' => $itemToCancel->id,
+                        'edited_by' => $employee_id,
+                        'item_detail_id' => $itemToCancel->item_detail_id,
+                        'quantity' => $itemToCancel->quantity,
+                        'status' => 'cancelled',
+                        'reason' => 'Item removed from request',
+                        'needed_at' => $itemToCancel->needed_at,
+                    ]);
                 }
 
                 // Load the updated request with relations

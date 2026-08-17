@@ -24,4 +24,9 @@ class RequestItemUpdate extends Model
     {
         return $this->belongsTo(RequestItem::class);
     }
+
+    public function itemDetail(): BelongsTo
+    {
+        return $this->belongsTo(ItemDetail::class);
+    }
 }
