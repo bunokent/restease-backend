@@ -25,6 +25,7 @@ return new class extends Migration
             $table->string('status')->default('pending');
             $table->text('remarks')->nullable();
             $table->text('denial_reason')->nullable();
+            $table->string('receipt')->nullable();
 
             $table->timestamp('due_date')->nullable();
             $table->timestamp('created_at')->useCurrent();

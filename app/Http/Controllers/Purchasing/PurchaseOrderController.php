@@ -2,15 +2,18 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\ApprovePORequest;
 use App\Http\Requests\Purchasing\DeclinePORequest;
+use App\Http\Requests\Purchasing\MarkPOAsCompleteRequest;
 use App\Http\Requests\Purchasing\UpdatePurchaseOrder;
 use App\Models\PurchaseItem;
 use App\Models\PurchaseOrder;
 use App\Models\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class PurchaseOrderController extends ApiController
@@ -250,5 +253,74 @@ class PurchaseOrderController extends ApiController
         }
 
         return $this->ok('Purchase order approved successfully.');
+    }
+
+    public function markAsCompleted(string $id, MarkPOAsCompleteRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        if ($purchaseOrder->status !== 'approved') {
+            return $this->badRequest('Purchase order is not in approved status');
+        }
+
+        try {
+            DB::transaction(function () use ($purchaseOrder, $data) {
+                $file = $data['receipt'];
+                $filename = Str::uuid().'.'.$file->getClientOriginalExtension();
+                $path = $file->storeAs(
+                    'receipts/'.now()->format('Y/m'),
+                    $filename,
+                    'local'
+                );
+
+                $purchaseOrder->update([
+                    'status' => 'completed',
+                    'receipt' => $path,
+                ]);
+            });
+        } catch (\Throwable $e) {
+            \Log::error('Mark as completed failed', [
+                'po_id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return $this->internalServerError('Failed to mark purchase order as completed. Please try again.');
+        }
+
+        $purchaseOrder->refresh();
+        $purchaseOrder->load(['purchaseItems', 'purchaseItems.requestItems' => function ($builder) {
+            $builder->with(['request', 'request.employee']);
+        }, 'purchaseItems.itemDetail' => function ($builder) {
+            return $builder->with('item');
+        }, 'supplier']);
+
+        return $this->ok('Purchase order marked as completed successfully.', $purchaseOrder);
+    }
+
+    public function viewReceipt(string $id)
+    {
+        $purchaseOrder = PurchaseOrder::findOrFail($id);
+
+        if (! auth()->user()->employee->hasRoleName(RoleName::Admin->value) && ! auth()->user()->employee->hasRoleName(RoleName::PropertyCustodian->value)) {
+            return $this->unauthorized();
+        }
+
+        $path = $purchaseOrder->receipt;
+
+        if (! $path || ! Storage::disk('local')->exists($path)) {
+            return $this->notFound('Receipt not found');
+        }
+
+        return response()->file(Storage::disk('local')->path($path));
     }
 }
