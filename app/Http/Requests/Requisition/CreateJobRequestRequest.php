@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Requests\RequisitionRequests;
+namespace App\Http\Requests\Requisition;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -17,6 +17,7 @@ class CreateJobRequestRequest extends FormRequest
         return [
             'user_id' => ['required', 'uuid', 'exists:users,id'],
             'job_type_id' => ['required', 'integer', 'exists:job_types,id'],
+            'emp_role' => ['required', 'string', 'max:255'],
             'description' => ['required', 'string', 'max:1000'],
             'status' => ['sometimes', Rule::in(['pending', 'approved', 'disapproved', 'completed'])],
             'urgency' => ['nullable', 'date'],

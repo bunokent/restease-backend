@@ -3,14 +3,13 @@
 namespace App\Http\Controllers\Requisition;
 
 use App\Http\Controllers\ApiController;
-use App\Http\Requests\RequisitionRequests\CreateJobRequestRequest;
-use App\Http\Requests\RequisitionRequests\UpdateJobRequestRequest;
+use App\Http\Requests\Requisition\CreateJobRequestRequest;
+use App\Http\Requests\Requisition\UpdateJobRequestRequest;
 use App\Http\Resources\JobRequestResource;
 use App\Models\Employee;
 use App\Models\JobRequest;
 use App\Models\JobType;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -19,23 +18,18 @@ class JobRequestController extends ApiController
     /**
      * Display a listing of the resource.
      */
-    public function index(Request $request): JsonResponse
+    public function index(string $id): JsonResponse
     {
         try {
-            $perPage = $request->input('per_page', 15);
+            $employee_id = Employee::where('user_id', $id)->value('id');
+
+            if (! $employee_id) {
+                return $this->notFound('Employee not found for this user.');
+            }
 
             $jobRequests = JobRequest::with(['employee', 'jobType'])
-                ->when($request->input('status'), function ($query, $status) {
-                    return $query->where('status', $status);
-                })
-                ->when($request->input('employee_id'), function ($query, $employeeId) {
-                    return $query->where('employee_id', $employeeId);
-                })
-                ->when($request->input('job_type_id'), function ($query, $jobTypeId) {
-                    return $query->where('job_type_id', $jobTypeId);
-                })
-                ->orderBy('created_at', 'desc')
-                ->paginate($perPage);
+                ->where('employee_id', $employee_id)
+                ->get(); // Use get() to get multiple records
 
             return $this->ok(
                 'Job requests fetched successfully.',
@@ -68,6 +62,7 @@ class JobRequestController extends ApiController
                 $jobRequest = JobRequest::create([
                     'employee_id' => $employee_id,
                     'job_type_id' => $validated['job_type_id'],
+                    'emp_role' => $validated['emp_role'],
                     'description' => $validated['description'],
                     'status' => 'pending',
                     'urgency' => $validated['urgency'] ?? null,
@@ -78,28 +73,6 @@ class JobRequestController extends ApiController
 
             return $this->created(
                 'Job request created successfully.',
-                new JobRequestResource($jobRequest)
-            );
-        } catch (Throwable $e) {
-            return $this->dump($e->getMessage());
-        }
-    }
-
-    /**
-     * Display the specified resource.
-     */
-    public function show(string $id): JsonResponse
-    {
-        try {
-            $jobRequest = JobRequest::with(['employee', 'jobType'])
-                ->find($id);
-
-            if (! $jobRequest) {
-                return $this->notFound('Job request not found.');
-            }
-
-            return $this->ok(
-                'Job request fetched successfully.',
                 new JobRequestResource($jobRequest)
             );
         } catch (Throwable $e) {
@@ -157,23 +130,6 @@ class JobRequestController extends ApiController
             return $this->ok(
                 'Job request status cancelled successfully.',
                 new JobRequestResource($jobRequest)
-            );
-        } catch (Throwable $e) {
-            return $this->dump($e->getMessage());
-        }
-    }
-
-    public function getEmployeeRequests(string $employeeId): JsonResponse
-    {
-        try {
-            $jobRequests = JobRequest::with(['employee', 'jobType'])
-                ->where('employee_id', $employeeId)
-                ->latest()
-                ->get();
-
-            return $this->ok(
-                'Employee job requests fetched successfully.',
-                JobRequestResource::collection($jobRequests)
             );
         } catch (Throwable $e) {
             return $this->dump($e->getMessage());

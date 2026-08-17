@@ -29,11 +29,10 @@ Route::prefix('requisition/request')->group(function () {
  * ★─────── Job Request Management System  ───────★
  */
 Route::prefix('request/job')->group(function () {
-    Route::get('/', [JobRequestController::class, 'index']);
+    Route::get('/show/{userId}', [JobRequestController::class, 'index']);
     Route::get('/types', [JobRequestController::class, 'getJobTypes']);
-    Route::get('/show/{id}', [JobRequestController::class, 'show']);
 
     Route::post('/create', [JobRequestController::class, 'create']);
-    Route::post('/cancel/{id}', [JobRequestController::class, 'cancel']);
+    Route::patch('/cancel/{id}', [JobRequestController::class, 'cancel']);
     Route::put('/update/{id}', [JobRequestController::class, 'update']);
 });

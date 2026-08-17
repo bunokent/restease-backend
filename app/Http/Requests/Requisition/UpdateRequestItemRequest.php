@@ -1,11 +1,11 @@
 <?php
 
-namespace App\Http\Requests\RequisitionRequests;
+namespace App\Http\Requests\Requisition;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-class AddRequestItemRequest extends FormRequest
+class UpdateRequestItemRequest extends FormRequest
 {
     public function authorize(): bool
     {
@@ -18,7 +18,7 @@ class AddRequestItemRequest extends FormRequest
             'item_detail_id' => ['required', 'exists:items,id'],
             'quantity' => ['required', 'numeric', 'gt:0'],
             'status' => [
-                'sometimes',
+                'required',
                 Rule::in([
                     'pending',
                     'approved',
