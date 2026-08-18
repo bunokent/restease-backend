@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'status',
     'remarks',
     'denial_reason',
+    'receipt',
     'due_date',
     'created_at',
 ])]

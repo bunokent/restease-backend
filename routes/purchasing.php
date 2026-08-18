@@ -32,6 +32,8 @@ Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () 
     Route::patch('/{id}', [PurchaseOrderController::class, 'update']);
     Route::post('/{id}/approve', [PurchaseOrderController::class, 'approve']);
     Route::post('/{id}/decline', [PurchaseOrderController::class, 'decline']);
+    Route::post('/{id}/mark-complete', [PurchaseOrderController::class, 'markAsCompleted']);
+    Route::get('/{id}/receipt', [PurchaseOrderController::class, 'viewReceipt']);
 });
 
 Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function () {
