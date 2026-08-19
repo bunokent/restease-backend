@@ -2,8 +2,9 @@
 
 declare(strict_types=1);
 
-namespace App\Http\Controllers;
+namespace App\Http\Controllers\PlanManagement;
 
+use App\Http\Controllers\ApiController;
 use App\Http\Requests\PlanRequests\CreateClientRequest;
 use App\Http\Requests\PlanRequests\CreateInclusionRequest;
 use App\Http\Requests\PlanRequests\CreatePaymentInvoiceRequest;
@@ -32,6 +33,14 @@ class PlanController extends ApiController
     /**
      * ======== SERVICE PACKAGE MANAGEMENT =======
      * */
+    public function index(): JsonResponse
+    {
+        $servicePackages = ServicePackage::all();
+
+        return $this->ok('Service packages fetched successfully',
+            ServicePackageResource::collection($servicePackages)
+        );
+    }
 
     // Create Service Package
     public function createServicePackage(CreateServicePackageRequest $request): JsonResponse
@@ -158,7 +167,7 @@ class PlanController extends ApiController
     public function getClients(Request $request): JsonResponse
     {
         $clients = Client::with([
-            'clientPackageDetails.clientPackage.servicePackage',
+            'clientPackageDetails.clientPackage.servicePackage.inclusions',
             'clientPackageDetails.beneficiaries',
         ])->get();
 
@@ -171,7 +180,7 @@ class PlanController extends ApiController
     public function getClient(int $id, Request $request): JsonResponse
     {
         $client = Client::with([
-            'clientPackageDetails.clientPackage.servicePackage',
+            'clientPackageDetails.clientPackage.servicePackage.inclusions',
             'clientPackageDetails.beneficiaries',
         ])->find($id);
 
@@ -246,8 +255,6 @@ class PlanController extends ApiController
                 ]);
             }
 
-            DB::commit();
-
             return $this->created('Client created successfully', [
                 'client' => new ClientResource(
                     $client->load([
@@ -258,9 +265,6 @@ class PlanController extends ApiController
             ]);
 
         } catch (Throwable $e) {
-
-            DB::rollBack();
-
             return $this->dump($e->getMessage());
         }
     }
@@ -276,23 +280,158 @@ class PlanController extends ApiController
             return $this->notFound('Client not found');
         }
 
-        $client->fill([
-            'f_name' => $clientData['f_name'] ?? $client->f_name,
-            'l_name' => $clientData['l_name'] ?? $client->l_name,
-            'm_name' => $clientData['m_name'] ?? $client->m_name,
-            'sex' => $clientData['sex'] ?? $client->sex,
-            'dob' => $clientData['dob'] ?? $client->dob,
-            'address' => $clientData['address'] ?? $client->address,
-            'contact_number' => $clientData['contact_number'] ?? $client->contact_number,
-            'civil_status' => $clientData['civil_status'] ?? $client->civil_status,
-            'status' => $clientData['status'] ?? $client->status,
+        try {
+            DB::beginTransaction();
+
+            // Update client basic info
+            $client->fill([
+                'f_name' => $clientData['f_name'] ?? $client->f_name,
+                'l_name' => $clientData['l_name'] ?? $client->l_name,
+                'm_name' => $clientData['m_name'] ?? $client->m_name,
+                'sex' => $clientData['sex'] ?? $client->sex,
+                'dob' => $clientData['dob'] ?? $client->dob,
+                'address' => $clientData['address'] ?? $client->address,
+                'contact_number' => $clientData['contact_number'] ?? $client->contact_number,
+                'civil_status' => $clientData['civil_status'] ?? $client->civil_status,
+                'status' => $clientData['status'] ?? $client->status,
+            ]);
+
+            $client->save();
+
+            // Update package if provided
+            if (isset($clientData['service_package_id']) || isset($clientData['quantity']) ||
+                isset($clientData['mode_of_payment']) || isset($clientData['start_date']) ||
+                isset($clientData['end_date'])) {
+
+                // Get the first active package detail or create new one
+                $packageDetail = $client->clientPackageDetails()->first();
+
+                if ($packageDetail) {
+                    // Update existing package detail
+                    if (isset($clientData['mode_of_payment'])) {
+                        $packageDetail->mode_of_payment = $clientData['mode_of_payment'];
+                    }
+                    if (isset($clientData['start_date'])) {
+                        $packageDetail->start_date = $clientData['start_date'];
+                    }
+                    if (isset($clientData['end_date'])) {
+                        $packageDetail->end_date = $clientData['end_date'];
+                    }
+                    $packageDetail->save();
+
+                    // Update client package
+                    $clientPackage = $packageDetail->clientPackage;
+                    if ($clientPackage) {
+                        if (isset($clientData['service_package_id'])) {
+                            $clientPackage->service_package_id = $clientData['service_package_id'];
+                        }
+                        if (isset($clientData['quantity'])) {
+                            $clientPackage->quantity = $clientData['quantity'];
+                        }
+                        $clientPackage->save();
+                    }
+                } else {
+                    // Create new package if none exists
+                    $clientPackage = ClientPackage::create([
+                        'service_package_id' => $clientData['service_package_id'] ?? 1,
+                        'quantity' => $clientData['quantity'] ?? 1,
+                        'status' => 'active',
+                    ]);
+
+                    $packageDetail = ClientPackageDetail::create([
+                        'client_package_id' => $clientPackage->id,
+                        'client_id' => $client->id,
+                        'mode_of_payment' => $clientData['mode_of_payment'] ?? 'monthly',
+                        'start_date' => $clientData['start_date'] ?? now(),
+                        'end_date' => $clientData['end_date'] ?? null,
+                    ]);
+                }
+            }
+
+            // Update beneficiaries if provided
+            if (! empty($clientData['beneficiaries'])) {
+                // Get the first package detail
+                $packageDetail = $client->clientPackageDetails()->first();
+
+                if ($packageDetail) {
+                    foreach ($clientData['beneficiaries'] as $beneficiaryData) {
+                        if (isset($beneficiaryData['id'])) {
+                            // Update existing beneficiary
+                            $beneficiary = Beneficiary::find($beneficiaryData['id']);
+                            if ($beneficiary && $beneficiary->client_package_detail_id === $packageDetail->id) {
+                                $beneficiary->update([
+                                    'name' => $beneficiaryData['name'],
+                                    'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
+                                    'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
+                                ]);
+                            }
+                        } else {
+                            // Create new beneficiary
+                            Beneficiary::create([
+                                'client_package_detail_id' => $packageDetail->id,
+                                'name' => $beneficiaryData['name'],
+                                'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
+                                'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
+                            ]);
+                        }
+                    }
+                }
+            }
+
+            DB::commit();
+
+            return $this->ok('Client updated successfully',
+                new ClientResource(
+                    $client->load([
+                        'clientPackageDetails.clientPackage.servicePackage',
+                        'clientPackageDetails.beneficiaries',
+                    ])
+                )
+            );
+
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+    }
+
+    // app/Http/Controllers/PlanController.php
+
+    public function updateClientStatus(int $id, string $status): JsonResponse
+    {
+        $client = Client::find($id);
+
+        if (! $client) {
+            return $this->notFound('Client not found');
+        }
+
+        // Validate status
+        if (! in_array($status, ['active', 'inactive'])) {
+            return $this->error('Invalid status value. Must be "active" or "inactive"');
+        }
+
+        $client->update(['status' => $status]);
+
+        // Reload with relationships
+        $client->load([
+            'clientPackageDetails.clientPackage.servicePackage',
+            'clientPackageDetails.beneficiaries',
         ]);
 
-        $client->save();
+        return $this->ok('Client status updated successfully', $client);
+    }
 
-        return $this->ok('Client updated successfully',
-            new ClientResource($client)
-        );
+    // Delete a beneficiary
+    public function deleteBeneficiary(int $id): JsonResponse
+    {
+        $beneficiary = Beneficiary::find($id);
+
+        if (! $beneficiary) {
+            return $this->notFound('Beneficiary not found');
+        }
+
+        $beneficiary->delete();
+
+        return $this->ok('Beneficiary deleted successfully');
     }
 
     /**

@@ -1,8 +1,9 @@
 <?php
 
-use App\Http\Controllers\PlanController;
+use App\Http\Controllers\PlanManagement\PlanController;
 
 Route::prefix('plan/service-package')->group(function () {
+    Route::get('/', [PlanController::class, 'index']);
     Route::post('/create', [PlanController::class, 'createServicePackage']);
     Route::patch('/{id}/update', [PlanController::class, 'updateServicePackage']);
     Route::patch('/{id}/status/{status}', [PlanController::class, 'updateServicePackageStatus']);
@@ -19,5 +20,5 @@ Route::prefix('plan/client')->group(function () {
     Route::post('/create', [PlanController::class, 'createClient']);
     Route::patch('/{id}/update', [PlanController::class, 'updateClient']);
     Route::post('/{id}/create-payment-invoice', [PlanController::class, 'createPaymentInvoice']);
+    Route::patch('/{id}/{status}', [PlanController::class, 'updateClientStatus']);
 });
-
