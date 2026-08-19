@@ -4,7 +4,6 @@ use App\Http\Controllers\Purchasing\PurchaseOrderController;
 use App\Http\Controllers\Purchasing\PurchaseRequestController;
 use App\Http\Controllers\Purchasing\SupplierController;
 use App\Http\Controllers\Purchasing\SupplierItemController;
-use Illuminate\Support\Facades\Route;
 
 /**
  * ★─────── Purchasing ───────★

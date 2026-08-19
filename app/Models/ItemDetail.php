@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'item_id',
     'description',
+    'stock',
 ])]
 #[WithoutTimestamps]
 class ItemDetail extends Model
@@ -41,5 +42,10 @@ class ItemDetail extends Model
     public function purchaseItems(): HasMany
     {
         return $this->hasMany(PurchaseItem::class);
+    }
+
+    public function itemInventoryLogs(): HasMany
+    {
+        return $this->hasMany(ItemInventoryLog::class);
     }
 }
