@@ -23,6 +23,9 @@ class ServicePackageResource extends JsonResource
             'payment_frequency' => ucfirst($this->payment_frequency),
             'price' => $this->price,
             'base_price' => $this->base_price,
+
+            // relationship
+            'inclusions' => $this->whenLoaded('inclusions', fn () => InclusionResource::collection($this->inclusions)),
         ];
     }
 }

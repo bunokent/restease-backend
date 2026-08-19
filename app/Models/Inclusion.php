@@ -18,6 +18,6 @@ class Inclusion extends Model
 
     public function service_package(): BelongsTo
     {
-        return $this->belongsTo(Service_Package::class);
+        return $this->belongsTo(ServicePackage::class);
     }
 }
