@@ -2,21 +2,50 @@
 
 namespace App\Http\Controllers\Inventory;
 
-use App\Exceptions\CustomValidationException;
+use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Inventory\CreateItemRequest;
 use App\Http\Requests\Inventory\UpdateItemInventoryLogs;
 use App\Models\Item;
 use App\Models\ItemDetail;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class ItemInventoryController extends ApiController
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $items = Item::with('itemDetails')->get();
+
+        $nameDirection = $request->query('sort-name');
+        \Illuminate\Log\log($nameDirection);
+        $descriptionDirection = $request->query('sort-description') ?? 'asc';
+
+        if ($nameDirection != 'asc' && $nameDirection != 'desc') {
+            $nameDirection = 'asc';
+        }
+
+        if ($descriptionDirection != 'asc' && $descriptionDirection != 'desc') {
+            $descriptionDirection = 'asc';
+        }
+
+        $items = ItemDetail::with('item')
+            ->join('items', 'item_details.item_id', '=', 'items.id')
+            ->orderBy('items.name', $nameDirection)
+            ->orderBy('item_details.description', $descriptionDirection)
+            ->select('item_details.*')
+            ->paginate(12);
+
+        $activeRole = Auth::user()->employee->user->active_role;
+        $role = 'admin';
+
+        if ($activeRole == RoleName::PropertyCustodian->value) {
+            $role = 'pc';
+        }
+
+        $items->setPath(config('app.frontend_url').'/'.$role.'/inventory/items');
 
         return $this->ok('Items fetched successfully.', $items);
     }
@@ -25,49 +54,39 @@ class ItemInventoryController extends ApiController
     {
         $data = $request->validated();
 
-        $item = null;
+        $items = collect();
         try {
-            DB::transaction(function () use ($data, &$item) {
-                if (ItemDetail::where('description', trim($data['description']))->exists()) {
-                    throw new CustomValidationException('description', 'Item with this description already exists.');
-                }
+            DB::transaction(function () use ($data, &$items) {
+                foreach ($data['items'] as $reqItem) {
+                    if ($reqItem['item_id'] === null) {
+                        $item = Item::create([
+                            'name' => $reqItem['item_name'],
+                            'type' => $reqItem['item_type'],
+                            'unit' => $reqItem['item_unit'],
+                        ]);
 
-                if ($data['item_id'] === null) {
-                    if (Item::where('name', $data['item_name'])->exists()) {
-                        throw new CustomValidationException('item_name', 'Item with this name already exists.');
+                    } else {
+                        $item = Item::findOrFail($reqItem['item_id']);
+
                     }
 
-                    $item = Item::create([
-                        'name' => $data['item_name'],
-                        'type' => $data['item_type'],
-                        'unit' => $data['item_unit'],
+                    $item->itemDetails()->create([
+                        'description' => $reqItem['description'],
                     ]);
 
-                } else {
-                    $item = Item::findOrFail($data['item_id']);
-
+                    $items->push($item);
                 }
 
-                $item->itemDetails()->create([
-                    'description' => $data['description'],
-                ]);
-
             });
-        } catch (CustomValidationException $e) {
-            return $this->unprocessableEntity([
-                'errors' => [
-                    $e->getField() => [$e->getErrorMessage()],
-                ],
-            ]);
         } catch (Throwable $throwable) {
             \Log::error($throwable->getMessage());
 
             return $this->internalServerError('Something went wrong. Please try again later.');
         }
 
-        $item->refresh()->load('itemDetails');
+        $items->each(fn ($item) => $item->load('itemDetails'));
 
-        return $this->created('Item created successfully.', $item);
+        return $this->created('Item created successfully.', $items);
     }
 
     public function update(UpdateItemInventoryLogs $request): JsonResponse

@@ -26,9 +26,9 @@ class UpdateItemInventoryLogs extends FormRequest
     {
         return [
             'item_detail_id' => ['required', 'exists:item_details,id'],
-            'quantity_change' => ['required', 'numeric'],
+            'quantity_change' => ['required', 'numeric', 'not_in:0'],
             'type' => ['required', Rule::enum(ItemInventoryLogType::class)],
-            'note' => ['nullable', 'string', 'max:255'],
+            'note' => ['required_if:type,'.ItemInventoryLogType::Adjustment->value, 'string', 'max:255'],
         ];
     }
 }

@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'name',
     'type',
     'unit',
+    'description',
 ])]
 #[WithoutTimestamps]
 class Item extends Model

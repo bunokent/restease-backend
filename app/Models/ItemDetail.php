@@ -13,6 +13,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'item_id',
     'description',
     'stock',
+    'quantity_change',
+    'type',
+    'note',
 ])]
 #[WithoutTimestamps]
 class ItemDetail extends Model

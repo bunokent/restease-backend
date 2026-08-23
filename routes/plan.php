@@ -20,4 +20,3 @@ Route::prefix('plan/client')->group(function () {
     Route::patch('/{id}/update', [PlanController::class, 'updateClient']);
     Route::post('/{id}/create-payment-invoice', [PlanController::class, 'createPaymentInvoice']);
 });
-
