@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -19,13 +20,17 @@ class ServicePackageResource extends JsonResource
             'casket_id' => $this->casket_id,
             'name' => ucwords($this->name),
             'description' => ucfirst($this->description),
-            'terms' => ucfirst($this->terms),
-            'payment_frequency' => ucfirst($this->payment_frequency),
-            'price' => $this->price,
-            'base_price' => $this->base_price,
+            'status' => $this->status,
+            'available_payment_frequencies' => json_decode($this->available_payment_frequencies, true),
+            'price' => number_format($this->price, 2),
+            'base_price' => number_format($this->base_price, 2),
+            'created_at' => $this->created_at ? Carbon::parse($this->created_at)->format('F j, Y h:i A') : null,
 
-            // relationship
-            'inclusions' => $this->whenLoaded('inclusions', fn () => InclusionResource::collection($this->inclusions)),
+            // Relationships
+            'casket' => $this->whenLoaded('casket'),
+            'inclusions' => $this->whenLoaded('inclusions', function () {
+                return InclusionResource::collection($this->inclusions);
+            }),
         ];
     }
 }

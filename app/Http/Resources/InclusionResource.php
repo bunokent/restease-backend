@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -16,9 +17,9 @@ class InclusionResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'service_package_id' => $this->service_package_id,
-            'name' => $this->name,
-            'description' => $this->description,
+            'name' => ucwords($this->name),
+            'description' => ucfirst($this->description),
+            'created_at' => $this->created_at ? Carbon::parse($this->created_at)->format('F j, Y h:i A') : null,
         ];
     }
 }

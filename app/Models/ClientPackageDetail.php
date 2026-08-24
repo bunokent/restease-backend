@@ -9,10 +9,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'client_package_id',
-    'client_id',
+    'installment_term',
+    'total_amount',
+    'amount_per_installment',
     'mode_of_payment',
-    'start_date',
-    'end_date',
+    'payment_status',
+    'service_status',
+    'service_start_date',
+    'service_end_date',
+    'payment_start_date',
+    'payment_end_date',
 ])]
 
 class ClientPackageDetail extends Model
@@ -24,13 +30,13 @@ class ClientPackageDetail extends Model
         return $this->belongsTo(ClientPackage::class);
     }
 
-    public function client(): BelongsTo
-    {
-        return $this->belongsTo(Client::class);
-    }
-
     public function beneficiaries(): HasMany
     {
         return $this->hasMany(Beneficiary::class);
+    }
+
+    public function paymentInvoices(): HasMany
+    {
+        return $this->hasMany(PaymentInvoice::class);
     }
 }

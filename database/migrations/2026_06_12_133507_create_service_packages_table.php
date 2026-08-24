@@ -17,8 +17,7 @@ return new class extends Migration
             $table->string('name');
             $table->string('description');
             $table->enum('status', ['active', 'inactive'])->default('active');
-            $table->string('terms')->nullable();
-            $table->enum('payment_frequency', ['monthly', 'quarterly', 'annually', 'one_time'])->default('one_time');
+            $table->json('available_payment_frequencies');
             $table->float('price');
             $table->float('base_price');
             $table->timestamp('created_at')->useCurrent();
@@ -26,10 +25,15 @@ return new class extends Migration
 
         Schema::create('inclusions', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('service_package_id')->constrained()->cascadeOnDelete();
             $table->string('name');
             $table->string('description');
             $table->timestamp('created_at')->useCurrent();
+        });
+
+        Schema::create('service_package_inclusions', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('inclusion_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('service_package_id')->constrained()->cascadeOnDelete();
         });
     }
 
@@ -38,6 +42,7 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::dropIfExists('service_package_inclusions');
         Schema::dropIfExists('inclusions');
         Schema::dropIfExists('service_packages');
     }
