@@ -22,7 +22,7 @@ return new class extends Migration
         });
 
         Schema::create('item_details', function (Blueprint $table) {
-            $table->id();
+            $table->uuid('id')->primary();
             $table->foreignUuid('item_id')->constrained()->cascadeOnDelete();
 
             $table->string('description')->unique();

@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create('item_inventory_logs', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('item_detail_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('item_detail_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('purchase_order_id')->nullable()->constrained()->cascadeOnDelete();
             $table->foreignUuid('request_id')->nullable()->constrained()->cascadeOnDelete();
 

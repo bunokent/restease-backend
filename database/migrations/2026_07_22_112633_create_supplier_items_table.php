@@ -14,7 +14,7 @@ return new class extends Migration
         Schema::create('supplier_items', function (Blueprint $table) {
             $table->id();
             $table->foreignUuid('supplier_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('item_detail_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('item_detail_id')->constrained()->cascadeOnDelete();
 
             $table->decimal('price');
         });

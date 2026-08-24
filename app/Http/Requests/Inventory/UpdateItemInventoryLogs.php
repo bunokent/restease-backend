@@ -2,10 +2,8 @@
 
 namespace App\Http\Requests\Inventory;
 
-use App\Enums\ItemInventoryLogType;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class UpdateItemInventoryLogs extends FormRequest
 {
@@ -27,8 +25,7 @@ class UpdateItemInventoryLogs extends FormRequest
         return [
             'item_detail_id' => ['required', 'exists:item_details,id'],
             'quantity_change' => ['required', 'numeric', 'not_in:0'],
-            'type' => ['required', Rule::enum(ItemInventoryLogType::class)],
-            'note' => ['required_if:type,'.ItemInventoryLogType::Adjustment->value, 'string', 'max:255'],
+            'note' => ['required', 'string', 'max:255'],
         ];
     }
 }

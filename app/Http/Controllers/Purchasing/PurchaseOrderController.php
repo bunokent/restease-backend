@@ -33,8 +33,10 @@ class PurchaseOrderController extends ApiController
             return $this->badRequest('Invalid Purchase order ID');
         }
 
-        $purchaseOrder = PurchaseOrder::with(['purchaseItems', 'purchaseItems.requestItems' => function ($builder) {
-            $builder->with(['request', 'request.employee']);
+        $purchaseOrder = PurchaseOrder::with(['purchaseItems' => function ($builder) {
+            $builder->where('status', '!=', 'declined');
+        }, 'purchaseItems.requestItems' => function ($builder) {
+            $builder->with(['request', 'request.employee'])->where('status', '!=', 'declined');
         }, 'purchaseItems.itemDetail' => function ($builder) {
             return $builder->with('item');
         }, 'supplier'])->find($id);
@@ -49,6 +51,7 @@ class PurchaseOrderController extends ApiController
     public function update(UpdatePurchaseOrder $request, string $id): JsonResponse
     {
         $data = $request->validated();
+
         if (! Str::isUuid($id)) {
             return $this->badRequest('Invalid Purchase order ID');
         }
@@ -65,6 +68,22 @@ class PurchaseOrderController extends ApiController
 
         try {
             DB::transaction(function () use ($purchaseOrder, $data) {
+                $existingIds = $purchaseOrder->purchaseItems->pluck('id')->toArray();
+                $incomingIds = collect($data['purchase_items'])->pluck('id')->toArray();
+                $purchaseItemsNotIncluded = array_diff($existingIds, $incomingIds);
+
+                $activeIncomingItems = collect($data['purchase_items'])
+                    ->filter(fn ($item) => ! ($item['rejected'] ?? false))
+                    ->count();
+
+                if (empty($incomingIds)) {
+                    throw new \Exception('At least one purchase item must remain in the order.');
+                }
+
+                if ($activeIncomingItems === 0) {
+                    throw new \Exception('At least one item must remain active. You cannot reject all items.');
+                }
+
                 $purchaseOrder->update([
                     'supplier_id' => $data['supplier_id'],
                     'sub_total' => $data['sub_total'],
@@ -75,10 +94,6 @@ class PurchaseOrderController extends ApiController
                     'due_date' => $data['due_date'],
                 ]);
 
-                $existingIds = $purchaseOrder->purchaseItems->pluck('id')->toArray();
-                $incomingIds = collect($data['purchase_items'])->pluck('id')->toArray();
-                $purchaseItemsNotIncluded = array_diff($existingIds, $incomingIds);
-
                 foreach ($purchaseItemsNotIncluded as $purchaseItemId) {
                     $purchaseItem = PurchaseItem::findOrFail($purchaseItemId);
 
@@ -88,14 +103,15 @@ class PurchaseOrderController extends ApiController
                     $purchaseItem->delete();
                 }
 
-                foreach ($data['purchase_items'] as $purchaseItem) {
-                    $pI = PurchaseItem::findOrFail($purchaseItem['id']);
+                foreach ($data['purchase_items'] as $purchaseItemData) {
+                    $pI = PurchaseItem::findOrFail($purchaseItemData['id']);
 
-                    if ($purchaseItem['rejected'] ?? false) {
+                    if ($purchaseItemData['rejected'] ?? false) {
+                        $pI->update(['status' => 'declined']);
                         foreach ($pI->requestItems as $requestItem) {
                             $requestItem->update([
                                 'status' => 'declined',
-                                'reason' => $purchaseItem['rejected_reason'] ?? null,
+                                'reason' => $purchaseItemData['rejected_reason'] ?? null,
                             ]);
                         }
 
@@ -103,24 +119,31 @@ class PurchaseOrderController extends ApiController
                     }
 
                     $pI->update([
-                        'quantity' => $purchaseItem['quantity'],
-                        'unit_price' => $purchaseItem['unit_price'],
-                        'total' => $purchaseItem['total'],
-                        'item_detail_id' => $purchaseItem['item_detail_id'],
+                        'quantity' => $purchaseItemData['quantity'],
+                        'unit_price' => $purchaseItemData['unit_price'],
+                        'total' => $purchaseItemData['total'],
+                        'item_detail_id' => $purchaseItemData['item_detail_id'],
                     ]);
 
-                    $pI->requestItems()->sync($purchaseItem['request_item_ids']);
+                    $pI->requestItems()->sync($purchaseItemData['request_item_ids']);
                 }
             });
         } catch (\Throwable $throwable) {
-            return $this->dump($throwable->getMessage());
+            return $this->badRequest($throwable->getMessage());
         }
 
-        $purchaseOrder->load(['purchaseItems', 'purchaseItems.requestItems' => function ($builder) {
-            $builder->with(['request', 'request.employee']);
-        }, 'purchaseItems.itemDetail' => function ($builder) {
-            return $builder->with('item');
-        }, 'supplier']);
+        $purchaseOrder->load([
+            'purchaseItems' => function ($builder) {
+                $builder->where('status', '!=', 'declined');
+            },
+            'purchaseItems.requestItems' => function ($builder) {
+                $builder->with(['request', 'request.employee'])->where('status', '!=', 'declined');
+            },
+            'purchaseItems.itemDetail' => function ($builder) {
+                return $builder->with('item');
+            },
+            'supplier',
+        ]);
 
         return $this->ok('Purchase order updated successfully.', $purchaseOrder);
     }
@@ -226,6 +249,7 @@ class PurchaseOrderController extends ApiController
         try {
             DB::transaction(function () use ($purchaseOrder, $data) {
                 foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
+                    $purchaseItem->update(['status' => 'approved']);
                     foreach ($purchaseItem->requestItems as $requestItem) {
                         $requestItem->update([
                             'status' => 'approved',
@@ -282,6 +306,8 @@ class PurchaseOrderController extends ApiController
                     $filename,
                     'local'
                 );
+
+                $purchaseOrder->purchaseItems()->update(['status' => 'completed']);
 
                 $purchaseOrder->update([
                     'status' => 'completed',
