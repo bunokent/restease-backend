@@ -20,18 +20,24 @@ class ClientResource extends JsonResource
             'f_name' => ucwords($this->f_name),
             'l_name' => ucfirst($this->l_name),
             'm_name' => $this->m_name ? ucfirst($this->m_name) : null,
-            'sex' => ucfirst($this->sex),
+            'full_name' => trim($this->f_name.' '.($this->m_name ? $this->m_name.' ' : '').$this->l_name),
+            'sex' => $this->sex,
             'dob' => Carbon::parse($this->dob)->format('F j, Y'),
+            'age' => Carbon::parse($this->dob)->age,
             'address' => ucfirst($this->address),
-            'contact_number' => phone($this->contact_number, 'PH')->formatNational(),
-            'civil_status' => ucfirst($this->civil_status),
-            'status' => ucfirst($this->status),
+            'contact_number' => $this->contact_number,
+            'email' => $this->email,
+            'civil_status' => $this->civil_status,
+            'status' => $this->status,
+            'created_at' => Carbon::parse($this->created_at)->format('F j, Y h:i A'),
 
-            'packages' => ClientPackageDetailResource::collection(
-                $this->whenLoaded('clientPackageDetails', function () {
-                    return $this->clientPackageDetails->load([
-                        'clientPackage.servicePackage.inclusions',
-                        'beneficiaries',
+            // Relationships
+            'packages' => ClientPackageResource::collection(
+                $this->whenLoaded('clientPackages', function () {
+                    return $this->clientPackages->load([
+                        'servicePackage.inclusions',
+                        'clientPackageDetails.beneficiaries',
+                        'clientPackageDetails.paymentInvoices',
                     ]);
                 })
             ),

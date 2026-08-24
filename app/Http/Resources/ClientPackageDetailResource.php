@@ -17,9 +17,26 @@ class ClientPackageDetailResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'mode_of_payment' => ucfirst(str_replace('_', ' ', $this->mode_of_payment)),
-            'start_date' => Carbon::parse($this->start_date)->format('F j, Y'),
-            'end_date' => Carbon::parse($this->end_date)->format('F j, Y'),
+            'installment_term' => $this->installment_term,
+            'total_amount' => number_format($this->total_amount, 2),
+            'amount_per_installment' => $this->amount_per_installment ? number_format($this->amount_per_installment, 2) : null,
+            'mode_of_payment' => $this->mode_of_payment,
+            'payment_status' => $this->payment_status,
+            'service_status' => $this->service_status,
+
+            // Dates
+            'service_start_date' => $this->service_start_date ? Carbon::parse($this->service_start_date)->format('F j, Y') : null,
+            'service_end_date' => $this->service_end_date ? Carbon::parse($this->service_end_date)->format('F j, Y') : null,
+            'payment_start_date' => Carbon::parse($this->payment_start_date)->format('F j, Y'),
+            'payment_end_date' => Carbon::parse($this->payment_end_date)->format('F j, Y'),
+            'created_at' => Carbon::parse($this->created_at)->format('F j, Y h:i A'),
+
+            // Calculated fields
+            'remaining_balance' => $this->calculateRemainingBalance(),
+            'total_paid' => $this->calculateTotalPaid(),
+            'payment_progress' => $this->calculatePaymentProgress(),
+
+            // Relationships
             'client_package' => new ClientPackageResource(
                 $this->whenLoaded('clientPackage', function () {
                     return $this->clientPackage->load('servicePackage.inclusions');
@@ -28,6 +45,40 @@ class ClientPackageDetailResource extends JsonResource
             'beneficiaries' => BeneficiaryResource::collection(
                 $this->whenLoaded('beneficiaries')
             ),
+            'payment_invoices' => PaymentInvoiceResource::collection(
+                $this->whenLoaded('paymentInvoices')
+            ),
         ];
+    }
+
+    /**
+     * Calculate remaining balance.
+     */
+    private function calculateRemainingBalance(): float
+    {
+        $totalPaid = $this->paymentInvoices ? $this->paymentInvoices->sum('amount_paid') : 0;
+
+        return max(0, $this->total_amount - $totalPaid);
+    }
+
+    /**
+     * Calculate total paid amount.
+     */
+    private function calculateTotalPaid(): float
+    {
+        return $this->paymentInvoices ? $this->paymentInvoices->sum('amount_paid') : 0;
+    }
+
+    /**
+     * Calculate payment progress percentage.
+     */
+    private function calculatePaymentProgress(): float
+    {
+        if ($this->total_amount == 0) {
+            return 0;
+        }
+        $totalPaid = $this->calculateTotalPaid();
+
+        return round(($totalPaid / $this->total_amount) * 100, 2);
     }
 }

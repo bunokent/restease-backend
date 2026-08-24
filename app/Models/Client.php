@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'f_name',
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
     'dob',
     'address',
     'contact_number',
+    'email',
     'civil_status',
     'status',
 ])]
@@ -21,8 +23,8 @@ class Client extends Model
 {
     const UPDATED_AT = null;
 
-    public function clientPackageDetails()
+    public function clientPackages(): HasMany
     {
-        return $this->hasMany(ClientPackageDetail::class);
+        return $this->hasMany(ClientPackage::class);
     }
 }

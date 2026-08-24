@@ -262,7 +262,5 @@ class CasketSeeder extends Seeder
                 ]);
             }
         });
-
-        $this->command->info('✅ Created '.count($caskets).' caskets with various types and prices.');
     }
 }

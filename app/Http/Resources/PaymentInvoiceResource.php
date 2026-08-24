@@ -17,15 +17,62 @@ class PaymentInvoiceResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'client_package_id' => $this->client_package_id,
             'inv_number' => $this->inv_number,
-            'inv_date' => date_format(Carbon::parse($this->inv_date), 'F j, Y'),
-            'due_date' => date_format(Carbon::parse($this->due_date), 'F j, Y'),
+            'installment_number' => $this->installment_number,
+            'amount_due' => number_format($this->amount_due, 2),
+            'amount_paid' => number_format($this->amount_paid, 2),
+            'remaining_balance' => number_format($this->amount_due - $this->amount_paid, 2),
             'status' => $this->status,
-            'sub_total' => $this->sub_total,
-            'tax_amount' => $this->tax_amount,
-            'total_amount' => $this->total_amount,
             'payment_method' => $this->payment_method,
+            'reference_number' => $this->reference_number,
+            'notes' => $this->notes,
+
+            // Calculated due date based on payment schedule
+            'due_date' => $this->calculateDueDate(),
+            'is_overdue' => $this->isOverdue(),
+            'created_at' => Carbon::parse($this->created_at)->format('F j, Y h:i A'),
         ];
+    }
+
+    /**
+     * Calculate due date based on payment schedule.
+     */
+    private function calculateDueDate(): ?string
+    {
+        $detail = $this->clientPackageDetail;
+        if (! $detail) {
+            return null;
+        }
+
+        $startDate = Carbon::parse($detail->payment_start_date);
+        $mode = $detail->mode_of_payment;
+        $installmentNumber = $this->installment_number;
+
+        $dueDate = match ($mode) {
+            'monthly' => $startDate->copy()->addMonths($installmentNumber),
+            'quarterly' => $startDate->copy()->addMonths($installmentNumber * 3),
+            'annually' => $startDate->copy()->addYears($installmentNumber),
+            'one_time_payment' => $startDate->copy(),
+            default => $startDate->copy(),
+        };
+
+        return $dueDate->format('F j, Y');
+    }
+
+    /**
+     * Check if invoice is overdue.
+     */
+    private function isOverdue(): bool
+    {
+        if ($this->status === 'paid' || $this->status === 'cancelled') {
+            return false;
+        }
+
+        $dueDate = $this->calculateDueDate();
+        if (! $dueDate) {
+            return false;
+        }
+
+        return Carbon::parse($dueDate)->isPast();
     }
 }
