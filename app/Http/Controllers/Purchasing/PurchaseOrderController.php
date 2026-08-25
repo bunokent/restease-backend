@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Enums\ItemInventoryLogType;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\ApprovePORequest;
@@ -98,7 +99,9 @@ class PurchaseOrderController extends ApiController
                     $purchaseItem = PurchaseItem::findOrFail($purchaseItemId);
 
                     foreach ($purchaseItem->requestItems as $requestItem) {
-                        $requestItem->update(['status' => 'pending']);
+                        if ($requestItem->status == 'approved') {
+                            $requestItem->update(['status' => 'pending']);
+                        }
                     }
                     $purchaseItem->delete();
                 }
@@ -109,10 +112,12 @@ class PurchaseOrderController extends ApiController
                     if ($purchaseItemData['rejected'] ?? false) {
                         $pI->update(['status' => 'declined']);
                         foreach ($pI->requestItems as $requestItem) {
-                            $requestItem->update([
-                                'status' => 'declined',
-                                'reason' => $purchaseItemData['rejected_reason'] ?? null,
-                            ]);
+                            if ($requestItem->status === 'approved') {
+                                $requestItem->update([
+                                    'status' => 'declined',
+                                    'reason' => $purchaseItemData['rejected_reason'] ?? null,
+                                ]);
+                            }
                         }
 
                         continue;
@@ -200,10 +205,12 @@ class PurchaseOrderController extends ApiController
             DB::transaction(function () use ($purchaseOrder, $data) {
                 foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
                     foreach ($purchaseItem->requestItems as $requestItem) {
-                        $requestItem->update([
-                            'status' => 'declined',
-                            'reason' => $data['reason'],
-                        ]);
+                        if ($requestItem->status === 'approved') {
+                            $requestItem->update([
+                                'status' => 'declined',
+                                'reason' => $data['reason'],
+                            ]);
+                        }
                     }
                 }
 
@@ -214,6 +221,8 @@ class PurchaseOrderController extends ApiController
 
                     if ($req->requestItems()->where('status', '!=', 'declined')->doesntExist()) {
                         $req->update(['status' => 'declined']);
+                    } elseif ($req->requestItems()->whereNotIn('status', ['pending', 'approved'])->doesntExist()) {
+                        $req->update(['status' => 'completed']);
                     }
                 }
 
@@ -249,11 +258,8 @@ class PurchaseOrderController extends ApiController
         try {
             DB::transaction(function () use ($purchaseOrder, $data) {
                 foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
-                    $purchaseItem->update(['status' => 'approved']);
-                    foreach ($purchaseItem->requestItems as $requestItem) {
-                        $requestItem->update([
-                            'status' => 'approved',
-                        ]);
+                    if ($purchaseItem->status === 'pending') {
+                        $purchaseItem->update(['status' => 'approved']);
                     }
                 }
 
@@ -262,7 +268,7 @@ class PurchaseOrderController extends ApiController
                 foreach ($requestIds as $requestId) {
                     $req = Request::findOrFail($requestId);
 
-                    if ($req->requestItems()->where('status', '!=', 'approved')->doesntExist()) {
+                    if ($req->requestItems()->where('status', 'pending')->doesntExist()) {
                         $req->update(['status' => 'approved']);
                     }
                 }
@@ -287,7 +293,7 @@ class PurchaseOrderController extends ApiController
             return $this->badRequest('Invalid Purchase order ID');
         }
 
-        $purchaseOrder = PurchaseOrder::find($id);
+        $purchaseOrder = PurchaseOrder::with('purchaseItems')->find($id);
 
         if (! $purchaseOrder) {
             return $this->notFound('Purchase order not found');
@@ -307,7 +313,38 @@ class PurchaseOrderController extends ApiController
                     'local'
                 );
 
-                $purchaseOrder->purchaseItems()->update(['status' => 'completed']);
+                $purchaseOrder->purchaseItems()->where('status', 'approved')->update(['status' => 'completed']);
+
+                $purchaseOrder->refresh();
+                foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
+                    $itemDetail = $purchaseItem->itemDetail;
+                    if ($purchaseItem->status === 'completed') {
+                        foreach ($purchaseItem->requestItems as $requestItem) {
+                            $requestItem->update(['status' => 'completed']);
+                        }
+
+                        $itemDetail->update([
+                            'stock' => $itemDetail->stock + $purchaseItem->quantity,
+                        ]);
+
+                        $itemDetail->itemInventoryLogs()->create([
+                            'item_detail_id' => $itemDetail->id,
+                            'quantity_change' => $purchaseItem->quantity,
+                            'purchase_order_id' => $purchaseOrder->id,
+                            'type' => ItemInventoryLogType::Purchase->value,
+                        ]);
+                    }
+                }
+
+                $purchaseOrder->refresh();
+                $requestIds = $purchaseOrder->purchaseItems->flatMap(fn ($pI) => $pI->requestItems->pluck('request_id'))->unique();
+                foreach ($requestIds as $requestId) {
+                    $req = Request::findOrFail($requestId);
+
+                    if ($req->requestItems()->whereNotIn('status', ['approved', 'pending'])->doesntExist()) {
+                        $req->update(['status' => 'completed']);
+                    }
+                }
 
                 $purchaseOrder->update([
                     'status' => 'completed',

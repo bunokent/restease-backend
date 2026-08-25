@@ -161,4 +161,11 @@ class ItemInventoryController extends ApiController
 
         return $this->ok('Item inventory updated successfully.', $itemDetail);
     }
+
+    public function getItemsName(): JsonResponse
+    {
+        $items = Item::orderBy('name')->get();
+
+        return $this->ok('Item', $items);
+    }
 }
