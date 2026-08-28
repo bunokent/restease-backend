@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
     'item_detail_id',
     'quantity',
     'unit_price',
+    'status',
     'total',
 ])]
 #[WithoutTimestamps]

@@ -22,19 +22,12 @@ return new class extends Migration
         });
 
         Schema::create('item_details', function (Blueprint $table) {
-            $table->id();
+            $table->uuid('id')->primary();
             $table->foreignUuid('item_id')->constrained()->cascadeOnDelete();
 
             $table->string('description')->unique();
+            $table->decimal('stock')->default(0);
         });
-
-        Schema::create('item_inventories', function (Blueprint $table) {
-            $table->id();
-            $table->foreignUuid('item_id')->constrained()->cascadeOnDelete();
-
-            $table->decimal('stock');
-        });
-
     }
 
     /**
@@ -43,7 +36,6 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('item_details');
-        Schema::dropIfExists('item_inventories');
         Schema::dropIfExists('items');
     }
 };

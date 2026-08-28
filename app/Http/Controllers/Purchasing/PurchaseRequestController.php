@@ -114,13 +114,8 @@ class PurchaseRequestController extends ApiController
                                 if ($requestItem->item_detail_id === $purchaseItem['item_detail_id']) {
                                     $requestItem->update(['status' => 'approved']);
 
-                                    $request->load('requestItems');
-                                    $allApproved = $request->requestItems->every(fn ($reqItem) => $reqItem->status === 'approved');
-
-                                    if ($allApproved) {
-                                        $request->update([
-                                            'status' => 'approved',
-                                        ]);
+                                    if ($request->requestItems()->where('status', 'pending')->doesntExist()) {
+                                        $request->update(['status' => 'approved']);
                                     }
 
                                     continue;
@@ -145,13 +140,8 @@ class PurchaseRequestController extends ApiController
 
                                 $request = $requestItem->request;
 
-                                $request->load('requestItems');
-                                $allApproved = $request->requestItems->every(fn ($reqItem) => $reqItem->status === 'approved');
-
-                                if ($allApproved) {
-                                    $request->update([
-                                        'status' => 'approved',
-                                    ]);
+                                if ($request->requestItems()->where('status', 'pending')->doesntExist()) {
+                                    $request->update(['status' => 'approved']);
                                 }
                             }
                         }
@@ -168,12 +158,12 @@ class PurchaseRequestController extends ApiController
                             'reason' => $rejectedItem['reason'],
                         ]);
 
-                        $isAllRejected = $request->requestItems->every(fn ($reqItem) => $reqItem->status === 'declined');
-
-                        if ($isAllRejected) {
-                            $request->update([
-                                'status' => 'declined',
-                            ]);
+                        if ($request->requestItems()->where('status', '!=', 'declined')->doesntExist()) {
+                            $request->update(['status' => 'declined']);
+                        } elseif ($request->requestItems()->whereIn('status', ['completed', 'pending'])->doesntExist()) {
+                            $request->update(['status' => 'approved']);
+                        } elseif ($request->requestItems()->whereIn('status', ['pending', 'approved'])->doesntExist()) {
+                            $request->update(['status' => 'completed']);
                         }
                     }
                 }

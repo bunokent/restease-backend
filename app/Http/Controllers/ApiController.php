@@ -94,6 +94,11 @@ class ApiController
         return $this->decide_response($message ?? 'Request Timeout', null, Response::HTTP_REQUEST_TIMEOUT);
     }
 
+    protected function notImplemented(?string $message = null): JsonResponse
+    {
+        return $this->decide_response($message ?? 'Not Implemented', null, Response::HTTP_NOT_IMPLEMENTED);
+    }
+
     protected function unprocessableEntity(mixed $data): JsonResponse
     {
         return response()->json($data, Response::HTTP_UNPROCESSABLE_ENTITY);

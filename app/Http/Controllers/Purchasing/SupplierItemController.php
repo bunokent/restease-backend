@@ -161,7 +161,7 @@ class SupplierItemController extends ApiController
             return $this->notFound('Supplier not found.');
         }
 
-        $items = Item::with('details')->get();
+        $items = Item::with('itemDetails')->get();
 
         if ($supplier->itemDetails->isEmpty()) {
             return $this->ok('Item fetched successfully.', $items);
@@ -170,12 +170,12 @@ class SupplierItemController extends ApiController
         $itemDetailIds = $supplier->itemDetails->pluck('id')->toArray();
 
         foreach ($items as $item) {
-            $filtered = $item->details->filter(fn ($detail) => ! in_array($detail->id, $itemDetailIds))->values();
+            $filtered = $item->itemDetails->filter(fn ($detail) => ! in_array($detail->id, $itemDetailIds))->values();
 
-            $item->setRelation('details', $filtered);
+            $item->setRelation('itemDetails', $filtered);
         }
 
-        $remainingItems = $items->filter(fn ($item) => $item->details->isNotEmpty())->values();
+        $remainingItems = $items->filter(fn ($item) => $item->itemDetails->isNotEmpty())->values();
 
         return $this->ok('Item fetched successfully.', $remainingItems);
     }

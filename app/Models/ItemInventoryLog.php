@@ -3,20 +3,23 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
-    'item_id',
-    'stock',
+    'item_detail_id',
+    'purchase_order_id',
+    'request_id',
+    'quantity_change',
+    'type',
+    'note',
 ])]
 #[WithoutTimestamps]
-class ItemInventory extends Model
+class ItemInventoryLog extends Model
 {
-    public function item(): BelongsTo
+    public function itemDetail(): BelongsTo
     {
-        return $this->belongsTo(Item::class);
+        return $this->belongsTo(ItemDetail::class);
     }
 }

@@ -114,6 +114,7 @@ class ItemSeeder extends Seeder
                 ItemDetail::create([
                     'item_id' => $item->id,
                     'description' => $desc,
+                    'stock' => 0,
                 ]);
             }
         }

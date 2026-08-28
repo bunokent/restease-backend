@@ -24,7 +24,7 @@ class BulkUpdateSupplierItemRequest extends FormRequest
     {
         return [
             'items' => ['required', 'array', 'min:1'],
-            'items.*.item_detail_id' => ['required', 'numeric', 'exists:item_details,id'],
+            'items.*.item_detail_id' => ['required', 'string', 'exists:item_details,id'],
             'items.*.price' => ['required', 'numeric', 'gt:0'],
         ];
     }

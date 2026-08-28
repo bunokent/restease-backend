@@ -34,12 +34,12 @@ return new class extends Migration
         Schema::create('purchase_items', function (Blueprint $table) {
             $table->id();
             $table->foreignUuid('purchase_order_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('item_detail_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('item_detail_id')->constrained()->cascadeOnDelete();
 
             $table->decimal('quantity');
             $table->decimal('unit_price', 15, 2);
             $table->decimal('total', 15, 2);
-
+            $table->string('status')->default('pending');
         });
 
         Schema::create('purchase_request_items', function (Blueprint $table) {

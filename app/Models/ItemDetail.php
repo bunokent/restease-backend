@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -12,10 +13,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'item_id',
     'description',
+    'stock',
+    'quantity_change',
+    'type',
+    'note',
 ])]
 #[WithoutTimestamps]
 class ItemDetail extends Model
 {
+    use HasUuids;
+
     public function item(): BelongsTo
     {
         return $this->belongsTo(Item::class);
@@ -41,5 +48,10 @@ class ItemDetail extends Model
     public function purchaseItems(): HasMany
     {
         return $this->hasMany(PurchaseItem::class);
+    }
+
+    public function itemInventoryLogs(): HasMany
+    {
+        return $this->hasMany(ItemInventoryLog::class);
     }
 }

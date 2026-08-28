@@ -24,7 +24,7 @@ return new class extends Migration
             $table->id();
             $table->foreignUuid('request_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('edited_by')->nullable()->constrained('employees', 'id')->cascadeOnDelete();
-            $table->foreignId('item_detail_id')->nullable()->constrained()->cascadeOnDelete();
+            $table->foreignUuid('item_detail_id')->nullable()->constrained()->cascadeOnDelete();
 
             $table->decimal('quantity', 10, 2);
             $table->enum('status', ['pending', 'approved', 'declined', 'cancelled', 'completed'])->default('pending');
@@ -37,7 +37,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('request_item_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('edited_by')->nullable()->constrained('employees', 'id')->cascadeOnDelete();
-            $table->foreignId('item_detail_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('item_detail_id')->constrained()->cascadeOnDelete();
             $table->decimal('quantity', 10, 2);
             $table->enum('status', ['pending', 'approved', 'declined', 'cancelled', 'completed'])->default('pending');
             $table->string('reason')->nullable();

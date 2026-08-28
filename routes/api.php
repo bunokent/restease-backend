@@ -8,3 +8,4 @@ require __DIR__.'/manufacturing.php';
 require __DIR__.'/infodissemination.php';
 require __DIR__.'/chapel.php';
 require __DIR__.'/requisition.php';
+require __DIR__.'/inventory.php';

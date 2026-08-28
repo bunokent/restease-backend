@@ -12,20 +12,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'name',
     'type',
     'unit',
+    'description',
 ])]
 #[WithoutTimestamps]
 class Item extends Model
 {
     use HasUuids;
 
-    public function details(): HasMany
+    public function itemDetails(): HasMany
     {
         return $this->hasMany(ItemDetail::class);
-    }
-
-    public function inventories(): HasMany
-    {
-        return $this->hasMany(ItemInventory::class);
     }
 
     protected function casts(): array
