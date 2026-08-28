@@ -4,25 +4,26 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
-    'client_package_id',
+    'client_package_detail_id',
     'inv_number',
-    'inv_date',
-    'due_date',
+    'installment_number',
+    'amount_due',
+    'amount_paid',
     'status',
-    'sub_total',
-    'tax_amount',
-    'total_amount',
     'payment_method',
+    'reference_number',
+    'notes',
 ])]
 
 class PaymentInvoice extends Model
 {
     const UPDATED_AT = null;
 
-    public function clientPackage()
+    public function clientPackageDetail(): BelongsTo
     {
-        return $this->belongsTo(ClientPackage::class);
+        return $this->belongsTo(ClientPackageDetail::class);
     }
 }

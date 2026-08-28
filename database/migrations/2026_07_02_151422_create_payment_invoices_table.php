@@ -13,15 +13,17 @@ return new class extends Migration
     {
         Schema::create('payment_invoices', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('client_package_id')->constrained()->cascadeOnDelete();
-            $table->string('inv_number');
-            $table->timestamp('inv_date');
-            $table->timestamp('due_date')->nullable();
+            $table->foreignId('client_package_detail_id')->constrained()->cascadeOnDelete();
+            $table->string('inv_number')->unique();
+            $table->integer('installment_number'); // Auto-calculated based on count + 1
+            $table->decimal('amount_due', 10, 2);
+            $table->decimal('amount_paid', 10, 2)->default(0);
+
             $table->enum('status', ['pending', 'paid', 'overdue', 'cancelled'])->default('pending');
-            $table->decimal('sub_total', 10, 2);
-            $table->decimal('tax_amount', 10, 2);
-            $table->decimal('total_amount', 10, 2);
-            $table->enum('payment_method', ['gcash', 'credit_card']);
+            $table->enum('payment_method', ['gcash', 'credit_card', 'cash', 'bank_transfer'])->nullable();
+
+            $table->string('reference_number')->nullable();
+            $table->text('notes')->nullable();
             $table->timestamp('created_at')->useCurrent();
         });
     }
