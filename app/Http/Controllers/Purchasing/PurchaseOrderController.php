@@ -21,9 +21,13 @@ class PurchaseOrderController extends ApiController
 {
     public function index(): JsonResponse
     {
-        $purchaseOrders = PurchaseOrder::with(['purchaseItems', 'purchaseItems.requestItems' => function ($builder) {
-            $builder->with('request');
-        }, 'purchaseItems.itemDetail'])->get();
+        $purchaseOrders = PurchaseOrder::with([
+            'purchaseItems',
+            'purchaseItems.requestItems',
+            'purchaseItems.requestItems.request',
+            'purchaseItems.itemDetail',
+            'supplier',
+        ])->get();
 
         return $this->ok('Purchase Orders fetched successfully.', $purchaseOrders);
     }

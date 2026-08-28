@@ -22,7 +22,7 @@ class PurchaseRequestController extends ApiController
 {
     public function index(): JsonResponse
     {
-        $requests = Request::withCount('requestItems')->orderBy('created_at')->get();
+        $requests = Request::with('employee')->withCount('requestItems')->orderBy('created_at')->get();
 
         return $this->ok('Purchase Orders fetched successfully.', RequestResource::collection($requests));
     }
