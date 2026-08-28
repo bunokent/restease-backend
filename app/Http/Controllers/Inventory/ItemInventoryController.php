@@ -77,7 +77,6 @@ class ItemInventoryController extends ApiController
     {
         $data = $request->validated();
 
-        $items = collect();
         try {
             DB::transaction(function () use ($data, &$items) {
                 foreach ($data['items'] as $reqItem) {
@@ -90,14 +89,11 @@ class ItemInventoryController extends ApiController
 
                     } else {
                         $item = Item::findOrFail($reqItem['item_id']);
-
                     }
 
                     $item->itemDetails()->create([
                         'description' => $reqItem['description'],
                     ]);
-
-                    $items->push($item);
                 }
 
             });
@@ -107,9 +103,7 @@ class ItemInventoryController extends ApiController
             return $this->internalServerError('Something went wrong. Please try again later.');
         }
 
-        $items->each(fn ($item) => $item->load('itemDetails'));
-
-        return $this->created('Item created successfully.', $items);
+        return $this->created('Item created successfully.');
     }
 
     public function update(UpdateItemInventoryLogs $request): JsonResponse

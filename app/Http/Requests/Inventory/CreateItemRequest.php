@@ -26,8 +26,8 @@ class CreateItemRequest extends FormRequest
     {
         return [
             'items' => ['required', 'array', 'min:1'],
-            'items.*.item_id' => ['nullable', 'exists:items,id'],
-            'items.*.item_name' => ['required_without:item_id', 'string', 'max:255', 'unique:items,name'],
+            'items.*.item_id' => ['required_without:items.*.item_name', 'nullable', 'exists:items,id'],
+            'items.*.item_name' => ['required_without:items.*.item_id', 'nullable', 'string', 'max:255', 'unique:items,name'],
             'items.*.description' => ['required', 'string', 'max:255', 'unique:item_details,description'],
             'items.*.item_type' => ['required', 'string', Rule::enum(ItemType::class)],
             'items.*.item_unit' => ['required', 'string', 'max:255'],
