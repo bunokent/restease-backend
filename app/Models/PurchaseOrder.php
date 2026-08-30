@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'supplier_id',
@@ -48,5 +49,10 @@ class PurchaseOrder extends Model
             'po_date' => 'date',
             'created_at' => 'datetime',
         ];
+    }
+
+    public function itemInventoryLog(): HasOne
+    {
+        return $this->hasOne(ItemInventoryLog::class);
     }
 }

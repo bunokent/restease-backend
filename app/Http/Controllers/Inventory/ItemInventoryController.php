@@ -62,9 +62,14 @@ class ItemInventoryController extends ApiController
             return $this->badRequest('Item detail id invalid.');
         }
 
-        $itemDetail = ItemDetail::with(['item', 'itemInventoryLogs' => function ($builder) {
-            $builder->orderByDesc('created_at');
-        }])->find($id);
+        $itemDetail = ItemDetail::with([
+            'item',
+            'itemInventoryLogs' => function ($builder) {
+                $builder->orderByDesc('created_at');
+            },
+            'itemInventoryLogs.purchaseOrder',
+            'itemInventoryLogs.request',
+        ])->find($id);
 
         if (! $itemDetail) {
             return $this->notFound('Item detail does not exist.');

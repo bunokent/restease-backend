@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'employee_id',
@@ -28,5 +29,10 @@ class Request extends Model
     public function requestItems(): HasMany
     {
         return $this->hasMany(RequestItem::class);
+    }
+
+    public function itemInventoryLog(): HasOne
+    {
+        return $this->hasOne(ItemInventoryLog::class);
     }
 }

@@ -22,4 +22,14 @@ class ItemInventoryLog extends Model
     {
         return $this->belongsTo(ItemDetail::class);
     }
+
+    public function purchaseOrder(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseOrder::class);
+    }
+
+    public function request(): BelongsTo
+    {
+        return $this->belongsTo(Request::class);
+    }
 }
