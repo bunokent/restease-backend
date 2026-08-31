@@ -12,22 +12,22 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('schedule_employees', function (Blueprint $table) {
-    $table->id();
+            $table->id();
 
-    $table->foreignId('schedule_id')
-        ->constrained('schedules')
-        ->cascadeOnDelete();
+            $table->foreignId('schedule_id')
+                ->constrained('schedules')
+                ->cascadeOnDelete();
 
-    $table->foreignUuid('employee_id')
-        ->constrained('employees')
-        ->cascadeOnDelete();
+            $table->foreignUuid('employee_id')
+                ->constrained('employees')
+                ->cascadeOnDelete();
 
-    $table->string('role')->nullable();
+            $table->string('role')->nullable();
 
-    $table->timestamps();
+            $table->timestamps();
 
-    $table->unique(['schedule_id', 'employee_id']);
-});
+            $table->unique(['schedule_id', 'employee_id']);
+        });
     }
 
     /**
