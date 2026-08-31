@@ -17,7 +17,7 @@ return new class extends Migration
             $table->string('name');
             $table->string('code')->unique();
             $table->string('address');
-            $table->float('price', 10, 2);
+            $table->decimal('price', 10, 2);
             $table->enum('status', ['available', 'unavailable', 'maintenance'])
                 ->default('available');
             $table->timestamps();
