@@ -14,10 +14,9 @@ return new class extends Migration
         Schema::create('schedules', function (Blueprint $table) {
             $table->id();
 
-            // $table->foreignId('case_id')
-            //     ->constrained('cases')
-            //     ->cascadeOnDelete()
-            //     ->nullable(); #NULLABLE SA NI GAB KAY WAP A SI BAI EDY
+            $table->foreignUuid('funeral_case_id')
+                ->constrained('funeral_cases')
+                ->cascadeOnDelete();
 
             $table->string('title');
             $table->text('description')->nullable();
@@ -31,7 +30,7 @@ return new class extends Migration
                 'pending',
                 'confirmed',
                 'completed',
-                'cancelled'
+                'cancelled',
             ])->default('pending');
 
             $table->foreignUuid('created_by')

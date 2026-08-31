@@ -11,21 +11,21 @@ return new class extends Migration
      */
     public function up(): void
     {
-       Schema::create('schedule_chapels', function (Blueprint $table) {
-    $table->id();
+        Schema::create('schedule_chapels', function (Blueprint $table) {
+            $table->id();
 
-    $table->foreignId('schedule_id')
-        ->constrained('schedules')
-        ->cascadeOnDelete();
+            $table->foreignId('schedule_id')
+                ->constrained('schedules')
+                ->cascadeOnDelete();
 
-    $table->foreignUuid('chapel_id')
-        ->constrained('chapels')
-        ->cascadeOnDelete();
+            $table->foreignUuid('chapel_id')
+                ->constrained('chapels')
+                ->cascadeOnDelete();
 
-    $table->timestamps();
+            $table->timestamps();
 
-    $table->unique(['schedule_id', 'chapel_id']);
-});
+            $table->unique(['schedule_id', 'chapel_id']);
+        });
     }
 
     /**

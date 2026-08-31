@@ -21,7 +21,7 @@ return new class extends Migration
                 'available',
                 'in_use',
                 'maintenance',
-                'inactive'
+                'inactive',
             ])->default('available');
 
             $table->timestamps();

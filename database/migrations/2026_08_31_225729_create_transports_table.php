@@ -20,7 +20,7 @@ return new class extends Migration
                 'scheduled',
                 'in_transit',
                 'completed',
-                'cancelled'
+                'cancelled',
             ])->default('pending');
 
             $table->foreignUuid('created_by')
