@@ -15,7 +15,7 @@ class CreatePaymentInvoiceRequest extends FormRequest
     {
         return [
             'client_package_detail_id' => ['required', 'exists:client_package_details,id'],
-            'payment_method' => ['required', 'in:gcash,credit_card,cash,bank_transfer'],
+            'payment_method' => ['nullable', 'in:gcash,credit_card,cash,bank_transfer'],
             'reference_number' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:500'],
         ];
@@ -25,7 +25,6 @@ class CreatePaymentInvoiceRequest extends FormRequest
     {
         return [
             'client_package_detail_id.required' => 'Client package detail is required',
-            'payment_method.required' => 'Payment method is required',
             'payment_method.in' => 'Invalid payment method',
         ];
     }
