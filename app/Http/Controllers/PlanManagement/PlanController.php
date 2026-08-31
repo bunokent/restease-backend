@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Http\Controllers\PlanManagement;
 
 use App\Http\Controllers\ApiController;
+use App\Http\Requests\PlanRequests\AddPackageRequest;
 use App\Http\Requests\PlanRequests\CreateClientRequest;
 use App\Http\Requests\PlanRequests\CreatePaymentInvoiceRequest;
 use App\Http\Requests\PlanRequests\ProcessPaymentRequest;
+use App\Http\Requests\PlanRequests\UpdateClientPackageRequest;
 use App\Http\Requests\PlanRequests\UpdateClientRequest;
 use App\Http\Resources\ClientResource;
 use App\Http\Resources\PaymentInvoiceResource;
@@ -69,6 +71,9 @@ class PlanController extends ApiController
     {
         try {
             $client = Client::with([
+                'clientPackages' => function ($query) {
+                    $query->latest();
+                },
                 'clientPackages.servicePackage.inclusions',
                 'clientPackages.clientPackageDetails.beneficiaries',
                 'clientPackages.clientPackageDetails.paymentInvoices',
@@ -190,7 +195,7 @@ class PlanController extends ApiController
                     throw new \Exception('Client not found');
                 }
 
-                // Update client basic info
+                // Update only client basic info
                 $client->fill([
                     'f_name' => $clientData['f_name'] ?? $client->f_name,
                     'l_name' => $clientData['l_name'] ?? $client->l_name,
@@ -205,159 +210,17 @@ class PlanController extends ApiController
                 ]);
                 $client->save();
 
-                // Update package if provided
-                if (isset($clientData['service_package_id']) || isset($clientData['quantity']) ||
-                    isset($clientData['mode_of_payment']) || isset($clientData['payment_start_date']) ||
-                    isset($clientData['payment_end_date']) || isset($clientData['installment_term'])) {
-
-                    $clientPackage = $client->clientPackages()->first();
-
-                    if ($clientPackage) {
-                        // Update service package if provided
-                        if (isset($clientData['service_package_id'])) {
-                            $clientPackage->service_package_id = $clientData['service_package_id'];
-                        }
-                        if (isset($clientData['quantity'])) {
-                            $clientPackage->quantity = $clientData['quantity'];
-                        }
-                        if (isset($clientData['package_status'])) {
-                            $clientPackage->status = $clientData['package_status'];
-                        }
-                        $clientPackage->save();
-
-                        $packageDetail = $clientPackage->clientPackageDetails()->first();
-                        if ($packageDetail) {
-                            // Track if we need to recalculate
-                            $needsRecalculation = false;
-                            $totalAmount = $packageDetail->total_amount;
-
-                            // Recalculate total amount if quantity or service package changed
-                            if (isset($clientData['quantity']) || isset($clientData['service_package_id'])) {
-                                $servicePackage = ServicePackage::find($clientPackage->service_package_id);
-                                $totalAmount = $servicePackage->price * $clientPackage->quantity;
-                                $packageDetail->total_amount = $totalAmount;
-                                $needsRecalculation = true;
-                            }
-
-                            // Update installment term if provided
-                            if (isset($clientData['installment_term'])) {
-                                $packageDetail->installment_term = $clientData['installment_term'];
-                                $needsRecalculation = true;
-                            }
-
-                            // Update mode of payment if provided
-                            if (isset($clientData['mode_of_payment'])) {
-                                $packageDetail->mode_of_payment = $clientData['mode_of_payment'];
-                                $needsRecalculation = true;
-                            }
-
-                            // Update payment start date if provided
-                            if (isset($clientData['payment_start_date'])) {
-                                $packageDetail->payment_start_date = $clientData['payment_start_date'];
-                                $needsRecalculation = true;
-                            }
-
-                            // Recalculate amount_per_installment if needed
-                            if ($needsRecalculation) {
-                                $packageDetail->amount_per_installment = $this->calculateAmountPerInstallment(
-                                    $packageDetail->total_amount,
-                                    $packageDetail->mode_of_payment,
-                                    $packageDetail->installment_term
-                                );
-
-                                // Recalculate payment_end_date
-                                $paymentEndDate = $this->calculatePaymentEndDate(
-                                    $packageDetail->payment_start_date,
-                                    $packageDetail->mode_of_payment,
-                                    $packageDetail->installment_term
-                                );
-                                $packageDetail->payment_end_date = $paymentEndDate;
-                            }
-
-                            // Allow manual override if explicitly provided
-                            if (isset($clientData['payment_end_date'])) {
-                                $packageDetail->payment_end_date = $clientData['payment_end_date'];
-                            }
-
-                            if (isset($clientData['service_start_date'])) {
-                                $packageDetail->service_start_date = $clientData['service_start_date'];
-                            }
-                            if (isset($clientData['service_end_date'])) {
-                                $packageDetail->service_end_date = $clientData['service_end_date'];
-                            }
-                            if (isset($clientData['payment_status'])) {
-                                $packageDetail->payment_status = $clientData['payment_status'];
-                            }
-                            if (isset($clientData['service_status'])) {
-                                $packageDetail->service_status = $clientData['service_status'];
-                            }
-                            $packageDetail->save();
-                        }
-                    }
-                }
-
-                // Update beneficiaries if provided
-                if (isset($clientData['beneficiaries'])) {
-                    $clientPackage = $client->clientPackages()->first();
-                    if ($clientPackage) {
-                        $packageDetail = $clientPackage->clientPackageDetails()->first();
-
-                        if ($packageDetail) {
-                            // Get existing beneficiary IDs
-                            $existingBeneficiaryIds = $packageDetail->beneficiaries()
-                                ->pluck('id')
-                                ->toArray();
-
-                            // Track which beneficiaries are being updated
-                            $updatedBeneficiaryIds = [];
-
-                            foreach ($clientData['beneficiaries'] as $beneficiaryData) {
-                                if (isset($beneficiaryData['id']) && ! empty($beneficiaryData['id'])) {
-                                    // Update existing beneficiary
-                                    $beneficiary = Beneficiary::find($beneficiaryData['id']);
-                                    if ($beneficiary && $beneficiary->client_package_detail_id === $packageDetail->id) {
-                                        $beneficiary->update([
-                                            'name' => $beneficiaryData['name'],
-                                            'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
-                                            'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
-                                        ]);
-                                        $updatedBeneficiaryIds[] = $beneficiary->id;
-                                    }
-                                } else {
-                                    // Create new beneficiary
-                                    $beneficiary = Beneficiary::create([
-                                        'client_package_detail_id' => $packageDetail->id,
-                                        'name' => $beneficiaryData['name'],
-                                        'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
-                                        'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
-                                    ]);
-                                    $updatedBeneficiaryIds[] = $beneficiary->id;
-                                }
-                            }
-
-                            // Delete beneficiaries that were removed
-                            $beneficiariesToDelete = array_diff($existingBeneficiaryIds, $updatedBeneficiaryIds);
-                            if (! empty($beneficiariesToDelete)) {
-                                Beneficiary::whereIn('id', $beneficiariesToDelete)
-                                    ->where('client_package_detail_id', $packageDetail->id)
-                                    ->delete();
-                            }
-                        }
-                    }
-                }
-
                 return $client;
             });
 
+            // Load relationships for response
             $client->load([
                 'clientPackages.servicePackage.inclusions',
                 'clientPackages.clientPackageDetails.beneficiaries',
                 'clientPackages.clientPackageDetails.paymentInvoices',
             ]);
 
-            return $this->ok('Client updated successfully',
-                new ClientResource($client)
-            );
+            return $this->ok('Client updated successfully', new ClientResource($client));
 
         } catch (Throwable $e) {
             if ($e->getMessage() === 'Client not found') {
@@ -395,22 +258,240 @@ class PlanController extends ApiController
         }
     }
 
-    // Delete a Beneficiary
-    public function deleteBeneficiary(int $id): JsonResponse
+    /**
+     * ===== CLIENT PACKAGE MANAGEMENT =====
+     **/
+    public function addPackage(AddPackageRequest $request, int $id): JsonResponse
     {
-        try {
-            $beneficiary = Beneficiary::find($id);
+        $data = $request->validated();
 
-            if (! $beneficiary) {
-                return $this->notFound('Beneficiary not found');
+        try {
+            // Check if client exists
+            $client = Client::find($id);
+            if (! $client) {
+                return $this->notFound('Client not found');
             }
 
-            $beneficiary->delete();
+            $clientPackage = DB::transaction(function () use ($data, $client) {
+                // Create client package
+                $clientPackage = ClientPackage::create([
+                    'client_id' => $client->id,
+                    'service_package_id' => $data['service_package_id'],
+                    'quantity' => $data['quantity'],
+                    'status' => 'active',
+                ]);
 
-            return $this->ok('Beneficiary deleted successfully');
+                // Get service package details for pricing
+                $servicePackage = ServicePackage::find($data['service_package_id']);
+                $totalAmount = $servicePackage->price * $data['quantity'];
+
+                // Calculate amount per installment
+                $amountPerInstallment = $this->calculateAmountPerInstallment(
+                    $totalAmount,
+                    $data['mode_of_payment'],
+                    $data['installment_term'] ?? null
+                );
+
+                // Calculate payment_end_date automatically
+                $paymentEndDate = $this->calculatePaymentEndDate(
+                    $data['payment_start_date'],
+                    $data['mode_of_payment'],
+                    $data['installment_term'] ?? null
+                );
+
+                // Create client package detail
+                $clientPackageDetail = ClientPackageDetail::create([
+                    'client_package_id' => $clientPackage->id,
+                    'installment_term' => $data['installment_term'] ?? null,
+                    'total_amount' => $totalAmount,
+                    'amount_per_installment' => $amountPerInstallment,
+                    'mode_of_payment' => $data['mode_of_payment'],
+                    'payment_status' => 'pending',
+                    'service_status' => 'pending',
+                    'service_start_date' => $data['service_start_date'] ?? null,
+                    'service_end_date' => $data['service_end_date'] ?? null,
+                    'payment_start_date' => $data['payment_start_date'],
+                    'payment_end_date' => $paymentEndDate,
+                ]);
+
+                // Create beneficiaries if provided
+                if (isset($data['beneficiaries']) && is_array($data['beneficiaries'])) {
+                    foreach ($data['beneficiaries'] as $beneficiaryData) {
+                        Beneficiary::create([
+                            'client_package_detail_id' => $clientPackageDetail->id,
+                            'name' => $beneficiaryData['name'],
+                            'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
+                            'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
+                        ]);
+                    }
+                }
+
+                return $clientPackage;
+            });
+
+            // Load relationships after transaction
+            $clientPackage->load([
+                'servicePackage.inclusions',
+                'clientPackageDetails.beneficiaries',
+                'clientPackageDetails.paymentInvoices',
+            ]);
+
+            return $this->created('Package added successfully', [
+                'package' => $clientPackage,
+            ]);
 
         } catch (Throwable $e) {
-            return $this->dump('Failed to delete beneficiary: '.$e->getMessage());
+            return $this->dump('Failed to add package: '.$e->getMessage());
+        }
+    }
+
+    // Update client package and beneficiaries
+    public function updateClientPackage(int $packageId, UpdateClientPackageRequest $request): JsonResponse
+    {
+        $packageData = $request->validated();
+
+        try {
+            $clientPackage = DB::transaction(function () use ($packageId, $packageData) {
+                $clientPackage = ClientPackage::with(['client', 'servicePackage', 'clientPackageDetails.beneficiaries'])
+                    ->find($packageId);
+
+                if (! $clientPackage) {
+                    throw new \Exception('Client package not found');
+                }
+
+                // Update client package fields
+                if (isset($packageData['service_package_id'])) {
+                    $clientPackage->service_package_id = $packageData['service_package_id'];
+                }
+                if (isset($packageData['quantity'])) {
+                    $clientPackage->quantity = $packageData['quantity'];
+                }
+                if (isset($packageData['package_status'])) {
+                    $clientPackage->status = $packageData['package_status'];
+                }
+                $clientPackage->save();
+
+                // Update package detail
+                $packageDetail = $clientPackage->clientPackageDetails()->first();
+                if ($packageDetail) {
+                    $needsRecalculation = false;
+
+                    // Update mode of payment if provided
+                    if (isset($packageData['mode_of_payment'])) {
+                        $packageDetail->mode_of_payment = $packageData['mode_of_payment'];
+                        $needsRecalculation = true;
+                    }
+
+                    // Update installment term if provided
+                    if (array_key_exists('installment_term', $packageData)) {
+                        $packageDetail->installment_term = $packageData['installment_term'];
+                        $needsRecalculation = true;
+                    }
+
+                    // Update payment start date if provided
+                    if (isset($packageData['payment_start_date'])) {
+                        $packageDetail->payment_start_date = $packageData['payment_start_date'];
+                        $needsRecalculation = true;
+                    }
+
+                    // Recalculate total amount if quantity or service package changed
+                    if (isset($packageData['quantity']) || isset($packageData['service_package_id'])) {
+                        $servicePackage = ServicePackage::find($clientPackage->service_package_id);
+                        $totalAmount = $servicePackage->price * $clientPackage->quantity;
+                        $packageDetail->total_amount = $totalAmount;
+                        $needsRecalculation = true;
+                    }
+
+                    // Recalculate amount_per_installment if needed
+                    if ($needsRecalculation) {
+                        $packageDetail->amount_per_installment = $this->calculateAmountPerInstallment(
+                            $packageDetail->total_amount,
+                            $packageDetail->mode_of_payment,
+                            $packageDetail->installment_term
+                        );
+
+                        // Recalculate payment_end_date
+                        $paymentEndDate = $this->calculatePaymentEndDate(
+                            $packageDetail->payment_start_date,
+                            $packageDetail->mode_of_payment,
+                            $packageDetail->installment_term
+                        );
+                        if ($paymentEndDate) {
+                            $packageDetail->payment_end_date = $paymentEndDate;
+                        }
+                    }
+
+                    $packageDetail->save();
+
+                    // Update beneficiaries if provided
+                    if (isset($packageData['beneficiaries'])) {
+                        $this->updateBeneficiaries($packageDetail, $packageData['beneficiaries']);
+                    }
+                }
+
+                return $clientPackage;
+            });
+
+            // Load relationships for response
+            $clientPackage->load([
+                'client',
+                'servicePackage.inclusions',
+                'clientPackageDetails.beneficiaries',
+                'clientPackageDetails.paymentInvoices',
+            ]);
+
+            return $this->ok('Client package updated successfully', $clientPackage);
+
+        } catch (Throwable $e) {
+            if ($e->getMessage() === 'Client package not found') {
+                return $this->notFound('Client package not found');
+            }
+
+            return $this->dump('Failed to update client package: '.$e->getMessage());
+        }
+    }
+
+    // Update beneficiaries for a package detail
+    private function updateBeneficiaries($packageDetail, array $beneficiariesData): void
+    {
+        // Get existing beneficiary IDs
+        $existingBeneficiaryIds = $packageDetail->beneficiaries()
+            ->pluck('id')
+            ->toArray();
+
+        // Track which beneficiaries are being updated
+        $updatedBeneficiaryIds = [];
+
+        foreach ($beneficiariesData as $beneficiaryData) {
+            if (! empty($beneficiaryData['id'])) {
+                // Update existing beneficiary
+                $beneficiary = Beneficiary::find($beneficiaryData['id']);
+                if ($beneficiary && $beneficiary->client_package_detail_id === $packageDetail->id) {
+                    $beneficiary->update([
+                        'name' => $beneficiaryData['name'],
+                        'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
+                        'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
+                    ]);
+                    $updatedBeneficiaryIds[] = $beneficiary->id;
+                }
+            } else {
+                // Create new beneficiary
+                $beneficiary = Beneficiary::create([
+                    'client_package_detail_id' => $packageDetail->id,
+                    'name' => $beneficiaryData['name'],
+                    'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
+                    'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
+                ]);
+                $updatedBeneficiaryIds[] = $beneficiary->id;
+            }
+        }
+
+        // Delete beneficiaries that were removed
+        $beneficiariesToDelete = array_diff($existingBeneficiaryIds, $updatedBeneficiaryIds);
+        if (! empty($beneficiariesToDelete)) {
+            Beneficiary::whereIn('id', $beneficiariesToDelete)
+                ->where('client_package_detail_id', $packageDetail->id)
+                ->delete();
         }
     }
 
@@ -467,7 +548,7 @@ class PlanController extends ApiController
                     'amount_due' => $amountDue,
                     'amount_paid' => 0, // Start with 0, payment will be processed separately
                     'status' => 'pending',
-                    'payment_method' => $data['payment_method'],
+                    'payment_method' => 'cash',
                     'reference_number' => $data['reference_number'] ?? null,
                     'notes' => $data['notes'] ?? null,
                 ]);
@@ -480,11 +561,6 @@ class PlanController extends ApiController
             ]);
 
         } catch (Throwable $e) {
-            \Log::error('Failed to create payment invoice', [
-                'error' => $e->getMessage(),
-                'data' => $data,
-            ]);
-
             return $this->dump('Failed to create invoice: '.$e->getMessage());
         }
     }
@@ -534,12 +610,6 @@ class PlanController extends ApiController
             ]);
 
         } catch (Throwable $e) {
-            \Log::error('Failed to process payment', [
-                'error' => $e->getMessage(),
-                'invoice_id' => $id,
-                'data' => $data,
-            ]);
-
             return $this->dump('Failed to process payment: '.$e->getMessage());
         }
     }
@@ -557,49 +627,6 @@ class PlanController extends ApiController
             );
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch payment invoices: '.$e->getMessage());
-        }
-    }
-
-    // Get Payment Invoice by ID
-    public function getPaymentInvoice(int $id): JsonResponse
-    {
-        try {
-            $invoice = PaymentInvoice::with('clientPackageDetail')->find($id);
-
-            if (! $invoice) {
-                return $this->notFound('Payment invoice not found');
-            }
-
-            return $this->ok('Payment invoice fetched successfully',
-                new PaymentInvoiceResource($invoice)
-            );
-        } catch (Throwable $e) {
-            return $this->dump('Failed to fetch payment invoice: '.$e->getMessage());
-        }
-    }
-
-    // Cancel Payment Invoice
-    public function cancelInvoice(int $id): JsonResponse
-    {
-        try {
-            $invoice = PaymentInvoice::find($id);
-
-            if (! $invoice) {
-                return $this->notFound('Payment invoice not found');
-            }
-
-            if ($invoice->status === 'paid') {
-                return $this->badRequest('Cannot cancel a paid invoice');
-            }
-
-            $invoice->update(['status' => 'cancelled']);
-
-            return $this->ok('Payment invoice cancelled successfully', [
-                'payment_invoice' => new PaymentInvoiceResource($invoice),
-            ]);
-
-        } catch (Throwable $e) {
-            return $this->dump('Failed to cancel invoice: '.$e->getMessage());
         }
     }
 
