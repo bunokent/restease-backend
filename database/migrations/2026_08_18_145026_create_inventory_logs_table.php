@@ -22,6 +22,16 @@ return new class extends Migration
             $table->string('note')->nullable();
             $table->timestamp('created_at')->useCurrent();
         });
+
+        Schema::create('casket_inventory_logs', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('casket_id')->constrained()->cascadeOnDelete();
+
+            $table->decimal('quantity_change');
+            $table->string('type');
+            $table->string('note')->nullable();
+            $table->timestamp('created_at')->useCurrent();
+        });
     }
 
     /**
@@ -30,5 +40,6 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('item_inventory_logs');
+        Schema::dropIfExists('casket_inventory_logs');
     }
 };

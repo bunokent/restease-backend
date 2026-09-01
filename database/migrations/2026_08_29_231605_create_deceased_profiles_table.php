@@ -32,7 +32,7 @@ return new class extends Migration
             $table->timestamp('created_at')->useCurrent();
         });
 
-        Schema::table('funeral_cases', function (Blueprint $table) {
+        Schema::create('funeral_cases', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignUuid('deceased_profile_id')->constrained()->cascadeOnDelete();
             $table->string('case_number');
