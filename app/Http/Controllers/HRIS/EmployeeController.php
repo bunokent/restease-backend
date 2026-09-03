@@ -97,7 +97,16 @@ class EmployeeController extends ApiController
                     'address' => trim($employeeData['address']),
                 ]);
 
-                $employee->roles()->attach($employeeData['roles']);
+                if (count($employeeData['roles']) > 1) {
+                    $roles = [];
+                    for ($i = 0; $i < count($employeeData['roles']); $i++) {
+                        $roles[$employeeData['roles'][$i]] = ['default' => $i === 0 ? true : false];
+                    }
+
+                    $employee->roles()->attach($roles);
+                } else {
+                    $employee->roles()->attach($employeeData['roles']);
+                }
                 if (array_key_exists('permissions', $employeeData)) {
                     $employee->user->permissions()->attach($employeeData['permissions']);
                 }

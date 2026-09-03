@@ -62,21 +62,18 @@ class AuthController extends ApiController
             return $this->unauthorized('Invalid credentials.');
         }
 
-        $employee = Employee::where('user_id', Auth::id())->first();
+        $employee = Employee::with(['roles' => function ($builder) {
+            $builder->wherePivot('default', true);
+        }])->where('user_id', Auth::id())->first();
+        $role = $employee->roles->first();
 
-        if (! $employee) {
+        if (! $employee || ! $role) {
             Auth::logout();
 
             return $this->unauthorized('Invalid credentials.');
         }
 
-        if (! $employee->hasRoleName($loginData['role'])) {
-            Auth::logout();
-
-            return $this->unauthorized('Invalid credentials.');
-        }
-
-        $employee->user->update(['active_role' => $loginData['role']]);
+        $employee->user->update(['active_role' => $role->name]);
 
         session()->regenerate();
 

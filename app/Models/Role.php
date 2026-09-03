@@ -23,7 +23,7 @@ class Role extends Model
 
     public function employees(): BelongsToMany
     {
-        return $this->belongsToMany(Employee::class, 'employee_roles');
+        return $this->belongsToMany(Employee::class, 'employee_roles')->withPivot('default');
     }
 
     public function permissions(): BelongsToMany
