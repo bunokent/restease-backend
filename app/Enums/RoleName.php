@@ -13,5 +13,5 @@ enum RoleName: string
     case Designer = 'designer';
     case Driver = 'driver';
     case Rider = 'rider';
-
+    case Client = 'client';
 }
