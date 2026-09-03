@@ -10,7 +10,6 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use function Laravel\Prompts\password;
 
 #[Signature('create:user')]
 #[Description('Create user with employee details')]
@@ -19,8 +18,6 @@ class CreateUser extends Command
     /**
      * Execute the console command.
      */
-
-
     public function handle()
     {
         $email = $this->ask('Email');
@@ -29,38 +26,43 @@ class CreateUser extends Command
 
         if (User::where('email', $email)->exists()) {
             $this->error('Email already exists.');
+
             return;
         }
 
-        DB::transaction(function () use ($email, $password, $roleInputs){
+        DB::transaction(function () use ($email, $password, $roleInputs) {
             $user = User::create([
                 'email' => $email,
-                'password' => Hash::make($password)
+                'password' => Hash::make($password),
             ]);
 
-        $employee = Employee::create([
-            'user_id' => $user->id,
-            'f_name' => fake()->firstName(),
-            'l_name' => fake()->lastName(),
-            'm_name' => fake()->lastName(),
-            'sex' => 'male',
-            'dob' => fake()->date(),
-            'civil_status' => 'single',
-            'contact_number' => '09171234567',
-            'address' => '58 Colon Street, Cebu City',
-        ]);
+            $user->markEmailAsVerified();
 
-        $roles = array_map(function ($role) use ($employee)  {
-            $r = Role::where('name', strtolower(trim($role)))->firstOrFail();
+            $employee = Employee::create([
+                'user_id' => $user->id,
+                'f_name' => fake()->firstName(),
+                'l_name' => fake()->lastName(),
+                'm_name' => fake()->lastName(),
+                'sex' => 'male',
+                'dob' => fake()->date(),
+                'civil_status' => 'single',
+                'contact_number' => '09171234567',
+                'address' => '58 Colon Street, Cebu City',
+            ]);
 
-            return [
-                'employee_id' => $employee->id,
-                'role_id' => $r->id
-            ];
-        }, $roleInputs);
+            if (count($roleInputs) > 1) {
+                $roles = [];
+                for ($i = 0; $i < count($roleInputs); $i++) {
+                    $r = Role::where('name', strtolower(trim($roleInputs[$i])))->firstOrFail();
 
-        DB::table('employee_roles')->insert($roles);
+                    $roles[$r->id] = ['default' => $i === 0 ? true : false];
+                }
 
+                $employee->roles()->attach($roles);
+            } else {
+                $r = Role::where('name', strtolower(trim($roleInputs[0])))->firstOrFail();
+                $employee->roles()->attach([$r->id]);
+            }
         });
 
         $this->info('User created successfully ✅');

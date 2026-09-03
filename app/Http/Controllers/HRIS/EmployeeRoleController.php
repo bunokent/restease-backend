@@ -97,7 +97,16 @@ class EmployeeRoleController extends ApiController
 
         try {
             DB::transaction(function () use ($employee, $data) {
-                $employee->roles()->sync($data['roles']);
+                if (count($data['roles']) > 1) {
+                    $roles = [];
+
+                    for ($i = 0; $i < count($data['roles']); $i++) {
+                        $roles[$data['roles'][$i]] = ['default' => $i === 0 ? true : false];
+                    }
+                    $employee->roles()->sync($roles);
+                } else {
+                    $employee->roles()->sync($data['roles']);
+                }
 
                 if (array_key_exists('permissions', $data)) {
                     $employee->user->permissions()->sync($data['permissions']);

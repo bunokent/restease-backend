@@ -40,7 +40,7 @@ class Employee extends Model
 
     public function roles(): BelongsToMany
     {
-        return $this->belongsToMany(Role::class, 'employee_roles');
+        return $this->belongsToMany(Role::class, 'employee_roles')->withPivot('default');
     }
 
     public function user(): BelongsTo

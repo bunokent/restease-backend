@@ -15,5 +15,6 @@ Route::prefix('auth')->group(function () {
     Route::post('/verify-email', [AuthController::class, 'verifyEmail']);
     Route::post('/logout', [AuthController::class, 'logoutUser'])->middleware('auth:sanctum');
     Route::get('/user', [AuthController::class, 'getUser'])->middleware('auth:sanctum');
+    Route::post('/switch-role', [AuthController::class, 'switchRole'])->middleware('auth:sanctum');
+    Route::get('/user-roles', [AuthController::class, 'getUserRoles'])->middleware('auth:sanctum');
 });
-

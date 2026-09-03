@@ -35,11 +35,12 @@ return new class extends Migration
         Schema::create('employee_roles', function (Blueprint $table) {
             $table->foreignUuid('employee_id')->constrained()->cascadeOnDelete();
             $table->foreignId('role_id')->constrained()->cascadeOnDelete();
+            $table->boolean('default')->default(true);
 
             $table->primary(['employee_id', 'role_id']);
         });
 
-        Schema::create('user_permissions', function (Blueprint $table){
+        Schema::create('user_permissions', function (Blueprint $table) {
             $table->foreignUuid('user_id')->constrained()->cascadeOnDelete();
             $table->foreignId('permission_id')->constrained()->cascadeOnDelete();
 
