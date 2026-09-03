@@ -9,6 +9,7 @@ use App\Actions\SendVerificationEmail;
 use App\Enums\TokenType;
 use App\Http\Requests\Authentication\LoginUserRequest;
 use App\Http\Requests\Authentication\PasswordResetLinkRequest;
+use App\Http\Requests\Authentication\SwitchRoleRequest;
 use App\Http\Requests\Authentication\UpdatePasswordRequest;
 use App\Http\Requests\Authentication\ValidateTokenRequests;
 use App\Http\Requests\Authentication\VerifyEmailRequest;
@@ -17,6 +18,7 @@ use App\Mail\ForgotPasswordMail;
 use App\Mail\PostSetupMail;
 use App\Mail\ResetPasswordMail;
 use App\Models\Employee;
+use App\Models\Role;
 use App\Models\User;
 use App\Models\UserToken;
 use Illuminate\Http\JsonResponse;
@@ -59,6 +61,10 @@ class AuthController extends ApiController
         ];
 
         if (! Auth::attempt($credentials)) {
+            return $this->unauthorized('Invalid credentials.');
+        }
+
+        if (! Auth::user()->hasVerifiedEmail()) {
             return $this->unauthorized('Invalid credentials.');
         }
 
@@ -201,5 +207,32 @@ class AuthController extends ApiController
         Mail::to($user->email)->send($mail);
 
         return $this->ok('Password updated successfully.');
+    }
+
+    public function switchRole(SwitchRoleRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        $role = Role::find($data['role']);
+        if (! $role) {
+            return $this->notFound('Role not found');
+        }
+
+        if (! Auth::user()->employee->hasRoleName($role->name)) {
+            return $this->badRequest("You don't have this role");
+        }
+
+        Auth::user()->update([
+            'active_role' => $role->name,
+        ]);
+
+        return $this->ok('Switch role successful');
+    }
+
+    public function getUserRoles(): JsonResponse
+    {
+        $roles = Auth::user()->employee()->roles()->get();
+
+        return $this->ok('User Roles fetch successfully', $roles);
     }
 }
