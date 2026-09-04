@@ -9,7 +9,6 @@ use App\Http\Controllers\Requisition\JobRequestController;
 Route::prefix('requisition/request')->group(function () {
     Route::get('/', [ItemRequestController::class, 'index']);
     Route::get('/items/{itemId}/details', [ItemRequestController::class, 'getItemDetails']);
-    Route::get('/items', [ItemRequestController::class, 'getItems']);
 
     Route::get('/get/{userId}', [ItemRequestController::class, 'getRequests']);
     Route::get('/{requestId}', [ItemRequestController::class, 'getRequest']);
@@ -19,6 +18,7 @@ Route::prefix('requisition/request')->group(function () {
 
     Route::post('/{requestId}/item', [ItemRequestController::class, 'addRequestItem']);
     Route::post('/{requestId}/item/{requestItemId}/cancel', [ItemRequestController::class, 'cancelRequestItem']);
+
     Route::put('/item/{requestItemId}', [ItemRequestController::class, 'updateRequestItem']);
     Route::put('/update/{requestId}', [ItemRequestController::class, 'update']);
 

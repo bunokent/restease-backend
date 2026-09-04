@@ -35,22 +35,6 @@ class ItemRequestController extends ApiController
         );
     }
 
-    public function getItems()
-    {
-        try {
-            $items = Item::orderBy('name')->get();
-
-            return response()->json([
-                'data' => $items,
-            ]);
-        } catch (Throwable $e) {
-            return response()->json([
-                'message' => 'Failed to fetch items',
-                'error' => $e->getMessage(),
-            ], 500);
-        }
-    }
-
     public function getItemDetails(string $itemId): JsonResponse
     {
         $details = ItemDetail::where('item_id', $itemId)->get();
@@ -91,8 +75,11 @@ class ItemRequestController extends ApiController
     {
         $request = Request::with([
             'employee',
-            'requestItems.item',
+            'requestItems',
+            'requestItems.itemDetail',
+            'requestItems.itemDetail.item',
             'requestItems.requestItemUpdates',
+            'requestItems.requestItemUpdates.itemDetail',
         ])->find($requestId);
 
         if (! $request) {
