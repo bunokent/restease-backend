@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Controllers;
+namespace App\Http\Controllers\Announcement;
 
 use Illuminate\Http\Request;
 use App\Http\Requests\AnnounceRequests\CreateAnnouncementRequest;
@@ -8,6 +8,7 @@ use App\Models\Announcement;
 use App\Http\Resources\AnnouncementResource;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\JsonResponse;
+use App\Http\Controllers\ApiController;
 
 
 class AnnouncementController extends ApiController
