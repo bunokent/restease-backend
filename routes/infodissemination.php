@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\AnnouncementController;
+use App\Http\Controllers\Announcement\AnnouncementController;
 
 Route::prefix('announcements')->group(function () {
     Route::post('/create', [AnnouncementController::class, 'createAnnouncement']);
