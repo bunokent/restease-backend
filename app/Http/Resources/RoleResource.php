@@ -24,7 +24,7 @@ class RoleResource extends JsonResource
 
             // relationship
             'permissions' => $this->whenLoaded('permissions', fn () => PermissionResource::collection($this->permissions)),
-            'employees' => $this->whenLoaded('employees', fn () => PermissionResource::collection($this->employees)),
+            'users' => $this->whenLoaded('employees', fn () => UserResource::collection($this->users)),
         ];
     }
 }

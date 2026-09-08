@@ -15,7 +15,7 @@ use App\Models\Role;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -26,22 +26,23 @@ class EmployeeController extends ApiController
     /**
      * Get All Employees (Admin & HR)
      */
-    public function index(Request $request): JsonResponse
+    public function index(): JsonResponse
     {
-        $employee = $request->user()->employee;
-        if (! $employee->hasRoleName(RoleName::Admin->value) && ! $employee->hasRoleName(RoleName::HRPersonnel->value)) {
+        $user = Auth::user();
+        if (! $user->hasRoleName(RoleName::Admin->value) && ! $user->hasRoleName(RoleName::HRPersonnel->value)) {
             return $this->unauthorized();
         }
 
-        $query = Employee::with('user:id,email,email_verified_at');
-
-        if ($request->user()->employee->hasRoleName(RoleName::HRPersonnel->value)) {
-            $query->whereDoesntHave('roles', function ($builder) {
-                $builder->whereIn('name', [
-                    RoleName::Admin->value,
-                    RoleName::HRPersonnel->value,
-                ]);
-            })->get();
+        $query = Employee::with(['user']);
+        if ($user->hasRoleName(RoleName::HRPersonnel->value)) {
+            $query->whereHas('user', function ($builder) {
+                $builder->whereDoesntHave('roles', function ($roleBuilder) {
+                    $roleBuilder->whereIn('name', [
+                        RoleName::Admin->value,
+                        RoleName::HRPersonnel->value,
+                    ]);
+                });
+            });
         }
 
         $employees = $query->orderBy('l_name')->get();
@@ -64,16 +65,28 @@ class EmployeeController extends ApiController
         $employee = null;
         $user = null;
 
-        if (array_key_exists('permissions', $employeeData)) {
-            $roles = Role::with('permissions')->whereIn('id', $employeeData['roles'])->get();
+        $allowedMultipleRoles = [RoleName::Carpenter->value, RoleName::Painter->value];
 
-            $rolePermissionIds = $roles->flatMap(fn ($role) => $role->permissions->pluck('id'))->unique()->toArray();
+        $selectedRoles = Role::with('permissions')->whereIn('id', $employeeData['roles'])->get();
+        if (count($employeeData['roles']) > 1) {
+            $selectedRoleNames = $selectedRoles->pluck('name')->toArray();
+
+            $invalidRoles = array_diff($selectedRoleNames, $allowedMultipleRoles);
+            if (count($invalidRoles) > 0) {
+                return $this->badRequest('The selected roles are invalid');
+            }
+
+        }
+
+        if (! empty($employeeData['permissions'])) {
+            $rolePermissionIds = $selectedRoles->flatMap(fn ($role) => $role->permissions->pluck('id'))->unique()->toArray();
 
             $invalidPermissions = array_diff($employeeData['permissions'], $rolePermissionIds);
 
             if (count($invalidPermissions) > 0) {
                 return $this->badRequest('Invalid permission(s)');
             }
+
         }
 
         try {
@@ -103,23 +116,25 @@ class EmployeeController extends ApiController
                         $roles[$employeeData['roles'][$i]] = ['default' => $i === 0 ? true : false];
                     }
 
-                    $employee->roles()->attach($roles);
+                    $user->roles()->attach($roles);
                 } else {
-                    $employee->roles()->attach($employeeData['roles']);
+                    $user->roles()->attach($employeeData['roles']);
                 }
                 if (array_key_exists('permissions', $employeeData)) {
-                    $employee->user->permissions()->attach($employeeData['permissions']);
+                    $user->permissions()->attach($employeeData['permissions']);
                 }
             });
         } catch (Throwable $error) {
             // for debugging purpose
             \Illuminate\Log\log($error);
+
+            return $this->internalServerError();
         }
 
         $token = $generateToken->execute($user, TokenType::Setup->value);
 
-        $employee->load('roles');
-        $roles = $employee->roles->pluck('name')->toArray();
+        $employee->load('user.roles');
+        $roles = $user->roles->pluck('name')->toArray();
 
         $sendVerificationEmail->execute($user, $token, $roles, $employee->f_name);
 

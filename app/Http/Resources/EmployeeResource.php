@@ -31,7 +31,6 @@ class EmployeeResource extends JsonResource
 
             // relationship
             'user' => $this->whenLoaded('user', fn () => new UserResource($this->user)),
-            'roles' => $this->whenLoaded('roles', fn () => RoleResource::collection($this->roles)),
         ];
     }
 }

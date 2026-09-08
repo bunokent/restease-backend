@@ -35,6 +35,20 @@ class User extends Authenticatable
         ];
     }
 
+    public function hasRoleName(string $roleName): bool
+    {
+        if ($this->relationLoaded('roles')) {
+            return $this->roles->contains('name', $roleName);
+        }
+
+        return $this->roles()->where('name', $roleName)->exists();
+    }
+
+    public function roles(): BelongsToMany
+    {
+        return $this->belongsToMany(Role::class, 'user_roles')->withPivot('default');
+    }
+
     public function employee(): HasOne
     {
         return $this->hasOne(Employee::class);

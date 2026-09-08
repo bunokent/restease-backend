@@ -38,7 +38,7 @@ class CreateUser extends Command
 
             $user->markEmailAsVerified();
 
-            $employee = Employee::create([
+            Employee::create([
                 'user_id' => $user->id,
                 'f_name' => fake()->firstName(),
                 'l_name' => fake()->lastName(),
@@ -58,10 +58,10 @@ class CreateUser extends Command
                     $roles[$r->id] = ['default' => $i === 0 ? true : false];
                 }
 
-                $employee->roles()->attach($roles);
+                $user->roles()->attach($roles);
             } else {
                 $r = Role::where('name', strtolower(trim($roleInputs[0])))->firstOrFail();
-                $employee->roles()->attach([$r->id]);
+                $user->roles()->attach([$r->id]);
             }
         });
 
