@@ -22,5 +22,6 @@ class DatabaseSeeder extends Seeder
         $this->call(JobTypeSeeder::class);
         $this->call(CasketSeeder::class);
         $this->call(ServicePackageSeeder::class);
+        $this->call(ClientSeeder::class);
     }
 }
