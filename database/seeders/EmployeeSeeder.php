@@ -39,7 +39,7 @@ class EmployeeSeeder extends Seeder
                     'password' => Hash::make('123'),
                 ]);
 
-                $employee = Employee::create([
+                Employee::create([
                     'user_id' => $user->id,
                     'f_name' => $firstName,
                     'l_name' => $lastName,
@@ -51,23 +51,20 @@ class EmployeeSeeder extends Seeder
                     'address' => fake()->address(),
                 ]);
 
-                $selectedRoles = fake()->randomElements($roleEnumValues, fake()->numberBetween(1, 3));
-                $employeeRoles = [];
+                // Select only 1 role (single role only)
+                $selectedRoles = fake()->randomElements($roleEnumValues, 1);
+                $userRoles = [];
 
-                foreach ($selectedRoles as $roleName) {
-                    if (isset($roles[$roleName])) {
-                        $employeeRoles[] = [
-                            'employee_id' => $employee->id,
-                            'role_id' => $roles[$roleName],
-                        ];
-                    }
+                for ($r = 0; $r < count($selectedRoles); $r++) {
+                    $userRoles[$roles[$selectedRoles[$r]]] = [
+                        'default' => true, // Single role is always default
+                    ];
                 }
 
-                if (! empty($employeeRoles)) {
-                    DB::table('employee_roles')->insert($employeeRoles);
+                if (! empty($userRoles)) {
+                    $user->roles()->attach($userRoles);
                 }
             }
         });
-
     }
 }

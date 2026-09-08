@@ -17,7 +17,6 @@ use App\Http\Resources\UserResource;
 use App\Mail\ForgotPasswordMail;
 use App\Mail\PostSetupMail;
 use App\Mail\ResetPasswordMail;
-use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserToken;
@@ -64,22 +63,20 @@ class AuthController extends ApiController
             return $this->unauthorized('Invalid credentials.');
         }
 
-        if (! Auth::user()->hasVerifiedEmail()) {
+        $user = Auth::user();
+
+        if (! $user->hasVerifiedEmail()) {
             return $this->unauthorized('Invalid credentials.');
         }
 
-        $employee = Employee::with(['roles' => function ($builder) {
-            $builder->wherePivot('default', true);
-        }])->where('user_id', Auth::id())->first();
-        $role = $employee->roles->first();
-
-        if (! $employee || ! $role) {
+        $role = $user->roles()->wherePivot('default', true)->first();
+        if (! $role) {
             Auth::logout();
 
             return $this->unauthorized('Invalid credentials.');
         }
 
-        $employee->user->update(['active_role' => $role->name]);
+        $user->update(['active_role' => $role->name]);
 
         session()->regenerate();
 
@@ -112,11 +109,11 @@ class AuthController extends ApiController
     ): JsonResponse {
         $email = $request->validated()['email'];
 
-        $user = User::with('employee.roles:name')->whereNull('email_verified_at')->where('email', $email)->first();
+        $user = User::with('employee', 'roles')->whereNull('email_verified_at')->where('email', $email)->first();
 
         $token = $generateToken->execute($user, TokenType::Setup->value);
 
-        $roles = $user->employee->roles->pluck('name')->toArray();
+        $roles = $user->roles->pluck('name')->toArray();
 
         $sendVerificationEmail->execute($user, $token, $roles, $user->employee->f_name);
 
@@ -218,11 +215,13 @@ class AuthController extends ApiController
             return $this->notFound('Role not found');
         }
 
-        if (! Auth::user()->employee->hasRoleName($role->name)) {
+        $user = Auth::user();
+
+        if (! $user->hasRoleName($role->name)) {
             return $this->badRequest("You don't have this role");
         }
 
-        Auth::user()->update([
+        $user->update([
             'active_role' => $role->name,
         ]);
 
@@ -231,7 +230,7 @@ class AuthController extends ApiController
 
     public function getUserRoles(): JsonResponse
     {
-        $roles = Auth::user()->employee()->roles()->get();
+        $roles = Auth::user()->roles()->get();
 
         return $this->ok('User Roles fetch successfully', $roles);
     }

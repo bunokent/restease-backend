@@ -32,12 +32,12 @@ return new class extends Migration
             $table->primary(['role_id', 'permission_id']);
         });
 
-        Schema::create('employee_roles', function (Blueprint $table) {
-            $table->foreignUuid('employee_id')->constrained()->cascadeOnDelete();
+        Schema::create('user_roles', function (Blueprint $table) {
+            $table->foreignUuid('user_id')->constrained()->cascadeOnDelete();
             $table->foreignId('role_id')->constrained()->cascadeOnDelete();
             $table->boolean('default')->default(true);
 
-            $table->primary(['employee_id', 'role_id']);
+            $table->primary(['user_id', 'role_id']);
         });
 
         Schema::create('user_permissions', function (Blueprint $table) {
@@ -56,7 +56,7 @@ return new class extends Migration
         Schema::dropIfExists('roles');
         Schema::dropIfExists('permissions');
         Schema::dropIfExists('role_permissions');
-        Schema::dropIfExists('employee_roles');
+        Schema::dropIfExists('user_roles');
         Schema::dropIfExists('user_permissions');
     }
 };
