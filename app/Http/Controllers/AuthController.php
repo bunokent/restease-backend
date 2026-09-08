@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\GenerateToken;
 use App\Actions\SendVerificationEmail;
+use App\Enums\RoleName;
 use App\Enums\TokenType;
 use App\Http\Requests\Authentication\LoginUserRequest;
 use App\Http\Requests\Authentication\PasswordResetLinkRequest;
@@ -80,10 +81,13 @@ class AuthController extends ApiController
 
         session()->regenerate();
 
-        // for postman line of code
-        $token = Auth::user()->createToken('access-token')->plainTextToken;
+        if ($user->active_role === RoleName::Client->value) {
+            $token = Auth::user()->createToken('access-token')->plainTextToken;
 
-        return $this->ok('Login successful.', $token);
+            return $this->ok('Login successful.', ['token' => $token]);
+        }
+
+        return $this->ok('Login Successful');
     }
 
     /**
