@@ -2,37 +2,35 @@
 
 namespace App\Http\Controllers\Announcement;
 
-use Illuminate\Http\Request;
-use App\Http\Requests\AnnounceRequests\CreateAnnouncementRequest;
-use App\Models\Announcement;
-use App\Http\Resources\AnnouncementResource;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Http\JsonResponse;
 use App\Http\Controllers\ApiController;
-
+use App\Http\Requests\AnnounceRequests\CreateAnnouncementRequest;
+use App\Http\Resources\AnnouncementResource;
+use App\Models\Announcement;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class AnnouncementController extends ApiController
 {
     //
-  public function createAnnouncement(CreateAnnouncementRequest $request): JsonResponse
-{
-    try {
-        $data = $request->validated();
+    public function createAnnouncement(CreateAnnouncementRequest $request): JsonResponse
+    {
+        try {
+            $data = $request->validated();
 
-        $announcement = DB::transaction(function () use ($data) {
-            return Announcement::create($data);
-        });
+            $announcement = DB::transaction(function () use ($data) {
+                return Announcement::create($data);
+            });
 
-        return $this->created('Announcement created successfully', [
-            'announcement' => new AnnouncementResource($announcement),
-        ]);
+            return $this->created('Announcement created successfully', [
+                'announcement' => new AnnouncementResource($announcement),
+            ]);
 
-    } catch (Throwable $error) {
+        } catch (Throwable $error) {
             // for debugging purpose
             return $this->dump($error->getMessage());
         }
-}
-
+    }
 
     public function getAnnouncements(): JsonResponse
     {
@@ -61,6 +59,7 @@ class AnnouncementController extends ApiController
             return $this->dump($error->getMessage());
         }
     }
+
     public function updateAnnouncement(Request $request, $id): JsonResponse
     {
         try {
@@ -76,6 +75,7 @@ class AnnouncementController extends ApiController
             return $this->dump($error->getMessage());
         }
     }
+
     public function updateAnnouncementStatus($id, $status): JsonResponse
     {
         try {
@@ -92,6 +92,7 @@ class AnnouncementController extends ApiController
             return $this->dump($error->getMessage());
         }
     }
+
     public function deleteAnnouncement($id): JsonResponse
     {
         try {
@@ -104,6 +105,7 @@ class AnnouncementController extends ApiController
             return $this->dump($error->getMessage());
         }
     }
+
     public function getActiveAnnouncements(): JsonResponse
     {
         try {
@@ -117,5 +119,4 @@ class AnnouncementController extends ApiController
             return $this->dump($error->getMessage());
         }
     }
-   }
-
+}

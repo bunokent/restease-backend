@@ -87,7 +87,9 @@ class AuthController extends ApiController
             return $this->ok('Login successful.', ['token' => $token]);
         }
 
-        return $this->ok('Login Successful');
+        $token = Auth::user()->createToken('access-token')->plainTextToken;
+
+        return $this->ok('Login Successful', $token);
     }
 
     /**

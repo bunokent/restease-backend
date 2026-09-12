@@ -9,10 +9,14 @@ use App\Http\Requests\Purchasing\ApprovePORequest;
 use App\Http\Requests\Purchasing\DeclinePORequest;
 use App\Http\Requests\Purchasing\MarkPOAsCompleteRequest;
 use App\Http\Requests\Purchasing\UpdatePurchaseOrder;
+use App\Http\Resources\RequestResource;
+use App\Http\Resources\SupplierResource;
 use App\Models\PurchaseItem;
 use App\Models\PurchaseOrder;
 use App\Models\Request;
+use App\Models\Supplier;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -41,7 +45,7 @@ class PurchaseOrderController extends ApiController
         $purchaseOrder = PurchaseOrder::with(['purchaseItems' => function ($builder) {
             $builder->where('status', '!=', 'declined');
         }, 'purchaseItems.requestItems' => function ($builder) {
-            $builder->with(['request', 'request.employee'])->where('status', '!=', 'declined');
+            $builder->with(['request', 'request.employee'])->get();
         }, 'purchaseItems.itemDetail' => function ($builder) {
             return $builder->with('item');
         }, 'supplier'])->find($id);
@@ -389,5 +393,54 @@ class PurchaseOrderController extends ApiController
         }
 
         return response()->file(Storage::disk('local')->path($path));
+    }
+
+    public function bulkCreateIndex(HttpRequest $request): JsonResponse
+    {
+        $ids = $request->query('ids', '');
+
+        if ($ids === '') {
+            return $this->badRequest('No IDs provided');
+        }
+
+        $arrayIds = explode(',', $ids);
+
+        foreach ($arrayIds as $id) {
+            if (! Str::isUuid($id)) {
+                return $this->badRequest('Invalid ID format');
+            }
+        }
+
+        $requests = Request::with(['requestItems' => function ($builder) {
+            $builder->where('status', 'pending');
+        }, 'requestItems.itemDetail', 'requestItems.itemDetail.item'])->whereIn('id', $arrayIds)->get();
+        $suppliers = Supplier::with(['itemDetails', 'itemDetails.item'])->get();
+
+        $filteredRequest = $requests->filter(fn ($request) => $request->requestItems->isNotEmpty());
+
+        return $this->ok('Data fetched successfully.', [
+            'requests' => RequestResource::collection($filteredRequest),
+            'suppliers' => SupplierResource::collection($suppliers),
+        ]);
+    }
+
+    public function createIndex(HttpRequest $request): JsonResponse
+    {
+        $id = $request->query('id', '');
+
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid ID format');
+        }
+
+        $req = Request::with(['requestItems' => function ($builder) {
+            $builder->where('status', 'pending');
+        }, 'requestItems.itemDetail' => function ($builder) {}])->find($id);
+
+        $suppliers = Supplier::with(['itemDetails', 'itemDetails.item'])->get();
+
+        return $this->ok('Data fetched successfully.', [
+            'request' => $req,
+            'suppliers' => $suppliers,
+        ]);
     }
 }
