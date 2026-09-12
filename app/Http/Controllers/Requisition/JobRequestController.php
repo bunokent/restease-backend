@@ -9,19 +9,20 @@ use App\Http\Resources\JobRequestResource;
 use App\Models\Employee;
 use App\Models\JobRequest;
 use App\Models\JobType;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class JobRequestController extends ApiController
 {
-    /**
-     * Display a listing of the resource.
-     */
+    // Display all Job Requests
     public function index(string $id): JsonResponse
     {
         try {
             $employee_id = Employee::where('user_id', $id)->value('id');
+
+            $emp_role = User::where('id', $id)->value('active_role');
 
             if (! $employee_id) {
                 return $this->notFound('Employee not found for this user.');
@@ -29,7 +30,8 @@ class JobRequestController extends ApiController
 
             $jobRequests = JobRequest::with(['employee', 'jobType'])
                 ->where('employee_id', $employee_id)
-                ->get(); // Use get() to get multiple records
+                ->where('emp_role', $emp_role)
+                ->get();
 
             return $this->ok(
                 'Job requests fetched successfully.',
@@ -48,9 +50,7 @@ class JobRequestController extends ApiController
         return $this->ok('Get job types fetched successfully.', $jobTypes);
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
+    // Create a Job Request
     public function create(CreateJobRequestRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -65,7 +65,7 @@ class JobRequestController extends ApiController
                     'emp_role' => $validated['emp_role'],
                     'description' => $validated['description'],
                     'status' => 'pending',
-                    'urgency' => $validated['urgency'] ?? null,
+                    'needed_at' => $validated['needed_at'] ?? null,
                 ]);
             });
 
@@ -80,9 +80,7 @@ class JobRequestController extends ApiController
         }
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
+    // Update Job Request
     public function update(UpdateJobRequestRequest $request, string $id): JsonResponse
     {
         try {
@@ -109,9 +107,7 @@ class JobRequestController extends ApiController
         }
     }
 
-    /**
-     * Update the status of a job request.
-     */
+    // Cancel a job request.
     public function cancel(string $id): JsonResponse
     {
         try {
@@ -130,23 +126,6 @@ class JobRequestController extends ApiController
             return $this->ok(
                 'Job request status cancelled successfully.',
                 new JobRequestResource($jobRequest)
-            );
-        } catch (Throwable $e) {
-            return $this->dump($e->getMessage());
-        }
-    }
-
-    public function getRequestsByStatus(string $status): JsonResponse
-    {
-        try {
-            $jobRequests = JobRequest::with(['employee', 'jobType'])
-                ->where('status', $status)
-                ->latest()
-                ->get();
-
-            return $this->ok(
-                'Job requests fetched successfully.',
-                JobRequestResource::collection($jobRequests)
             );
         } catch (Throwable $e) {
             return $this->dump($e->getMessage());

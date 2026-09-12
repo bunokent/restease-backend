@@ -24,7 +24,7 @@ return new class extends Migration
             $table->string('emp_role');
             $table->string('description');
             $table->enum('status', ['pending', 'approved', 'disapproved', 'cancelled', 'completed'])->default('pending');
-            $table->timestamp('urgency')->nullable();
+            $table->date('needed_at')->nullable();
             $table->timestamp('created_at')->useCurrent();
         });
 

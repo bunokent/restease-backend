@@ -4,7 +4,7 @@ namespace App\Http\Requests\Requisition;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-class CreateRequestRequest extends FormRequest
+class CreateItemRequestRequest extends FormRequest
 {
     public function authorize(): bool
     {
@@ -28,6 +28,7 @@ class CreateRequestRequest extends FormRequest
 
             'items.*.item_id' => [
                 'nullable',
+                'required_if:items.*.is_new_item,false',
                 'exists:items,id',
             ],
 
@@ -84,6 +85,7 @@ class CreateRequestRequest extends FormRequest
 
             'items.*.item_detail_id.exists' => 'The selected item detail does not exist.',
             'items.*.item_id.exists' => 'The selected item does not exist.',
+            'items.*.item_id.required_if' => 'Select at least one item.',
 
             'items.*.item_name.required_if' => 'Item name is required when creating a new item.',
             'items.*.item_type.required_if' => 'Item type is required when creating a new item.',

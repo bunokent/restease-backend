@@ -6,6 +6,7 @@ use App\Models\Beneficiary;
 use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\ClientPackageDetail;
+use App\Models\Role;
 use App\Models\ServicePackage;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -25,16 +26,6 @@ class ClientSeeder extends Seeder
         DB::transaction(function () {
             // 1. Get or create a service package
             $servicePackage = ServicePackage::first();
-            if (! $servicePackage) {
-                // Create a dummy package if none exists
-                $servicePackage = ServicePackage::create([
-                    'name' => 'Basic Plan',
-                    'price' => 1000.00,
-                    'description' => 'A basic service package',
-                    // add other required fields if any
-                ]);
-                $this->command->info('Created a dummy ServicePackage.');
-            }
 
             // 2. Generate client data
             $sex = fake()->randomElement(['male', 'female']);
@@ -51,7 +42,22 @@ class ClientSeeder extends Seeder
                 'active_role' => null,
             ]);
 
-            // 4. Create Client
+            // 4. Assign client role to the user with default = true
+            $clientRole = Role::where('name', 'client')->first();
+
+            if ($clientRole) {
+                // Attach the role with default flag set to true
+                $user->roles()->attach($clientRole->id, ['default' => true]);
+
+            } else {
+                $this->command->error('"client" role not found. Please run the role seeder first.');
+                throw new \Exception('Client role does not exist in the database.');
+            }
+
+            // 5. Update user's active_role to 'client'
+            $user->update(['active_role' => 'client']);
+
+            // 6. Create Client
             $client = Client::create([
                 'user_id' => $user->id,
                 'f_name' => $firstName,
@@ -65,7 +71,7 @@ class ClientSeeder extends Seeder
                 'civil_status' => fake()->randomElement(['single', 'married', 'widowed']),
             ]);
 
-            // 5. Create ClientPackage
+            // 7. Create ClientPackage
             $quantity = 1;
             $totalAmount = $servicePackage->price * $quantity;
 
@@ -76,7 +82,7 @@ class ClientSeeder extends Seeder
                 'status' => 'active',
             ]);
 
-            // 6. Define payment parameters
+            // 8. Define payment parameters
             $modeOfPayment = 'monthly'; // or fake()->randomElement(['monthly','annually','quarterly','one_time_payment'])
             $installmentTerm = 1; // 1 year
             $paymentStartDate = now()->toDateString();
@@ -89,7 +95,7 @@ class ClientSeeder extends Seeder
                 $paymentStartDate
             );
 
-            // 7. Create ClientPackageDetail
+            // 9. Create ClientPackageDetail
             $clientPackageDetail = ClientPackageDetail::create([
                 'client_package_id' => $clientPackage->id,
                 'installment_term' => $installmentTerm,
@@ -104,7 +110,7 @@ class ClientSeeder extends Seeder
                 'payment_end_date' => $paymentEndDate,
             ]);
 
-            // 8. Create Beneficiaries (at least 1)
+            // 10. Create Beneficiaries (at least 1)
             $beneficiaries = [
                 [
                     'name' => fake()->name(),
@@ -124,9 +130,6 @@ class ClientSeeder extends Seeder
                     ['client_package_detail_id' => $clientPackageDetail->id]
                 ));
             }
-
-            $this->command->info('Client created with email: '.$email);
-            $this->command->info('Service package attached: '.$servicePackage->name);
         });
     }
 
