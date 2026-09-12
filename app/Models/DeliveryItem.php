@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'delivery_id',
@@ -12,4 +14,20 @@ use Illuminate\Database\Eloquent\Model;
     'quantity',
 ])]
 #[WithoutTimestamps]
-class DeliveryItem extends Model {}
+class DeliveryItem extends Model
+{
+    public function delivery(): BelongsTo
+    {
+        return $this->belongsTo(Delivery::class);
+    }
+
+    public function itemDetail(): BelongsTo
+    {
+        return $this->belongsTo(ItemDetail::class);
+    }
+
+    public function returnItem(): HasOne
+    {
+        return $this->hasOne(ReturnItem::class);
+    }
+}
