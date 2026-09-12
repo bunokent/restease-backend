@@ -22,7 +22,7 @@ class JobRequestResource extends JsonResource
             'emp_role' => $this->emp_role,
             'description' => $this->description,
             'status' => $this->status,
-            'urgency' => $this->urgency,
+            'needed_at' => $this->needed_at,
             'created_at' => $this->created_at,
         ];
     }

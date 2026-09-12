@@ -35,7 +35,9 @@ class RequestItem extends Model
 
     public function requestItemUpdates(): HasMany
     {
-        return $this->hasMany(RequestItemUpdate::class);
+        return $this->hasMany(RequestItemUpdate::class)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
     }
 
     public function purchaseItems(): BelongsToMany

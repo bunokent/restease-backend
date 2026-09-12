@@ -3,14 +3,12 @@
 namespace App\Http\Controllers\Requisition;
 
 use App\Http\Controllers\ApiController;
-use App\Http\Requests\Requisition\AddRequestItemRequest;
-use App\Http\Requests\Requisition\CreateRequestRequest;
+use App\Http\Requests\Requisition\CreateItemRequestRequest;
 use App\Http\Requests\Requisition\UpdateRequestItemRequest;
-use App\Http\Requests\Requisition\UpdateRequestRequest;
 use App\Http\Resources\ItemDetailResource;
 use App\Http\Resources\ItemResource;
-use App\Http\Resources\Requisition\RequestItemUpdateResource;
-use App\Http\Resources\Requisition\RequestResource;
+use App\Http\Resources\RequestItemResource;
+use App\Http\Resources\RequestResource;
 use App\Models\Employee;
 use App\Models\Item;
 use App\Models\ItemDetail;
@@ -93,7 +91,7 @@ class ItemRequestController extends ApiController
     }
 
     // Create a new request
-    public function createRequest(CreateRequestRequest $request): JsonResponse
+    public function createRequest(CreateItemRequestRequest $request): JsonResponse
     {
         $data = $request->validated();
 
@@ -181,184 +179,6 @@ class ItemRequestController extends ApiController
         }
     }
 
-    public function update(UpdateRequestRequest $request, string $id)
-    {
-        try {
-            $validated = $request->validated();
-
-            // Find the request
-            $requestModel = Request::findOrFail($id);
-
-            // Check if request is pending
-            if ($requestModel->status !== 'pending') {
-                return $this->dump('Only pending requests can be updated.');
-            }
-
-            $updatedRequest = null;
-
-            DB::transaction(function () use ($validated, $requestModel, &$updatedRequest) {
-                // Get employee_id from the request
-                $employee_id = $requestModel->employee_id;
-
-                // Get existing request items
-                $existingItems = RequestItem::where('request_id', $requestModel->id)
-                    ->orderBy('id')
-                    ->get();
-
-                // Create a map of existing items by their ID for easy lookup
-                $existingItemsMap = $existingItems->keyBy('id');
-
-                // Track which existing items are being kept/updated
-                $processedItemIds = [];
-
-                // Process each item from the request
-                foreach ($validated['items'] as $index => $item) {
-                    $item_detail_id = $item['item_detail_id'] ?? null;
-                    $quantity = $item['quantity'];
-                    $reason = $item['reason'] ?? null;
-                    $needed_at = $item['needed_at'] ?? null;
-
-                    // ✅ Get request_item_id from validated data
-                    $request_item_id = $item['request_item_id'] ?? null;
-
-                    // Case 1: Creating both new item and detail
-                    if ($item_detail_id === null && isset($item['item_name']) && isset($item['item_type']) && isset($item['item_unit'])) {
-                        $newItem = Item::create([
-                            'name' => $item['item_name'],
-                            'type' => $item['item_type'],
-                            'unit' => $item['item_unit'],
-                        ]);
-
-                        $item_detail = ItemDetail::create([
-                            'item_id' => $newItem->id,
-                            'description' => $item['item_detail_description'],
-                        ]);
-
-                        $item_detail_id = $item_detail->id;
-                    }
-                    // Case 2: Creating new detail for existing item
-                    elseif ($item_detail_id === null && isset($item['item_id'])) {
-                        $item_detail = ItemDetail::create([
-                            'item_id' => $item['item_id'],
-                            'description' => $item['item_detail_description'],
-                        ]);
-
-                        $item_detail_id = $item_detail->id;
-                    }
-                    // Case 3: Invalid case - should not happen with proper validation
-                    elseif ($item_detail_id === null) {
-                        dump('Invalid item data provided.');
-
-                        continue;
-                    }
-
-                    // Convert request_item_id to integer for comparison
-                    $request_item_id_int = $request_item_id ? (int) $request_item_id : null;
-
-                    // Check if this is an existing item (has request_item_id)
-                    if ($request_item_id_int && $existingItemsMap->has($request_item_id_int)) {
-                        // UPDATE EXISTING ITEM
-                        $existingItem = $existingItemsMap->get($request_item_id_int);
-
-                        // ALWAYS create an update record with OLD values before updating
-                        RequestItemUpdate::create([
-                            'request_item_id' => $existingItem->id,
-                            'edited_by' => $employee_id,
-                            'item_detail_id' => $existingItem->item_detail_id,
-                            'quantity' => $existingItem->quantity,
-                            'status' => $existingItem->status,
-                            'reason' => $existingItem->reason,
-                            'needed_at' => $existingItem->needed_at,
-                        ]);
-
-                        // Update the existing request item with NEW values
-                        $existingItem->update([
-                            'item_detail_id' => $item_detail_id,
-                            'quantity' => $quantity,
-                            'status' => 'pending',
-                            'reason' => $reason,
-                            'needed_at' => $needed_at,
-                        ]);
-
-                        $processedItemIds[] = $existingItem->id;
-                    } else {
-                        // ADD NEW ITEM
-                        $requestItem = RequestItem::create([
-                            'request_id' => $requestModel->id,
-                            'item_detail_id' => $item_detail_id,
-                            'quantity' => $quantity,
-                            'status' => 'pending',
-                            'reason' => $reason,
-                            'needed_at' => $needed_at,
-                        ]);
-
-                        // Create initial update record for new items
-                        RequestItemUpdate::create([
-                            'request_item_id' => $requestItem->id,
-                            'edited_by' => $employee_id,
-                            'item_detail_id' => $item_detail_id,
-                            'quantity' => $quantity,
-                            'status' => 'pending',
-                            'reason' => $reason,
-                            'needed_at' => $needed_at,
-                        ]);
-
-                        $processedItemIds[] = $requestItem->id;
-                    }
-                }
-
-                // MARK ITEMS FOR CANCELLATION (instead of deleting)
-                $itemsToCancel = $existingItems->whereNotIn('id', $processedItemIds);
-
-                foreach ($itemsToCancel as $itemToCancel) {
-                    // ✅ UPDATE: Create update record with OLD values before cancelling
-                    RequestItemUpdate::create([
-                        'request_item_id' => $itemToCancel->id,
-                        'edited_by' => $employee_id,
-                        'item_detail_id' => $itemToCancel->item_detail_id,
-                        'quantity' => $itemToCancel->quantity,
-                        'status' => $itemToCancel->status, // Store the old status
-                        'reason' => $itemToCancel->reason,
-                        'needed_at' => $itemToCancel->needed_at,
-                    ]);
-
-                    // ✅ UPDATE: Update the request item status to 'cancelled' instead of deleting
-                    $itemToCancel->update([
-                        'status' => 'cancelled',
-                        'reason' => 'Item removed from request',
-                        // Keep the same quantity, item_detail_id, etc.
-                    ]);
-
-                    // ✅ ADDED: Create another update record showing the cancellation
-                    RequestItemUpdate::create([
-                        'request_item_id' => $itemToCancel->id,
-                        'edited_by' => $employee_id,
-                        'item_detail_id' => $itemToCancel->item_detail_id,
-                        'quantity' => $itemToCancel->quantity,
-                        'status' => 'cancelled',
-                        'reason' => 'Item removed from request',
-                        'needed_at' => $itemToCancel->needed_at,
-                    ]);
-                }
-
-                // Load the updated request with relations
-                $updatedRequest = Request::with([
-                    'employee',
-                    'requestItems.itemDetail',
-                    'requestItems.requestItemUpdates',
-                ])->find($requestModel->id);
-            });
-
-            return $this->ok(
-                'Request updated successfully.',
-                new RequestResource($updatedRequest)
-            );
-
-        } catch (Throwable $e) {
-            return $this->dump($e->getMessage());
-        }
-    }
-
     // Cancel the request
     public function cancelRequest(string $requestId): JsonResponse
     {
@@ -390,48 +210,6 @@ class ItemRequestController extends ApiController
         return $this->ok('Request cancelled successfully.');
     }
 
-    // Add another item to an existing request
-    public function addRequestItem(AddRequestItemRequest $request, string $requestId): JsonResponse
-    {
-        $requisition = Request::find($requestId);
-
-        if (! $requisition) {
-            return $this->notFound('Request not found.');
-        }
-
-        $data = $request->validated();
-
-        try {
-
-            DB::Transaction(function () use ($data, $requisition) {
-                $item = RequestItem::create([
-                    'request_id' => $requisition->id,
-                    'item_detail_id' => $data['item_id'],
-                    'quantity' => $data['quantity'],
-                    'status' => $data['status'],
-                    'reason' => $data['reason'],
-                    'needed_at' => $data['needed_at'],
-                ]);
-
-                RequestItemUpdate::create([
-                    'request_item_id' => $item->id,
-                    'employee_id' => $requisition->employee_id,
-                    'item_detail_id' => $data['item_detail_id'],
-                    'quantity' => $data['quantity'],
-                    'status' => $data['status'],
-                    'reason' => $data['reason'],
-                    'needed_at' => $data['needed_at'],
-                ]);
-            });
-
-            return $this->created('Item added successfully.');
-
-        } catch (Throwable $e) {
-
-            return $this->dump($e->getMessage());
-        }
-    }
-
     // Update a request item
     public function updateRequestItem(UpdateRequestItemRequest $request, int $requestItemId): JsonResponse
     {
@@ -441,34 +219,105 @@ class ItemRequestController extends ApiController
             return $this->notFound('Request item not found.');
         }
 
+        if ($requestItem->request->status !== 'pending') {
+            return $this->forbidden('Only pending requests can be updated.');
+        }
+
+        if ($requestItem->status !== 'pending') {
+            return $this->forbidden('Only pending items can be updated.');
+        }
+
         $data = $request->validated();
+        $employeeId = $requestItem->request->employee_id;
 
         try {
-
-            DB::Transaction(function () use ($requestItem, $data) {
-                $requestItem->update([
-                    'item_detail_id' => $data['item_detail_id'],
-                    'quantity' => $data['quantity'],
-                    'reason' => $data['reason'],
-                    'needed_at' => $data['needed_at'],
-                    'status' => $data['status'],
-                ]);
-
+            DB::transaction(function () use ($requestItem, $data, $employeeId) {
+                // Snapshot the state BEFORE update.
                 RequestItemUpdate::create([
                     'request_item_id' => $requestItem->id,
-                    'employee_id' => $requestItem->request->employee_id,
-                    'item_detail_id' => $data['item_detail_id'],
+                    'edited_by' => $employeeId,
+                    'item_detail_id' => $requestItem->item_detail_id,
+                    'quantity' => $requestItem->quantity,
+                    'status' => $requestItem->status,
+                    'reason' => $requestItem->reason,
+                    'needed_at' => $requestItem->needed_at,
+                ]);
+
+                $itemDetailId = $this->resolveItemDetailId($data);
+                if ($itemDetailId === null) {
+                    throw new \RuntimeException('Invalid item data provided.');
+                }
+
+                // Apply new state to RequestItem (which now IS the new snapshot).
+                $requestItem->update([
+                    'item_detail_id' => $itemDetailId,
                     'quantity' => $data['quantity'],
-                    'status' => $data['status'],
-                    'reason' => $data['reason'],
-                    'needed_at' => $data['needed_at'],
+                    'status' => 'pending',   // edit re-opens the line
+                    'reason' => $data['reason'] ?? null,
+                    'needed_at' => $data['needed_at'] ?? null,
                 ]);
             });
 
-            return $this->ok('Request item updated successfully.');
+            $requestItem->refresh()->load(['itemDetail.item', 'requestItemUpdates']);
+
+            return $this->ok('Request item updated successfully.', new RequestItemResource($requestItem));
 
         } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+    }
 
+    // Add Item to an existing request
+    public function addRequestItem(UpdateRequestItemRequest $request, string $requestId): JsonResponse
+    {
+        $requestModel = Request::find($requestId);
+
+        if (! $requestModel) {
+            return $this->notFound('Request not found.');
+        }
+
+        if ($requestModel->status !== 'pending') {
+            return $this->forbidden('Only pending requests can be updated.');
+        }
+
+        $data = $request->validated();
+        $employeeId = $requestModel->employee_id;
+
+        try {
+            $newItem = null;
+
+            DB::transaction(function () use ($requestModel, $data, $employeeId, &$newItem) {
+                $itemDetailId = $this->resolveItemDetailId($data);
+                if ($itemDetailId === null) {
+                    throw new \RuntimeException('Invalid item data provided.');
+                }
+
+                $newItem = RequestItem::create([
+                    'request_id' => $requestModel->id,
+                    'item_detail_id' => $itemDetailId,
+                    'quantity' => $data['quantity'],
+                    'status' => 'pending',
+                    'reason' => $data['reason'] ?? null,
+                    'needed_at' => $data['needed_at'] ?? null,
+                ]);
+
+                // Initial audit row — matches createRequest() pattern.
+                RequestItemUpdate::create([
+                    'request_item_id' => $newItem->id,
+                    'edited_by' => $employeeId,
+                    'item_detail_id' => $itemDetailId,
+                    'quantity' => $data['quantity'],
+                    'status' => 'pending',
+                    'reason' => $data['reason'] ?? null,
+                    'needed_at' => $data['needed_at'] ?? null,
+                ]);
+            });
+
+            $newItem->load(['itemDetail.item', 'requestItemUpdates']);
+
+            return $this->created('Request item added successfully.', new RequestItemResource($newItem));
+
+        } catch (Throwable $e) {
             return $this->dump($e->getMessage());
         }
     }
@@ -476,39 +325,97 @@ class ItemRequestController extends ApiController
     // Cancel a request item
     public function cancelRequestItem(string $requestId, string $requestItemId): JsonResponse
     {
-        $item = RequestItem::where('item_id', $requestItemId)
+        $requestItem = RequestItem::with('request')
+            ->where('id', $requestItemId)
             ->where('request_id', $requestId)
             ->first();
 
-        if (! $item) {
+        if (! $requestItem) {
             return $this->notFound('Request item not found.');
         }
 
-        if ($item->status === 'approved') {
-            return $this->forbidden('Request item is already approved.');
+        if ($requestItem->request->status !== 'pending') {
+            return $this->forbidden('Only pending requests can be updated.');
         }
 
-        $item->update([
-            'status' => 'cancelled',
-        ]);
+        if ($requestItem->status !== 'pending') {
+            return $this->forbidden('Only pending items can be cancelled.');
+        }
 
-        return $this->ok('Request item cancelled successfully.');
+        $employeeId = $requestItem->request->employee_id;
+
+        try {
+            DB::transaction(function () use ($requestItem, $employeeId) {
+                RequestItemUpdate::create([
+                    'request_item_id' => $requestItem->id,
+                    'edited_by' => $employeeId,
+                    'item_detail_id' => $requestItem->item_detail_id,
+                    'quantity' => $requestItem->quantity,
+                    'status' => $requestItem->status,   // 'pending'
+                    'reason' => $requestItem->reason,
+                    'needed_at' => $requestItem->needed_at,
+                ]);
+
+                $requestItem->update([
+                    'status' => 'cancelled',
+                    'reason' => 'Item removed from request',
+                ]);
+            });
+
+            return $this->ok('Request item cancelled successfully.');
+
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
     }
 
-    // Get the update history of a request item
-    public function getRequestItemUpdates(string $requestId): JsonResponse
+    // =============== HELPER FUNCTIONS ==================
+    /**
+     * Resolve the item_detail_id from a validated item payload.
+     * Handles 3 cases:
+     *   1. Create new Item + new ItemDetail
+     *   2. Create new ItemDetail for existing Item
+     *   3. Use existing item_detail_id
+     *
+     * @return int|null null if the payload is invalid
+     */
+    private function resolveItemDetailId(array $item): ?string
     {
-        $requestItems = RequestItem::where('request_id', $requestId);
+        $item_detail_id = $item['item_detail_id'] ?? null;
 
-        $updates = RequestItemUpdate::where('request_item_id', $requestItems->id);
-
-        if (! $updates) {
-            return $this->notFound('No updates found.');
+        // Case 3: existing detail — return the UUID as-is (no int cast!)
+        if ($item_detail_id !== null) {
+            return (string) $item_detail_id;
         }
 
-        return $this->ok(
-            'Request item updates fetched successfully.',
-            RequestItemUpdateResource::collection($updates)
-        );
+        // Case 1: new item + new detail
+        if (
+            isset($item['item_name'], $item['item_type'], $item['item_unit'], $item['item_detail_description'])
+        ) {
+            $newItem = Item::create([
+                'name' => $item['item_name'],
+                'type' => $item['item_type'],
+                'unit' => $item['item_unit'],
+            ]);
+
+            $itemDetail = ItemDetail::create([
+                'item_id' => $newItem->id,
+                'description' => $item['item_detail_description'],
+            ]);
+
+            return (string) $itemDetail->id;
+        }
+
+        // Case 2: new detail for existing item
+        if (isset($item['item_id'], $item['item_detail_description'])) {
+            $itemDetail = ItemDetail::create([
+                'item_id' => $item['item_id'],
+                'description' => $item['item_detail_description'],
+            ]);
+
+            return (string) $itemDetail->id;
+        }
+
+        return null;
     }
 }

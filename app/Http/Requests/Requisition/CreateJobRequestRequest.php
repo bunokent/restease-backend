@@ -20,7 +20,7 @@ class CreateJobRequestRequest extends FormRequest
             'emp_role' => ['required', 'string', 'max:255'],
             'description' => ['required', 'string', 'max:1000'],
             'status' => ['sometimes', Rule::in(['pending', 'approved', 'disapproved', 'completed'])],
-            'urgency' => ['nullable', 'date'],
+            'needed_at' => ['nullable', 'date', 'after_or_equal:today'],
         ];
     }
 
@@ -34,7 +34,8 @@ class CreateJobRequestRequest extends FormRequest
             'job_type_id.exists' => 'The selected job type does not exist.',
             'description.required' => 'The description is required.',
             'status.in' => 'The status must be pending, approved, disapproved, or completed.',
-            'urgency.date' => 'The urgency must be a valid date.',
+            'needed_at.date' => 'The urgency must be a valid date.',
+            'needed_at.after_or_equal' => 'The needed date must be today or later.',
         ];
     }
 }

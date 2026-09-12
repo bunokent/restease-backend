@@ -23,6 +23,7 @@ use App\Models\ServicePackage;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -63,6 +64,37 @@ class PlanController extends ApiController
             );
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch clients: '.$e->getMessage());
+        }
+    }
+
+    public function getClientData(Request $request): JsonResponse
+    {
+        try {
+            $user = Auth::user();
+
+            if (! $user) {
+                return $this->unauthorized('User not authenticated');
+            }
+
+            // Find the client associated with this user
+            $client = Client::with([
+                'clientPackages' => function ($query) {
+                    $query->latest();
+                },
+                'clientPackages.servicePackage.inclusions',
+                'clientPackages.clientPackageDetails.beneficiaries',
+                'clientPackages.clientPackageDetails.paymentInvoices',
+            ])->where('user_id', $user->id)->first();
+
+            if (! $client) {
+                return $this->notFound('Client profile not found for this user');
+            }
+
+            return $this->ok('Client data successfully fetched',
+                new ClientResource($client)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch client data: '.$e->getMessage());
         }
     }
 

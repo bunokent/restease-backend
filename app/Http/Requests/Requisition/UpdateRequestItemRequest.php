@@ -3,7 +3,6 @@
 namespace App\Http\Requests\Requisition;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class UpdateRequestItemRequest extends FormRequest
 {
@@ -15,19 +14,94 @@ class UpdateRequestItemRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'item_detail_id' => ['required', 'exists:items,id'],
-            'quantity' => ['required', 'numeric', 'gt:0'],
-            'status' => [
-                'required',
-                Rule::in([
-                    'pending',
-                    'approved',
-                    'declined',
-                    'completed',
-                ]),
+            // ---- Item detail resolution ----
+            'item_detail_id' => [
+                'nullable',
+                'exists:item_details,id',
             ],
-            'reason' => ['nullable', 'string', 'max:255'],
-            'needed_at' => ['nullable', 'date'],
+
+            'item_id' => [
+                'nullable',
+                'exists:items,id',
+            ],
+
+            // ---- New item creation (Case 1) ----
+            'is_new_item' => [
+                'sometimes',
+                'boolean',
+            ],
+
+            'item_name' => [
+                'required_if:is_new_item,true',
+                'string',
+                'max:255',
+            ],
+
+            'item_type' => [
+                'required_if:is_new_item,true',
+                'string',
+                'max:50',
+            ],
+
+            'item_unit' => [
+                'required_if:is_new_item,true',
+                'string',
+                'max:50',
+            ],
+
+            // ---- New detail description (Case 1 & 2) ----
+            'item_detail_description' => [
+                'required_without:item_detail_id',
+                'string',
+                'max:255',
+            ],
+
+            // ---- Common fields ----
+            'quantity' => [
+                'required',
+                'numeric',
+                'gt:0',
+            ],
+
+            'reason' => [
+                'nullable',
+                'string',
+                'max:255',
+            ],
+
+            'needed_at' => [
+                'nullable',
+                'date',
+                'after_or_equal:today',
+            ],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'item_detail_id.exists' => 'The selected item detail does not exist.',
+            'item_id.exists' => 'The selected item does not exist.',
+
+            'item_name.required_if' => 'Item name is required when creating a new item.',
+            'item_name.max' => 'Item name may not be greater than 255 characters.',
+
+            'item_type.required_if' => 'Item type is required when creating a new item.',
+            'item_type.max' => 'Item type may not be greater than 50 characters.',
+
+            'item_unit.required_if' => 'Item unit is required when creating a new item.',
+            'item_unit.max' => 'Item unit may not be greater than 50 characters.',
+
+            'item_detail_description.required_without' => 'Item description is required when creating a new detail.',
+
+            'quantity.required' => 'Quantity is required.',
+            'quantity.numeric' => 'Quantity must be a number.',
+            'quantity.gt' => 'Quantity must be greater than zero.',
+
+            'reason.max' => 'Reason may not be greater than 255 characters.',
+
+            'needed_at.date' => 'Needed by must be a valid date.',
+            'needed_at.after_or_equal' => 'Needed by must be today or a future date.',
         ];
     }
 }

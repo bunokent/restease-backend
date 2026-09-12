@@ -6,33 +6,31 @@ use App\Http\Controllers\Requisition\JobRequestController;
 /**
  * ★─────── Item Request Management System  ───────★
  */
-Route::prefix('requisition/request')->group(function () {
+Route::prefix('item-request')->group(function () {
     Route::get('/', [ItemRequestController::class, 'index']);
-    Route::get('/items/{itemId}/details', [ItemRequestController::class, 'getItemDetails']);
+    Route::get('/item-details/{itemId}', [ItemRequestController::class, 'getItemDetails']);
 
-    Route::get('/get/{userId}', [ItemRequestController::class, 'getRequests']);
+    Route::get('/user/{userId}', [ItemRequestController::class, 'getRequests']);
     Route::get('/{requestId}', [ItemRequestController::class, 'getRequest']);
 
     Route::post('/create', [ItemRequestController::class, 'createRequest']);
-    Route::post('/{requestId}/cancel', [ItemRequestController::class, 'cancelRequest']);
+    Route::post('/cancel/{requestId}', [ItemRequestController::class, 'cancelRequest']);
 
-    Route::post('/{requestId}/item', [ItemRequestController::class, 'addRequestItem']);
-    Route::post('/{requestId}/item/{requestItemId}/cancel', [ItemRequestController::class, 'cancelRequestItem']);
-
-    Route::put('/item/{requestItemId}', [ItemRequestController::class, 'updateRequestItem']);
-    Route::put('/update/{requestId}', [ItemRequestController::class, 'update']);
-
-    Route::get('/item/{requestItemId}/updates', [ItemRequestController::class, 'getRequestItemUpdates']);
+    // Per Item Edit, Add and Cancel
+    Route::put('/update/{requestItemId}', [ItemRequestController::class, 'updateRequestItem']);
+    Route::post('/add/{requestId}', [ItemRequestController::class, 'addRequestItem']);
+    Route::post('/cancel/{requestId}/item/{requestItemId}', [ItemRequestController::class, 'cancelRequestItem']);
 });
 
 /**
  * ★─────── Job Request Management System  ───────★
  */
-Route::prefix('request/job')->group(function () {
-    Route::get('/show/{userId}', [JobRequestController::class, 'index']);
+Route::prefix('job-request')->group(function () {
     Route::get('/types', [JobRequestController::class, 'getJobTypes']);
+    Route::get('/{userId}', [JobRequestController::class, 'index']);
 
     Route::post('/create', [JobRequestController::class, 'create']);
     Route::patch('/cancel/{id}', [JobRequestController::class, 'cancel']);
+
     Route::put('/update/{id}', [JobRequestController::class, 'update']);
 });

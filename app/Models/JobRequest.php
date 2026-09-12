@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'job_type_id',
     'emp_role',
     'description',
-    'urgency',
+    'needed_at',
     'status',
 ])]
 #[WithoutTimestamps]
