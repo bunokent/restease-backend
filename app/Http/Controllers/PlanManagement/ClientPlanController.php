@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\PlanManagement;
 
+use App\Actions\GenerateToken;
+use App\Actions\SendVerificationEmail;
+use App\Enums\RoleName;
+use App\Enums\TokenType;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\PlanRequests\AddPackageRequest;
 use App\Http\Requests\PlanRequests\CreateClientRequest;
@@ -19,15 +23,19 @@ use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\ClientPackageDetail;
 use App\Models\PaymentInvoice;
+use App\Models\Role;
 use App\Models\ServicePackage;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Throwable;
 
-class PlanController extends ApiController
+class ClientPlanController extends ApiController
 {
     /**
      * ======== SERVICE PACKAGE MANAGEMENT ========
@@ -107,6 +115,7 @@ class PlanController extends ApiController
                     $query->latest();
                 },
                 'clientPackages.servicePackage.inclusions',
+                'clientPackages.servicePackage.casket',
                 'clientPackages.clientPackageDetails.beneficiaries',
                 'clientPackages.clientPackageDetails.paymentInvoices',
             ])->find($id);
@@ -123,15 +132,35 @@ class PlanController extends ApiController
         }
     }
 
-    // Create Client Data
-    public function createClient(CreateClientRequest $request): JsonResponse
-    {
+    public function createClient(
+        CreateClientRequest $request,
+        GenerateToken $generateToken,
+        SendVerificationEmail $sendVerificationEmail
+    ): JsonResponse {
         $data = $request->validated();
+        $user = null;
 
         try {
-            $client = DB::transaction(function () use ($data) {
+            $client = DB::transaction(function () use ($data, &$user) {
+                // Create user account for client portal (if email provided)
+                if (! empty($data['email'])) {
+                    $tmpPass = Str::random(64);
+
+                    $user = User::create([
+                        'email' => $data['email'],
+                        'password' => Hash::make($tmpPass),
+                    ]);
+
+                    // Attach the "client" role
+                    $clientRole = Role::where('name', RoleName::Client->value)->first();
+
+                    if ($clientRole) {
+                        $user->roles()->attach($clientRole->id);
+                    }
+                }
                 // Create client
                 $client = Client::create([
+                    'user_id' => $user->id ?? null,
                     'f_name' => $data['f_name'],
                     'l_name' => $data['l_name'],
                     'm_name' => $data['m_name'] ?? null,
@@ -156,14 +185,12 @@ class PlanController extends ApiController
                 $servicePackage = ServicePackage::find($data['service_package_id']);
                 $totalAmount = $servicePackage->price * $data['quantity'];
 
-                // Calculate amount per installment
                 $amountPerInstallment = $this->calculateAmountPerInstallment(
                     $totalAmount,
                     $data['mode_of_payment'],
                     $data['installment_term'] ?? null
                 );
 
-                // Calculate service_end_date automatically
                 $paymentEndDate = $this->calculatePaymentEndDate(
                     $data['payment_start_date'],
                     $data['mode_of_payment'],
@@ -205,6 +232,17 @@ class PlanController extends ApiController
                 'clientPackages.clientPackageDetails.paymentInvoices',
             ]);
 
+            // Send setup/verification email to client
+            if ($user) {
+                $token = $generateToken->execute($user, TokenType::Setup->value);
+                $sendVerificationEmail->execute(
+                    $user,
+                    $token,
+                    [RoleName::Client->value],
+                    $client->f_name
+                );
+            }
+
             return $this->created('Client created successfully', [
                 'client' => new ClientResource($client),
             ]);
@@ -215,19 +253,47 @@ class PlanController extends ApiController
     }
 
     // Update Client Data
-    public function updateClient(int $id, UpdateClientRequest $request): JsonResponse
-    {
+    public function updateClient(int $id,
+        UpdateClientRequest $request,
+        GenerateToken $generateToken,
+        SendVerificationEmail $sendVerificationEmail
+    ): JsonResponse {
         $clientData = $request->validated();
+        $user = null;
 
         try {
-            $client = DB::transaction(function () use ($id, $clientData) {
+            $client = DB::transaction(function () use ($id, $clientData, &$user) {
                 $client = Client::find($id);
 
                 if (! $client) {
                     throw new \Exception('Client not found');
                 }
 
-                // Update only client basic info
+                // Case 1: Client has no user yet, but an email is now provided → create user
+                if (empty($client->user_id) && ! empty($clientData['email'])) {
+                    $user = User::create([
+                        'email' => $clientData['email'],
+                        'password' => Hash::make(Str::random(64)),
+                    ]);
+
+                    $clientRole = Role::where('name', RoleName::Client->value)->first();
+                    if ($clientRole) {
+                        $user->roles()->attach($clientRole->id);
+                    }
+
+                    $client->user_id = $user->id;
+                }
+
+                // Case 2: Client already has a user, and email changed → update user's email
+                if (! empty($client->user_id) && ! empty($clientData['email']) && $clientData['email'] !== $client->email) {
+                    $existingUser = User::find($client->user_id);
+                    if ($existingUser) {
+                        $existingUser->email = $clientData['email'];
+                        $existingUser->save();
+                    }
+                }
+
+                // Update client info
                 $client->fill([
                     'f_name' => $clientData['f_name'] ?? $client->f_name,
                     'l_name' => $clientData['l_name'] ?? $client->l_name,
@@ -245,12 +311,22 @@ class PlanController extends ApiController
                 return $client;
             });
 
-            // Load relationships for response
             $client->load([
                 'clientPackages.servicePackage.inclusions',
                 'clientPackages.clientPackageDetails.beneficiaries',
                 'clientPackages.clientPackageDetails.paymentInvoices',
             ]);
+
+            // Send setup/verification email to client
+            if ($user) {
+                $token = $generateToken->execute($user, TokenType::Setup->value);
+                $sendVerificationEmail->execute(
+                    $user,
+                    $token,
+                    [RoleName::Client->value],
+                    $client->f_name
+                );
+            }
 
             return $this->ok('Client updated successfully', new ClientResource($client));
 
