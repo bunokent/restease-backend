@@ -18,11 +18,13 @@ class AnnouncementResource extends JsonResource
             'id' => $this->id,
             'title' => ucwords($this->title),
             'content' => ucfirst($this->content),
-            'type' => ucfirst($this->type),
+            'type' => $this->type,
+            'type_label'   => ucwords(str_replace('_', ' ', $this->type)),
             'publish_date' => $this->publish_date,
             'expiry_date' => $this->expiry_date,
-            'status' => ucfirst($this->status),
+            'status'       => $this->status,
+            'status_label' => ucwords(str_replace('_', ' ', $this->status)),
             'is_pinned' => $this->is_pinned,
         ];
-    }
+}
 }
