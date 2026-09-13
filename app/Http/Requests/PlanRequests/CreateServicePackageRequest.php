@@ -31,9 +31,8 @@ class CreateServicePackageRequest extends FormRequest
             'price' => ['required', 'numeric', 'min:0'],
             'base_price' => ['required', 'numeric', 'min:0'],
 
-            'inclusions' => ['required', 'array'],
-            'inclusions.*.name' => ['required', 'string', 'max:255'],
-            'inclusions.*.description' => ['nullable', 'string'],
+            'inclusions_ids' => ['sometimes', 'array'],
+            'inclusion_ids.*' => ['integer', 'exists:inclusions,id'],
         ];
     }
 }

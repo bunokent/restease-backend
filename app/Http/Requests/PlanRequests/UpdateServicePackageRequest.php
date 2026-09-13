@@ -30,6 +30,9 @@ class UpdateServicePackageRequest extends FormRequest
             'payment_frequency' => ['sometimes', 'in:monthly,quarterly,annually,one-time'],
             'price' => ['sometimes', 'numeric', 'min:0'],
             'base_price' => ['sometimes', 'numeric', 'min:0'],
+
+            'inclusions_ids' => ['sometimes', 'array'],
+            'inclusion_ids.*' => ['integer', 'exists:inclusions,id'],
         ];
     }
 }
