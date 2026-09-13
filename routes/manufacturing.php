@@ -3,15 +3,6 @@
 use App\Http\Controllers\ManufacturingController;
 use Illuminate\Support\Facades\Route;
 
-/*
-|--------------------------------------------------------------------------
-| Manufacturing Routes (All-in-One)
-|--------------------------------------------------------------------------
-*/
-Route::get('/ping', function () {
-    return 'pong';
-});
-
 Route::prefix('manufacturing')->group(function () {
     // =============================================
     // 1. CASKET CATALOG
@@ -35,28 +26,37 @@ Route::prefix('manufacturing')->group(function () {
     Route::get('/job-orders/{casketRequest}', [ManufacturingController::class, 'showJobOrder']);
     Route::put('/job-orders/{casketRequest}', [ManufacturingController::class, 'updateJobOrder']);
     Route::delete('/job-orders/{casketRequest}', [ManufacturingController::class, 'destroyJobOrder']);
+    Route::post('/job-orders/bulk-delete', [ManufacturingController::class, 'bulkDestroyJobOrders']);
 
-    // Carpenter builds (flexible)
+
+    // Carpenter builds
     Route::post('/carpenter/build', [ManufacturingController::class, 'carpenterBuild']);
 
     // =============================================
     // 3. DASHBOARDS
     // =============================================
     Route::get('/dashboard/carpenter', [ManufacturingController::class, 'carpenterDashboard']);
-    Route::get('/dashboard/painter', [ManufacturingController::class, 'painterDashboard']);
-    Route::get('/dashboard/designer', [ManufacturingController::class, 'designerDashboard']);
+    Route::get('/dashboard/painter',   [ManufacturingController::class, 'painterDashboard']);
+    Route::get('/dashboard/designer',  [ManufacturingController::class, 'designerDashboard']);
 
     // =============================================
-    // 4. STATUS UPDATES
+    // 4. ACCEPT JOB
+    // =============================================
+    Route::patch('/job-orders/{casketRequest}/accept-carpent', [ManufacturingController::class, 'acceptCarpent']);
+    Route::patch('/job-orders/{casketRequest}/accept-paint',   [ManufacturingController::class, 'acceptPaint']);
+    Route::patch('/job-orders/{casketRequest}/accept-design',  [ManufacturingController::class, 'acceptDesign']);
+
+    // =============================================
+    // 5. MARK AS DONE
     // =============================================
     Route::patch('/job-orders/{casketRequest}/carpent', [ManufacturingController::class, 'carpent']);
-    Route::patch('/job-orders/{casketRequest}/paint', [ManufacturingController::class, 'paint']);
-    Route::patch('/job-orders/{casketRequest}/design', [ManufacturingController::class, 'design']);
+    Route::patch('/job-orders/{casketRequest}/paint',   [ManufacturingController::class, 'paint']);
+    Route::patch('/job-orders/{casketRequest}/design',  [ManufacturingController::class, 'design']);
 
     // =============================================
-    // 5. WORKER HISTORY
+    // 6. WORKER HISTORY
     // =============================================
     Route::get('/history/carpenter', [ManufacturingController::class, 'carpenterHistory']);
-    Route::get('/history/painter', [ManufacturingController::class, 'painterHistory']);
-    Route::get('/history/designer', [ManufacturingController::class, 'designerHistory']);
+    Route::get('/history/painter',   [ManufacturingController::class, 'painterHistory']);
+    Route::get('/history/designer',  [ManufacturingController::class, 'designerHistory']);
 });

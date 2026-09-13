@@ -16,9 +16,9 @@ class UpdateCasketRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'type' => 'sometimes|string|max:255',
+            'type'  => 'sometimes|string|max:255',
             'color' => 'sometimes|string|max:255',
-            'size' => 'sometimes|string|max:255',
+            'size'  => 'sometimes|string|max:255',
             'price' => 'sometimes|numeric|min:0|max:999999.99',
         ];
     }

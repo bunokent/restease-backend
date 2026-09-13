@@ -11,20 +11,34 @@ return new class extends Migration
         Schema::create('manufactured_caskets', function (Blueprint $table) {
             $table->id();
 
-            // Workers (specific or flexible)
             $table->foreignUuid('created_by')->nullable()->constrained('employees');
             $table->foreignUuid('painted_by')->nullable()->constrained('employees');
             $table->foreignUuid('designed_by')->nullable()->constrained('employees');
-
-            // Track who created the job order (Admin or Carpenter)
             $table->foreignUuid('created_by_admin')->nullable()->constrained('employees');
 
             $table->foreignId('casket_request_id')->constrained('casket_requests')->onDelete('cascade');
             $table->string('serial_num')->unique();
-            $table->enum('status', ['pending', 'carpented', 'painted', 'done'])->default('pending');
+
+            $table->enum('status', [
+                'pending',
+                'carpenter_accepted',
+                'carpented',
+                'painter_accepted',
+                'painted',
+                'designer_accepted',
+                'done',
+            ])->default('pending');
+
+            // Completion timestamps
             $table->timestamp('carpented')->nullable();
             $table->timestamp('painted')->nullable();
             $table->timestamp('designed')->nullable();
+
+            // Acceptance timestamps
+            $table->timestamp('carpenter_accepted_at')->nullable();
+            $table->timestamp('painter_accepted_at')->nullable();
+            $table->timestamp('designer_accepted_at')->nullable();
+
             $table->timestamps();
         });
     }
