@@ -34,6 +34,7 @@ return new class extends Migration
             $table->foreignUuid('delivery_item_id')->constrained()->cascadeOnDelete();
 
             $table->decimal('quantity');
+            $table->string('reason');
             $table->string('resolution')->nullable();
             $table->string('proof_of_refund')->nullable();
         });

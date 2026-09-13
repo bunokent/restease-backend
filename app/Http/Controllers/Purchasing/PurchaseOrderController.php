@@ -17,6 +17,7 @@ use App\Models\Request;
 use App\Models\Supplier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -382,7 +383,7 @@ class PurchaseOrderController extends ApiController
     {
         $purchaseOrder = PurchaseOrder::findOrFail($id);
 
-        if (! auth()->user()->employee->hasRoleName(RoleName::Admin->value) && ! auth()->user()->employee->hasRoleName(RoleName::PropertyCustodian->value)) {
+        if (! Auth::user()->hasRoleName(RoleName::Admin->value) && ! Auth::user()->hasRoleName(RoleName::PropertyCustodian->value)) {
             return $this->unauthorized();
         }
 
@@ -442,5 +443,12 @@ class PurchaseOrderController extends ApiController
             'request' => $req,
             'suppliers' => $suppliers,
         ]);
+    }
+
+    public function getApprovedPO(): JsonResponse
+    {
+        $po = PurchaseOrder::withCount('purchaseItems')->where('status', 'approved')->get();
+
+        return $this->ok('Data fetched successfully.', $po);
     }
 }

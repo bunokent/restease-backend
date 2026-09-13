@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Purchasing\DeliveryController;
 use App\Http\Controllers\Purchasing\POCreationController;
 use App\Http\Controllers\Purchasing\PurchaseOrderController;
 use App\Http\Controllers\Purchasing\PurchaseRequestController;
@@ -30,6 +31,7 @@ Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () 
     Route::get('/create', [PurchaseOrderController::class, 'createIndex']);
     Route::get('/bulk-create', [PurchaseOrderController::class, 'bulkCreateIndex']);
     Route::post('/bulk-create', [POCreationController::class, 'bulkCreate']);
+    Route::get('/approved', [PurchaseOrderController::class, 'getApprovedPO']);
     Route::get('/{id}', [PurchaseOrderController::class, 'show']);
     Route::delete('/{id}', [PurchaseOrderController::class, 'destroy']);
     Route::patch('/{id}', [PurchaseOrderController::class, 'update']);
@@ -43,4 +45,10 @@ Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function (
     Route::get('/', [PurchaseRequestController::class, 'index']);
     Route::get('/pending', [PurchaseRequestController::class, 'getPendingRequests']);
     Route::get('/{id}', [PurchaseRequestController::class, 'show']);
+});
+
+Route::middleware('auth:sanctum')->prefix('deliveries')->group(function () {
+    Route::get('/', [DeliveryController::class, 'index']);
+    Route::get('/create', [DeliveryController::class, 'createIndex']);
+    Route::post('/create', [DeliveryController::class, 'create']);
 });
