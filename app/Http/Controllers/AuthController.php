@@ -39,7 +39,9 @@ class AuthController extends ApiController
     public function getUser(Request $request): JsonResponse
     {
         $user = $request->user();
-        $user->load('employee:f_name,m_name,l_name');
+        $user->load(['employee',  'roles' => function ($query) {
+            $query->wherePivot('default', true)->get();
+        }]);
 
         return $this->ok('User fetched successful.', new UserResource($user));
     }
