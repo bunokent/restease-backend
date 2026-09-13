@@ -55,4 +55,9 @@ class PurchaseOrder extends Model
     {
         return $this->hasOne(ItemInventoryLog::class);
     }
+
+    public function deliveries(): HasMany
+    {
+        return $this->hasMany(Delivery::class);
+    }
 }

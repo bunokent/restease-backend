@@ -50,6 +50,11 @@ class ItemDetail extends Model
         return $this->hasMany(PurchaseItem::class);
     }
 
+    public function deliveryItems(): HasMany
+    {
+        return $this->hasMany(DeliveryItem::class);
+    }
+
     public function itemInventoryLogs(): HasMany
     {
         return $this->hasMany(ItemInventoryLog::class);

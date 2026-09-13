@@ -5,7 +5,7 @@ namespace App\Http\Requests\Purchasing;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
-class ConvertToPORequest extends FormRequest
+class BulkCreatePORequest extends FormRequest
 {
     /**
      * Determine if the user is authorized to make this request.
