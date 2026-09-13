@@ -20,6 +20,7 @@ use App\Http\Resources\Manufacturing\ProductionRequestResource;
 use App\Models\Casket;
 use App\Models\CasketRequest;
 use App\Models\ManufacturedCasket;
+use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -27,30 +28,25 @@ use Illuminate\Support\Str;
 class ManufacturingController extends ApiController
 {
     // ================================================================
-    // 1. CASKET CATALOG (CRUD)
+    // 1. CASKET CATALOG
     // ================================================================
 
     public function index(): JsonResponse
     {
         $caskets = Casket::latest()->paginate(15);
-
         return CasketResource::collection($caskets)->response();
     }
 
     public function options(): JsonResponse
     {
         $caskets = Casket::orderBy('type')->get();
-
         return CasketOptionResource::collection($caskets)->response();
     }
 
     public function store(StoreCasketRequest $request): JsonResponse
     {
         $casket = Casket::create($request->validated());
-
-        return (new CasketResource($casket))
-            ->response()
-            ->setStatusCode(201);
+        return (new CasketResource($casket))->response()->setStatusCode(201);
     }
 
     public function show(Casket $casket): JsonResponse
@@ -61,7 +57,6 @@ class ManufacturingController extends ApiController
     public function update(UpdateCasketRequest $request, Casket $casket): JsonResponse
     {
         $casket->update($request->validated());
-
         return (new CasketResource($casket))->response();
     }
 
@@ -71,7 +66,6 @@ class ManufacturingController extends ApiController
             return $this->badRequest('Cannot delete casket with existing production requests.');
         }
         $casket->delete();
-
         return response()->json(null, 204);
     }
 
@@ -82,36 +76,33 @@ class ManufacturingController extends ApiController
     public function requestProduction(RequestProductionRequest $request, Casket $casket): JsonResponse
     {
         $validated = $request->validated();
+        $quantity = $validated['quantity'] ?? 1;
 
-        $casketRequest = CasketRequest::create([
-            'casket_id' => $casket->id,
-            'deadline' => $validated['deadline'],
-            'custom_size' => $validated['custom_size'] ?? null,
-            'custom_color' => $validated['custom_color'] ?? null,
-            'custom_price' => $validated['custom_price'] ?? null,
-        ]);
+        for ($i = 0; $i < $quantity; $i++) {
+            $casketRequest = CasketRequest::create([
+                'casket_id'    => $casket->id,
+                'deadline'     => $validated['deadline'],
+                'custom_size'  => $validated['custom_size'] ?? null,
+                'custom_color' => $validated['custom_color'] ?? null,
+                'custom_price' => $validated['custom_price'] ?? null,
+            ]);
 
-        $serialNumber = 'SN-'.strtoupper(Str::random(8));
+            $serialNumber = 'SN-' . strtoupper(Str::random(8));
 
-        ManufacturedCasket::create([
-            'casket_request_id' => $casketRequest->id,
-            'created_by' => $validated['carpenter_id'],
-            'painted_by' => $validated['painter_id'] ?? null,
-            'designed_by' => $validated['designer_id'] ?? null,
-            'serial_num' => $serialNumber,
-            'status' => 'pending',
-        ]);
+            ManufacturedCasket::create([
+                'casket_request_id' => $casketRequest->id,
+                'created_by'        => $validated['carpenter_id'] ?? null,
+                'painted_by'        => $validated['painter_id'] ?? null,
+                'designed_by'       => $validated['designer_id'] ?? null,
+                'serial_num'        => $serialNumber,
+                'status'            => ManufacturedCasket::STATUS_PENDING,
+            ]);
+        }
 
-        $casketRequest->load([
-            'casket',
-            'manufacturedCasket.carpenter',
-            'manufacturedCasket.painter',
-            'manufacturedCasket.designer',
-        ]);
-
-        return (new ProductionRequestResource($casketRequest))
-            ->response()
-            ->setStatusCode(201);
+        return response()->json([
+            'message' => "{$quantity} job order(s) created successfully.",
+            'count'   => $quantity,
+        ], 201);
     }
 
     public function productionHistory(Casket $casket): JsonResponse
@@ -129,7 +120,7 @@ class ManufacturingController extends ApiController
     }
 
     // ================================================================
-    // 3. ADMIN CREATES JOB ORDER (Specific Workers)
+    // 3. ADMIN JOB ORDERS
     // ================================================================
 
     public function storeJobOrder(StoreJobOrderRequest $request): JsonResponse
@@ -137,22 +128,22 @@ class ManufacturingController extends ApiController
         $validated = $request->validated();
 
         $casketRequest = CasketRequest::create([
-            'casket_id' => $validated['casket_id'],
-            'deadline' => $validated['deadline'],
-            'custom_size' => $validated['custom_size'] ?? null,
+            'casket_id'    => $validated['casket_id'],
+            'deadline'     => $validated['deadline'],
+            'custom_size'  => $validated['custom_size'] ?? null,
             'custom_color' => $validated['custom_color'] ?? null,
             'custom_price' => $validated['custom_price'] ?? null,
         ]);
 
-        $serialNumber = 'SN-'.strtoupper(Str::random(8));
+        $serialNumber = 'SN-' . strtoupper(Str::random(8));
 
         ManufacturedCasket::create([
             'casket_request_id' => $casketRequest->id,
-            'serial_num' => $serialNumber,
-            'status' => 'pending',
-            'created_by' => $validated['carpenter_id'],
-            'painted_by' => $validated['painter_id'] ?? null,
-            'designed_by' => $validated['designer_id'] ?? null,
+            'serial_num'        => $serialNumber,
+            'status'            => ManufacturedCasket::STATUS_PENDING,
+            'created_by'        => $validated['carpenter_id'] ?? null,
+            'painted_by'        => $validated['painter_id'] ?? null,
+            'designed_by'       => $validated['designer_id'] ?? null,
         ]);
 
         $casketRequest->load([
@@ -162,88 +153,59 @@ class ManufacturingController extends ApiController
             'manufacturedCasket.designer',
         ]);
 
-        return (new JobOrderResource($casketRequest))
-            ->response()
-            ->setStatusCode(201);
+        return (new JobOrderResource($casketRequest))->response()->setStatusCode(201);
     }
 
     // ================================================================
-    // 4. CARPENTER BUILDS CASKET (Flexible)
+    // 4. CARPENTER BUILDS
     // ================================================================
 
     public function carpenterBuild(StoreJobOrderRequest $request): JsonResponse
     {
-        try {
-            $validated = $request->validated();
-            dd($validated);
+        $validated = $request->validated();
 
-            // Debug Step 1: Check user
-            $user = Auth::user();
-            if (! $user) {
-                return response()->json(['error' => 'User not authenticated'], 401);
-            }
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
 
-            // Debug Step 2: Check employee
-            $employee = $user->employee;
-            if (! $employee) {
-                return response()->json(['error' => 'User has no employee record'], 400);
-            }
-
-            // Debug Step 3: Check role
-            if (! $employee->hasRoleName('carpenter')) {
-                return response()->json([
-                    'error' => 'User is not a carpenter',
-                    'roles' => $employee->roles->pluck('name'),
-                ], 403);
-            }
-
-            // Debug Step 4: Check casket exists
-            $casket = Casket::find($validated['casket_id']);
-            if (! $casket) {
-                return response()->json(['error' => 'Casket not found'], 404);
-            }
-
-            // Debug Step 5: Create CasketRequest
-            $casketRequest = CasketRequest::create([
-                'casket_id' => $validated['casket_id'],
-                'deadline' => $validated['deadline'],
-                'custom_size' => $validated['custom_size'] ?? null,
-                'custom_color' => $validated['custom_color'] ?? null,
-                'custom_price' => $validated['custom_price'] ?? null,
-            ]);
-
-            // Debug Step 6: Generate serial number
-            $serialNumber = 'SN-'.strtoupper(Str::random(8));
-
-            // Debug Step 7: Create ManufacturedCasket
-            $manufactured = ManufacturedCasket::create([
-                'casket_request_id' => $casketRequest->id,
-                'serial_num' => $serialNumber,
-                'status' => 'carpented',
-                'created_by' => $employee->id,
-                'carpented' => now(),
-            ]);
-
-            $casketRequest->load([
-                'casket',
-                'manufacturedCasket.carpenter',
-                'manufacturedCasket.painter',
-                'manufacturedCasket.designer',
-            ]);
-
-            return (new JobOrderResource($casketRequest))
-                ->response()
-                ->setStatusCode(201);
-        } catch (\Exception $e) {
-            return response()->json([
-                'error' => $e->getMessage(),
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
-            ], 500);
+        $employee = $user->employee;
+        if (! $employee || ! $employee->hasRoleName('carpenter')) {
+            return $this->unauthorized('Only carpenters can build caskets.');
         }
+
+        $casket = Casket::find($validated['casket_id']);
+        if (! $casket) return $this->badRequest('Casket not found.');
+
+        $casketRequest = CasketRequest::create([
+            'casket_id'    => $validated['casket_id'],
+            'deadline'     => $validated['deadline'],
+            'custom_size'  => $validated['custom_size'] ?? null,
+            'custom_color' => $validated['custom_color'] ?? null,
+            'custom_price' => $validated['custom_price'] ?? null,
+        ]);
+
+        $serialNumber = 'SN-' . strtoupper(Str::random(8));
+
+        ManufacturedCasket::create([
+            'casket_request_id'     => $casketRequest->id,
+            'serial_num'            => $serialNumber,
+            'status'                => ManufacturedCasket::STATUS_CARPENTED,
+            'created_by'            => $employee->id,
+            'carpented'             => now(),
+            'carpenter_accepted_at' => now(),
+        ]);
+
+        $casketRequest->load([
+            'casket',
+            'manufacturedCasket.carpenter',
+            'manufacturedCasket.painter',
+            'manufacturedCasket.designer',
+        ]);
+
+        return (new JobOrderResource($casketRequest))->response()->setStatusCode(201);
     }
+
     // ================================================================
-    // 5. ADMIN VIEWS (Job Orders)
+    // 5. ADMIN VIEWS
     // ================================================================
 
     public function indexJobOrders(): JsonResponse
@@ -274,41 +236,27 @@ class ManufacturingController extends ApiController
 
     public function updateJobOrder(UpdateJobOrderRequest $request, CasketRequest $casketRequest): JsonResponse
     {
+        $mc = $casketRequest->manufacturedCasket;
+
+        // ✅ Guard: cannot edit once carpenter has accepted
+        if ($mc && ! is_null($mc->carpenter_accepted_at)) {
+            return $this->badRequest('Cannot edit — a carpenter has already accepted this job.');
+        }
+
         $validated = $request->validated();
 
         $casketRequest->update([
-            'deadline' => $validated['deadline'] ?? $casketRequest->deadline,
-            'custom_size' => $validated['custom_size'] ?? $casketRequest->custom_size,
+            'deadline'     => $validated['deadline'] ?? $casketRequest->deadline,
+            'custom_size'  => $validated['custom_size'] ?? $casketRequest->custom_size,
             'custom_color' => $validated['custom_color'] ?? $casketRequest->custom_color,
             'custom_price' => $validated['custom_price'] ?? $casketRequest->custom_price,
         ]);
 
-        $manufactured = $casketRequest->manufacturedCasket;
-
-        if ($manufactured) {
-            if (isset($validated['carpenter_id'])) {
-                $manufactured->created_by = $validated['carpenter_id'];
-            }
-            if (isset($validated['painter_id'])) {
-                $manufactured->painted_by = $validated['painter_id'];
-            }
-            if (isset($validated['designer_id'])) {
-                $manufactured->designed_by = $validated['designer_id'];
-            }
-
-            if (isset($validated['status'])) {
-                $manufactured->status = $validated['status'];
-
-                if ($validated['status'] === 'painted' && is_null($manufactured->painted)) {
-                    $manufactured->painted = now();
-                }
-
-                if ($validated['status'] === 'done' && is_null($manufactured->designed)) {
-                    $manufactured->designed = now();
-                }
-            }
-
-            $manufactured->save();
+        if ($mc) {
+            if (isset($validated['carpenter_id'])) $mc->created_by = $validated['carpenter_id'];
+            if (isset($validated['painter_id']))   $mc->painted_by = $validated['painter_id'];
+            if (isset($validated['designer_id']))  $mc->designed_by = $validated['designer_id'];
+            $mc->save();
         }
 
         $casketRequest->fresh()->load([
@@ -323,8 +271,13 @@ class ManufacturingController extends ApiController
 
     public function destroyJobOrder(CasketRequest $casketRequest): JsonResponse
     {
-        $casketRequest->delete();
+        $mc = $casketRequest->manufacturedCasket;
 
+        if ($mc && ! is_null($mc->carpenter_accepted_at)) {
+            return $this->badRequest('Cannot delete — a carpenter has already accepted this job.');
+        }
+
+        $casketRequest->delete();
         return response()->json(null, 204);
     }
 
@@ -335,9 +288,7 @@ class ManufacturingController extends ApiController
     public function carpenterDashboard(): JsonResponse
     {
         $user = Auth::user();
-        if (! $user) {
-            return $this->unauthorized('Unauthenticated.');
-        }
+        if (! $user) return $this->unauthorized('Unauthenticated.');
 
         $employee = $user->employee;
         if (! $employee || ! $employee->hasRoleName('carpenter')) {
@@ -351,7 +302,10 @@ class ManufacturingController extends ApiController
             'manufacturedCasket.designer',
         ])
             ->whereHas('manufacturedCasket', function ($query) {
-                $query->where('status', 'pending');
+                $query->whereIn('status', [
+                    ManufacturedCasket::STATUS_PENDING,
+                    ManufacturedCasket::STATUS_CARPENTER_ACCEPTED,
+                ]);
             })
             ->latest()
             ->get();
@@ -361,7 +315,10 @@ class ManufacturingController extends ApiController
 
     public function painterDashboard(): JsonResponse
     {
-        $employee = Auth::user()->employee;
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
+
+        $employee = $user->employee;
         if (! $employee || ! $employee->hasRoleName('painter')) {
             return $this->unauthorized('Only painters can access this dashboard.');
         }
@@ -373,7 +330,10 @@ class ManufacturingController extends ApiController
             'manufacturedCasket.designer',
         ])
             ->whereHas('manufacturedCasket', function ($query) {
-                $query->where('status', 'carpented');
+                $query->whereIn('status', [
+                    ManufacturedCasket::STATUS_CARPENTED,
+                    ManufacturedCasket::STATUS_PAINTER_ACCEPTED,
+                ]);
             })
             ->latest()
             ->get();
@@ -383,7 +343,10 @@ class ManufacturingController extends ApiController
 
     public function designerDashboard(): JsonResponse
     {
-        $employee = Auth::user()->employee;
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
+
+        $employee = $user->employee;
         if (! $employee || ! $employee->hasRoleName('designer')) {
             return $this->unauthorized('Only designers can access this dashboard.');
         }
@@ -395,7 +358,10 @@ class ManufacturingController extends ApiController
             'manufacturedCasket.designer',
         ])
             ->whereHas('manufacturedCasket', function ($query) {
-                $query->where('status', 'painted');
+                $query->whereIn('status', [
+                    ManufacturedCasket::STATUS_PAINTED,
+                    ManufacturedCasket::STATUS_DESIGNER_ACCEPTED,
+                ]);
             })
             ->latest()
             ->get();
@@ -404,34 +370,145 @@ class ManufacturingController extends ApiController
     }
 
     // ================================================================
-    // 7. WORKER CLAIMS JOB (Status Updates)
+    // 7. ACCEPT JOB
+    // ================================================================
+
+    public function acceptCarpent(CarpentRequest $request, CasketRequest $casketRequest): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
+
+        $employee = $user->employee;
+        if (! $employee || ! $employee->hasRoleName('carpenter')) {
+            return $this->unauthorized('Only carpenters can accept this job.');
+        }
+
+        $mc = $casketRequest->manufacturedCasket;
+        if (! $mc) return $this->badRequest('No manufactured casket found.');
+
+        if ($mc->status !== ManufacturedCasket::STATUS_PENDING) {
+            return $this->badRequest('This casket is not in pending state.');
+        }
+
+        if (! is_null($mc->created_by) && $mc->created_by !== $employee->id) {
+            return $this->unauthorized('This job is assigned to another carpenter.');
+        }
+
+        $mc->update([
+            'status'                => ManufacturedCasket::STATUS_CARPENTER_ACCEPTED,
+            'carpenter_accepted_at' => now(),
+            'created_by'            => $employee->id,
+        ]);
+
+        $casketRequest->load([
+            'casket',
+            'manufacturedCasket.carpenter',
+            'manufacturedCasket.painter',
+            'manufacturedCasket.designer',
+        ]);
+
+        return (new JobOrderResource($casketRequest))->response();
+    }
+
+    public function acceptPaint(PaintRequest $request, CasketRequest $casketRequest): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
+
+        $employee = $user->employee;
+        if (! $employee || ! $employee->hasRoleName('painter')) {
+            return $this->unauthorized('Only painters can accept this job.');
+        }
+
+        $mc = $casketRequest->manufacturedCasket;
+        if (! $mc) return $this->badRequest('No manufactured casket found.');
+
+        if ($mc->status !== ManufacturedCasket::STATUS_CARPENTED) {
+            return $this->badRequest('Carpentry is not finished yet.');
+        }
+
+        if (! is_null($mc->painted_by) && $mc->painted_by !== $employee->id) {
+            return $this->unauthorized('This job is assigned to another painter.');
+        }
+
+        $mc->update([
+            'status'              => ManufacturedCasket::STATUS_PAINTER_ACCEPTED,
+            'painter_accepted_at' => now(),
+            'painted_by'          => $employee->id,
+        ]);
+
+        $casketRequest->load([
+            'casket',
+            'manufacturedCasket.carpenter',
+            'manufacturedCasket.painter',
+            'manufacturedCasket.designer',
+        ]);
+
+        return (new JobOrderResource($casketRequest))->response();
+    }
+
+    public function acceptDesign(DesignRequest $request, CasketRequest $casketRequest): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
+
+        $employee = $user->employee;
+        if (! $employee || ! $employee->hasRoleName('designer')) {
+            return $this->unauthorized('Only designers can accept this job.');
+        }
+
+        $mc = $casketRequest->manufacturedCasket;
+        if (! $mc) return $this->badRequest('No manufactured casket found.');
+
+        if ($mc->status !== ManufacturedCasket::STATUS_PAINTED) {
+            return $this->badRequest('Painting is not finished yet.');
+        }
+
+        if (! is_null($mc->designed_by) && $mc->designed_by !== $employee->id) {
+            return $this->unauthorized('This job is assigned to another designer.');
+        }
+
+        $mc->update([
+            'status'               => ManufacturedCasket::STATUS_DESIGNER_ACCEPTED,
+            'designer_accepted_at' => now(),
+            'designed_by'          => $employee->id,
+        ]);
+
+        $casketRequest->load([
+            'casket',
+            'manufacturedCasket.carpenter',
+            'manufacturedCasket.painter',
+            'manufacturedCasket.designer',
+        ]);
+
+        return (new JobOrderResource($casketRequest))->response();
+    }
+
+    // ================================================================
+    // 8. MARK AS DONE
     // ================================================================
 
     public function carpent(CarpentRequest $request, CasketRequest $casketRequest): JsonResponse
     {
-        $employee = Auth::user()->employee;
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
+
+        $employee = $user->employee;
         if (! $employee || ! $employee->hasRoleName('carpenter')) {
             return $this->unauthorized('Only carpenters can do this action.');
         }
 
-        $manufactured = $casketRequest->manufacturedCasket;
+        $mc = $casketRequest->manufacturedCasket;
+        if (! $mc) return $this->badRequest('No manufactured casket found.');
 
-        if (! $manufactured) {
-            return $this->badRequest('No manufactured casket found for this job.');
+        if ($mc->status !== ManufacturedCasket::STATUS_CARPENTER_ACCEPTED) {
+            return $this->badRequest('You must accept the job before marking it done.');
         }
 
-        if ($manufactured->status !== 'pending') {
-            return $this->badRequest('This casket is not ready for carpentry.');
-        }
-
-        if (! is_null($manufactured->created_by)) {
-            return $this->badRequest('A carpenter is already assigned to this casket.');
-        }
-
-        $manufactured->update([
-            'status' => 'carpented',
+        $mc->update([
+            'status'     => ManufacturedCasket::STATUS_CARPENTED,
             'created_by' => $employee->id,
-            'carpented' => now(),
+            'carpented'  => now(),
         ]);
 
         $casketRequest->load([
@@ -446,29 +523,25 @@ class ManufacturingController extends ApiController
 
     public function paint(PaintRequest $request, CasketRequest $casketRequest): JsonResponse
     {
-        $employee = Auth::user()->employee;
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
+
+        $employee = $user->employee;
         if (! $employee || ! $employee->hasRoleName('painter')) {
             return $this->unauthorized('Only painters can do this action.');
         }
 
-        $manufactured = $casketRequest->manufacturedCasket;
+        $mc = $casketRequest->manufacturedCasket;
+        if (! $mc) return $this->badRequest('No manufactured casket found.');
 
-        if (! $manufactured) {
-            return $this->badRequest('No manufactured casket found for this job.');
+        if ($mc->status !== ManufacturedCasket::STATUS_PAINTER_ACCEPTED) {
+            return $this->badRequest('You must accept the job before marking it done.');
         }
 
-        if (! is_null($manufactured->painted_by)) {
-            return $this->badRequest('A painter is already assigned to this casket.');
-        }
-
-        if ($manufactured->status !== 'carpented') {
-            return $this->badRequest('This casket is not ready for painting.');
-        }
-
-        $manufactured->update([
-            'status' => 'painted',
+        $mc->update([
+            'status'     => ManufacturedCasket::STATUS_PAINTED,
             'painted_by' => $employee->id,
-            'painted' => now(),
+            'painted'    => now(),
         ]);
 
         $casketRequest->load([
@@ -483,29 +556,25 @@ class ManufacturingController extends ApiController
 
     public function design(DesignRequest $request, CasketRequest $casketRequest): JsonResponse
     {
-        $employee = Auth::user()->employee;
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
+
+        $employee = $user->employee;
         if (! $employee || ! $employee->hasRoleName('designer')) {
             return $this->unauthorized('Only designers can do this action.');
         }
 
-        $manufactured = $casketRequest->manufacturedCasket;
+        $mc = $casketRequest->manufacturedCasket;
+        if (! $mc) return $this->badRequest('No manufactured casket found.');
 
-        if (! $manufactured) {
-            return $this->badRequest('No manufactured casket found for this job.');
+        if ($mc->status !== ManufacturedCasket::STATUS_DESIGNER_ACCEPTED) {
+            return $this->badRequest('You must accept the job before marking it done.');
         }
 
-        if (! is_null($manufactured->designed_by)) {
-            return $this->badRequest('A designer is already assigned to this casket.');
-        }
-
-        if ($manufactured->status !== 'painted') {
-            return $this->badRequest('This casket is not ready for design.');
-        }
-
-        $manufactured->update([
-            'status' => 'done',
+        $mc->update([
+            'status'      => ManufacturedCasket::STATUS_DONE,
             'designed_by' => $employee->id,
-            'designed' => now(),
+            'designed'    => now(),
         ]);
 
         $casketRequest->load([
@@ -519,12 +588,15 @@ class ManufacturingController extends ApiController
     }
 
     // ================================================================
-    // 8. WORKER HISTORY
+    // 9. WORKER HISTORY
     // ================================================================
 
     public function carpenterHistory(): JsonResponse
     {
-        $employee = Auth::user()->employee;
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
+
+        $employee = $user->employee;
         if (! $employee || ! $employee->hasRoleName('carpenter')) {
             return $this->unauthorized('Only carpenters can view their history.');
         }
@@ -546,7 +618,10 @@ class ManufacturingController extends ApiController
 
     public function painterHistory(): JsonResponse
     {
-        $employee = Auth::user()->employee;
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
+
+        $employee = $user->employee;
         if (! $employee || ! $employee->hasRoleName('painter')) {
             return $this->unauthorized('Only painters can view their history.');
         }
@@ -568,7 +643,10 @@ class ManufacturingController extends ApiController
 
     public function designerHistory(): JsonResponse
     {
-        $employee = Auth::user()->employee;
+        $user = Auth::user();
+        if (! $user) return $this->unauthorized('Unauthenticated.');
+
+        $employee = $user->employee;
         if (! $employee || ! $employee->hasRoleName('designer')) {
             return $this->unauthorized('Only designers can view their history.');
         }
@@ -587,4 +665,43 @@ class ManufacturingController extends ApiController
 
         return DashboardCasketResource::collection($jobs)->response();
     }
+    // ================================================================
+// 10. BULK DELETE JOB ORDERS
+// ================================================================
+
+public function bulkDestroyJobOrders(Request $request): JsonResponse
+{
+    $validated = $request->validate([
+        'ids'   => 'required|array|min:1',
+        'ids.*' => 'integer|exists:casket_requests,id',
+    ]);
+
+    $blocked = [];
+    $deleted = 0;
+
+    foreach ($validated['ids'] as $id) {
+        $casketRequest = CasketRequest::with('manufacturedCasket')->find($id);
+
+        if (! $casketRequest) {
+            continue;
+        }
+
+        $mc = $casketRequest->manufacturedCasket;
+
+        // Skip if already accepted by carpenter
+        if ($mc && ! is_null($mc->carpenter_accepted_at)) {
+            $blocked[] = $mc->serial_num;
+            continue;
+        }
+
+        $casketRequest->delete();
+        $deleted++;
+    }
+
+    return response()->json([
+        'message' => "{$deleted} job order(s) deleted.",
+        'deleted' => $deleted,
+        'blocked' => $blocked,
+    ], 200);
+}
 }

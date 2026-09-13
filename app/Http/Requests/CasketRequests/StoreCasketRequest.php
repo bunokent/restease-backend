@@ -16,9 +16,9 @@ class StoreCasketRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'type' => 'required|string|max:255',
+            'type'  => 'required|string|max:255',
             'color' => 'required|string|max:255',
-            'size' => 'required|string|max:255',
+            'size'  => 'required|string|max:255',
             'price' => 'required|numeric|min:0|max:999999.99',
         ];
     }
