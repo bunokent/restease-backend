@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\HRIS;
 
+use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Resources\RoleResource;
 use App\Models\Role;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Auth;
 
 class RoleController extends ApiController
 {
@@ -24,11 +26,18 @@ class RoleController extends ApiController
      */
     public function showRoleWithPermissions(): JsonResponse
     {
-        $rolePermissions = Role::with('permissions:id,name')->get();
+        $query = Role::with('permissions');
+        if (Auth::user()->hasRoleName(RoleName::HRPersonnel->value)) {
+            $query->whereNotIn('name', [
+                RoleName::Admin->value,
+                RoleName::HRPersonnel->value,
+            ]);
+        }
+        $roles = $query->get();
 
         return $this->ok(
             'RoleName & PermissionName fetched successfully.',
-            RoleResource::collection($rolePermissions)
+            RoleResource::collection($roles)
         );
     }
 }

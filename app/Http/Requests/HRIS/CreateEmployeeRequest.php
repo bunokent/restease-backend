@@ -29,7 +29,7 @@ class CreateEmployeeRequest extends FormRequest
             'l_name' => ['required', 'string', 'max:255'],
             'm_name' => ['required', 'string', 'max:255'],
             'sex' => ['required', 'string', 'in:male,female'],
-            'dob' => ['required', 'string', 'date_format:Y-m-d'],
+            'dob' => ['required', 'string', 'date_format:Y-m-d',  'before_or_equal:'.now()->subYears(18)->format('Y-m-d')],
             'civil_status' => ['required', 'string', Rule::in(['single', 'married', 'widowed', 'separated'])],
             'contact_number' => ['required', 'string', 'phone:PH'],
             'address' => ['required', 'string', 'max:255'],
@@ -48,6 +48,7 @@ class CreateEmployeeRequest extends FormRequest
             'm_name.required' => 'The middle name field is required.',
             'dob.required' => 'The date of birth field is required.',
             'dob.date_format' => 'The date of birth format must be YYYY-MM-DD',
+            'dob.before_or_equal' => 'Must be at least 18 years old.',
             'contact_number.phone' => 'The contact number must be valid.',
         ];
     }
