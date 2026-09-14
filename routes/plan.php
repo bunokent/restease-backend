@@ -23,11 +23,11 @@ Route::prefix('plan/client')->group(function () {
     Route::patch('/package/{id}/update', [ClientPlanController::class, 'updateClientPackage']);
 
     // ===== PAYMENT INVOICE MANAGEMENT =====
-    Route::post('/payment-invoices/create', [PlanController::class, 'createPaymentInvoice']);
-    Route::get('/payment-invoices/{id}', [PlanController::class, 'getPaymentInvoices']);
-    Route::post('/payment-invoices/{id}/process-payment', [PlanController::class, 'processPayment']);
-    Route::get('/payment-invoices/overdue', [PlanController::class, 'getOverdueInvoices']);
-    Route::get('/payment-invoices/summary/{clientId}', [PlanController::class, 'getInvoiceSummary']);
+    Route::post('/payment-invoices/create', [ClientPlanController::class, 'createPaymentInvoice']);
+    Route::get('/payment-invoices/{id}', [ClientPlanController::class, 'getPaymentInvoices']);
+    Route::post('/payment-invoices/{id}/process-payment', [ClientPlanController::class, 'processPayment']);
+    Route::get('/payment-invoices/overdue', [ClientPlanController::class, 'getOverdueInvoices']);
+    Route::get('/payment-invoices/summary/{clientId}', [ClientPlanController::class, 'getInvoiceSummary']);
 
 });
 
@@ -45,9 +45,4 @@ Route::prefix('plan/inclusion')->group(function () {
 //    Route::post('/create', [ServicePackageController::class, 'createServicePackage']);
 //    //    Route::patch('/{id}/update', [ServicePackageController::class, 'updateServicePackage']);
 //
-Route::post('/payment-invoices/create', [ClientPlanController::class, 'createPaymentInvoice']);
-Route::get('/payment-invoices/{id}', [ClientPlanController::class, 'getPaymentInvoices']);
-Route::post('/payment-invoices/{id}/process-payment', [ClientPlanController::class, 'processPayment']);
-Route::get('/payment-invoices/overdue', [ClientPlanController::class, 'getOverdueInvoices']);
-Route::get('/payment-invoices/summary/{clientId}', [ClientPlanController::class, 'getInvoiceSummary']);
 // });
