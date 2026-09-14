@@ -50,9 +50,9 @@ class JobOrderSeeder extends Seeder
 
         // Define the plan: how many jobs per status per carpenter
         $jobPlan = [
-            'pending'             => 5,   // shared, assigned to nobody
-            'carpenter_accepted'  => 2,   // per carpenter
-            'carpented'           => 3,   // per carpenter
+            'pending' => 5,   // shared, assigned to nobody
+            'carpenter_accepted' => 2,   // per carpenter
+            'carpented' => 3,   // per carpenter
         ];
 
         DB::transaction(function () use ($caskets, $carpenters, $jobPlan) {
@@ -102,10 +102,10 @@ class JobOrderSeeder extends Seeder
         $totalCompleted = $carpenters->count() * $jobPlan['carpented'];
 
         $this->command->info('✅ Job orders seeded:');
-        $this->command->info('   🟡 Shared Pending:      ' . $totalPending . ' (visible to ALL carpenters)');
-        $this->command->info('   👥 Carpenters found:    ' . $carpenters->count());
-        $this->command->info('   🔵 In Progress:         ' . $totalInProgress);
-        $this->command->info('   🟢 Completed:           ' . $totalCompleted);
+        $this->command->info('   🟡 Shared Pending:      '.$totalPending.' (visible to ALL carpenters)');
+        $this->command->info('   👥 Carpenters found:    '.$carpenters->count());
+        $this->command->info('   🔵 In Progress:         '.$totalInProgress);
+        $this->command->info('   🟢 Completed:           '.$totalCompleted);
     }
 
     /**
@@ -143,20 +143,20 @@ class JobOrderSeeder extends Seeder
     ): void {
         // Create the casket request (the order details)
         $casketRequest = CasketRequest::create([
-            'casket_id'    => $casketId,
-            'deadline'     => $this->getDeadlineFor($status),
-            'custom_size'  => $isCustom ? 'Extra Large' : null,
+            'casket_id' => $casketId,
+            'deadline' => $this->getDeadlineFor($status),
+            'custom_size' => $isCustom ? 'Extra Large' : null,
             'custom_color' => $isCustom ? 'Walnut' : null,
             'custom_price' => $isCustom ? 2500.00 : null,
-            'created_at'   => now()->subDays(rand(1, 30)),
-            'updated_at'   => now(),
+            'created_at' => now()->subDays(rand(1, 30)),
+            'updated_at' => now(),
         ]);
 
         // Generate unique serial number
-        $serialNumber = 'SN-' . strtoupper(Str::random(8));
+        $serialNumber = 'SN-'.strtoupper(Str::random(8));
 
         // Build timestamps based on status
-        $acceptedAt  = null;
+        $acceptedAt = null;
         $carpentedAt = null;
 
         if (in_array($status, ['carpenter_accepted', 'carpented'])) {
@@ -169,14 +169,14 @@ class JobOrderSeeder extends Seeder
 
         // Create the manufactured casket (the production record)
         ManufacturedCasket::create([
-            'casket_request_id'     => $casketRequest->id,
-            'serial_num'            => $serialNumber,
-            'status'                => $status,
-            'created_by'            => $assignedTo,
+            'casket_request_id' => $casketRequest->id,
+            'serial_num' => $serialNumber,
+            'status' => $status,
+            'created_by' => $assignedTo,
             'carpenter_accepted_at' => $acceptedAt,
-            'carpented'             => $carpentedAt,
-            'created_at'            => now()->subDays(rand(1, 30)),
-            'updated_at'            => now(),
+            'carpented' => $carpentedAt,
+            'created_at' => now()->subDays(rand(1, 30)),
+            'updated_at' => now(),
         ]);
     }
 
@@ -186,10 +186,10 @@ class JobOrderSeeder extends Seeder
     private function getDeadlineFor(string $status): string
     {
         return match ($status) {
-            'pending'            => now()->addDays(rand(3, 30))->format('Y-m-d'),
+            'pending' => now()->addDays(rand(3, 30))->format('Y-m-d'),
             'carpenter_accepted' => now()->addDays(rand(5, 15))->format('Y-m-d'),
-            'carpented'          => now()->addDays(30)->format('Y-m-d'),
-            default              => now()->addDays(30)->format('Y-m-d'),
+            'carpented' => now()->addDays(30)->format('Y-m-d'),
+            default => now()->addDays(30)->format('Y-m-d'),
         };
     }
 }
