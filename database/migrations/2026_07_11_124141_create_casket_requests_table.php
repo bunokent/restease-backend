@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('casket_requests', function (Blueprint $table) {
-            $table->id(); // BIGINT auto-increment
+            $table->id();
             $table->foreignId('casket_id')->constrained('caskets')->onDelete('cascade');
             $table->date('deadline');
             $table->string('custom_size')->nullable();

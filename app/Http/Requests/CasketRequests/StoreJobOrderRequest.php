@@ -17,7 +17,7 @@ class StoreJobOrderRequest extends FormRequest
     {
         return [
             'casket_id' => 'required|integer|exists:caskets,id',
-            'carpenter_id' => 'required|uuid|exists:employees,id',
+            'carpenter_id' => 'nullable|uuid|exists:employees,id',
             'painter_id' => 'nullable|uuid|exists:employees,id',
             'designer_id' => 'nullable|uuid|exists:employees,id',
             'deadline' => 'required|date|after:today',
