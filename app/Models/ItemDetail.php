@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'description',
     'stock',
     'quantity_change',
+    'rop',
     'type',
     'note',
 ])]
