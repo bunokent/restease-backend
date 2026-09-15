@@ -6,8 +6,9 @@ use App\Enums\ItemInventoryLogType;
 use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
+use App\Http\Requests\Inventory\AdjustItemInventoryLogs;
 use App\Http\Requests\Inventory\CreateItemRequest;
-use App\Http\Requests\Inventory\UpdateItemInventoryLogs;
+use App\Http\Requests\Inventory\UpdateItemRequest;
 use App\Models\Item;
 use App\Models\ItemDetail;
 use Illuminate\Http\JsonResponse;
@@ -21,32 +22,13 @@ class ItemInventoryController extends ApiController
 {
     public function index(Request $request): JsonResponse
     {
-        $sortBy = $request->query('sort-by');
-        $direction = $request->query('direction');
-
-        $validDirections = ['asc', 'desc'];
-
-        if (! in_array($direction, $validDirections)) {
-            $direction = 'asc';
-        }
-
-        $fieldMap = [
-            'name' => 'items.name',
-            'description' => 'item_details.description',
-            'stock' => 'item_details.stock',
-        ];
-
         $query = ItemDetail::with('item')
             ->join('items', 'item_details.item_id', '=', 'items.id')
             ->select('item_details.*');
 
-        if (in_array($sortBy, ['name', 'description', 'stock'])) {
-            $query->orderBy($fieldMap[$sortBy], $direction);
-        } else {
-            $query->orderBy('items.name');
-        }
+        $query->orderByDesc('item_details.stock')->orderBy('items.name');
 
-        $items = $query->paginate(12);
+        $items = $query->paginate(10);
 
         $activeRole = Auth::user()->employee->user->active_role;
         $role = $activeRole == RoleName::PropertyCustodian->value ? 'pc' : 'admin';
@@ -98,6 +80,7 @@ class ItemInventoryController extends ApiController
 
                     $item->itemDetails()->create([
                         'description' => $reqItem['description'],
+                        'rop' => $reqItem['rop'],
                     ]);
                 }
 
@@ -111,7 +94,7 @@ class ItemInventoryController extends ApiController
         return $this->created('Item created successfully.');
     }
 
-    public function update(UpdateItemInventoryLogs $request): JsonResponse
+    public function adjust(AdjustItemInventoryLogs $request): JsonResponse
     {
         $data = $request->validated();
 
@@ -161,10 +144,80 @@ class ItemInventoryController extends ApiController
         return $this->ok('Item inventory updated successfully.', $itemDetail);
     }
 
+    public function update(UpdateItemRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        if (! Str::isUuid($data['item_detail_id'])) {
+            return $this->badRequest('Item detail id invalid.');
+        }
+
+        try {
+            DB::transaction(function () use ($data) {
+                $itemDetail = ItemDetail::with('item')->find($data['item_detail_id']);
+
+                if (Item::whereRaw('LOWER(name) = ?', [strtolower($data['name'])])
+                    ->whereNot('id', $itemDetail->item->id)
+                    ->exists()) {
+                    throw new CustomValidationException('name', 'Name already exists.');
+                }
+
+                if (ItemDetail::whereRaw('LOWER(description) = ?', [strtolower($data['description'])])
+                    ->whereNot('id', $itemDetail->id)
+                    ->exists()) {
+                    throw new CustomValidationException('description', 'Description already exists.');
+                }
+
+                if ($itemDetail->description === $data['description']) {
+                    $itemDetail->update([
+                        'rop' => $data['rop'],
+                    ]);
+                } else {
+                    $itemDetail->update([
+                        'description' => trim($data['description']),
+                        'rop' => $data['rop'],
+                    ]);
+                }
+
+                if ($itemDetail->item->name === $data['name']) {
+                    $itemDetail->item()->update([
+                        'unit' => $data['unit'],
+                        'type' => $data['type'],
+                    ]);
+                } else {
+                    $itemDetail->item()->update([
+                        'name' => trim($data['name']),
+                        'type' => $data['type'],
+                        'unit' => $data['unit'],
+                    ]);
+                }
+            });
+        } catch (CustomValidationException $exception) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $exception->getField() => [$exception->getErrorMessage()],
+                ],
+            ]);
+        } catch (Throwable $throwable) {
+            \Illuminate\Log\log($throwable->getMessage());
+
+            return $this->internalServerError('Something went wrong. Please try again later.');
+        }
+
+        return $this->ok('Item inventory updated successfully.');
+    }
+
     public function getItemsName(): JsonResponse
     {
         $items = Item::orderBy('name')->get();
 
         return $this->ok('Item', $items);
+    }
+
+    public function countLowStockItems(): JsonResponse
+    {
+        $numberOfLowStocks = ItemDetail::whereColumn('rop', '>=', 'stock')->count();
+
+        return $this->ok('Low stock count fetched.', $numberOfLowStocks);
     }
 }
