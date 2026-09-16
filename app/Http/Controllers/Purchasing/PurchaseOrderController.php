@@ -425,26 +425,6 @@ class PurchaseOrderController extends ApiController
         ]);
     }
 
-    public function createIndex(HttpRequest $request): JsonResponse
-    {
-        $id = $request->query('id', '');
-
-        if (! Str::isUuid($id)) {
-            return $this->badRequest('Invalid ID format');
-        }
-
-        $req = Request::with(['requestItems' => function ($builder) {
-            $builder->where('status', 'pending');
-        }, 'requestItems.itemDetail' => function ($builder) {}])->find($id);
-
-        $suppliers = Supplier::with(['itemDetails', 'itemDetails.item'])->get();
-
-        return $this->ok('Data fetched successfully.', [
-            'request' => $req,
-            'suppliers' => $suppliers,
-        ]);
-    }
-
     public function getApprovedPO(): JsonResponse
     {
         $po = PurchaseOrder::withCount('purchaseItems')->where('status', 'approved')->get();

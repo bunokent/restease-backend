@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Purchasing;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Resources\RequestResource;
+use App\Models\PurchaseOrder;
 use App\Models\Request;
+use App\Models\Supplier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Auth;
@@ -70,5 +72,38 @@ class PurchaseRequestController extends ApiController
         $numOfPendingRequest = Request::where('status', 'pending')->count();
 
         return $this->ok('Purchase Requests fetched successfully.', $numOfPendingRequest);
+    }
+
+    public function convertToPOIndex(HttpRequest $request): JsonResponse
+    {
+        $id = $request->query('id', '');
+
+        if (empty($id) || ! Str::isUuid($id)) {
+            return $this->badRequest('Invalid ID format');
+        }
+
+        $req = Request::with(['requestItems' => function ($builder) {
+            $builder->where('status', 'pending');
+        }, 'requestItems.itemDetail', 'requestItems.itemDetail.item'])->find($id);
+
+        $suppliers = Supplier::with(['itemDetails', 'itemDetails.item'])->get();
+
+        return $this->ok('Data fetched successfully.', [
+            'request' => $req,
+            'suppliers' => $suppliers,
+        ]);
+    }
+
+    public function getDraftPOs(HttpRequest $request): JsonResponse
+    {
+        $id = $request->query('id', '');
+
+        if (empty($id) || ! Str::isUuid($id)) {
+            return $this->badRequest('Invalid ID format');
+        }
+
+        $purchaseOrder = PurchaseOrder::where('supplier_id', $id)->where('status', 'draft')->get();
+
+        return $this->ok('Data fetched successfully.', $purchaseOrder);
     }
 }
