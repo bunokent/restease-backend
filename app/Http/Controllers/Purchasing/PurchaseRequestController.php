@@ -64,4 +64,11 @@ class PurchaseRequestController extends ApiController
 
         return $this->ok('Purchase Requests fetched successfully.', $requests);
     }
+
+    public function countPendingRequests(): JsonResponse
+    {
+        $numOfPendingRequest = Request::where('status', 'pending')->count();
+
+        return $this->ok('Purchase Requests fetched successfully.', $numOfPendingRequest);
+    }
 }

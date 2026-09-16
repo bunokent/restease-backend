@@ -44,6 +44,7 @@ Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () 
 Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function () {
     Route::get('/', [PurchaseRequestController::class, 'index']);
     Route::get('/pending', [PurchaseRequestController::class, 'getPendingRequests']);
+    Route::get('/pending-count', [PurchaseRequestController::class, 'countPendingRequests']);
     Route::get('/{id}', [PurchaseRequestController::class, 'show']);
 });
 
