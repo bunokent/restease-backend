@@ -45,6 +45,7 @@ return new class extends Migration
         Schema::create('purchase_request_items', function (Blueprint $table) {
             $table->foreignId('purchase_item_id')->constrained()->cascadeOnDelete();
             $table->foreignId('request_item_id')->constrained()->cascadeOnDelete();
+            $table->decimal('quantity');
 
             $table->primary(['purchase_item_id', 'request_item_id']);
         });
