@@ -24,7 +24,16 @@ class AnnouncementResource extends JsonResource
             'expiry_date' => $this->expiry_date,
             'status' => $this->status,
             'status_label' => ucwords(str_replace('_', ' ', $this->status)),
+            'is_global' => $this->is_global,
             'is_pinned' => $this->is_pinned,
+            'roles' => $this->whenLoaded('roles', function () {
+                return $this->roles->map(function ($role) {
+                    return [
+                        'id' => $role->id,
+                        'name' => $role->name,
+                    ];
+                });
+            }),
         ];
     }
 }

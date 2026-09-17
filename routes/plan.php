@@ -1,12 +1,8 @@
 <?php
 
 use App\Http\Controllers\PlanManagement\ClientPlanController;
-use App\Http\Controllers\PlanManagement\InclusionController;
-use App\Http\Controllers\PlanManagement\ServicePackageController;
 
-Route::prefix('plan/service-package')->group(function () {
-    Route::get('/', [ClientPlanController::class, 'index']);
-});
+//
 
 /**
  * ★─────── Plan Subscription Management ───────★
@@ -30,19 +26,3 @@ Route::prefix('plan/client')->group(function () {
     Route::get('/payment-invoices/summary/{clientId}', [ClientPlanController::class, 'getInvoiceSummary']);
 
 });
-
-//   INCLUSIONS MANAGEMENT
-Route::prefix('plan/inclusion')->group(function () {
-    Route::get('/', [InclusionController::class, 'index']);
-    Route::post('/create', [InclusionController::class, 'createInclusion']);
-    Route::patch('/{id}/update', [InclusionController::class, 'updateInclusion']);
-    Route::delete('/{id}/delete', [InclusionController::class, 'deleteInclusion']); // temp lang, inclusions doesnt have status yet
-});
-
-//    SERVICE PACKAGE MANAGEMENT
-// Route::prefix('plan/service-package')->group(function () {
-//    Route::get('/', [ServicePackageController::class, 'index']);
-//    Route::post('/create', [ServicePackageController::class, 'createServicePackage']);
-//    //    Route::patch('/{id}/update', [ServicePackageController::class, 'updateServicePackage']);
-//
-// });

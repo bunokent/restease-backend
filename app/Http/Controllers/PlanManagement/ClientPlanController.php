@@ -40,22 +40,22 @@ class ClientPlanController extends ApiController
     /**
      * ======== SERVICE PACKAGE MANAGEMENT ========
      */
-    public function index(): JsonResponse
-    {
-        try {
-            $servicePackages = ServicePackage::with(['casket', 'inclusions'])->get();
-
-            return $this->ok('Service packages fetched successfully',
-                ServicePackageResource::collection($servicePackages)
-            );
-        } catch (Throwable $e) {
-            return $this->dump('Failed to fetch service packages: '.$e->getMessage());
-        }
-    }
-
-    /**
-     * ===== CLIENT DATA MANAGEMENT =====
-     **/
+    //    public function index(): JsonResponse   ## moved at ServicePackageController
+    //    {
+    //        try {
+    //            $servicePackages = ServicePackage::with(['casket', 'inclusions'])->get();
+    //
+    //            return $this->ok('Service packages fetched successfully',
+    //                ServicePackageResource::collection($servicePackages)
+    //            );
+    //        } catch (Throwable $e) {
+    //            return $this->dump('Failed to fetch service packages: '.$e->getMessage());
+    //        }
+    //    }
+    //
+    //    /**
+    //     * ===== CLIENT DATA MANAGEMENT =====
+    //     **/
 
     // Get All Clients
     public function getClients(Request $request): JsonResponse
@@ -253,6 +253,69 @@ class ClientPlanController extends ApiController
     }
 
     // Update Client Data
+
+    /**
+     * Calculate amount per installment
+     */
+    private function calculateAmountPerInstallment(float $totalAmount, string $modeOfPayment, ?int $installmentTerm): ?float
+    {
+        // If one_time_payment, no installments
+        if ($modeOfPayment === 'one_time_payment') {
+            return null;
+        }
+
+        // If no installment term provided, default to 1
+        $term = $installmentTerm ?? 1;
+
+        // Calculate total number of installments
+        $totalInstallments = $this->calculateTotalInstallments($modeOfPayment, $term);
+
+        // Calculate amount per installment (rounded to 2 decimal places)
+        return round($totalAmount / $totalInstallments, 2);
+    }
+
+    // Update Client Status
+
+    /**
+     * Calculate total installments based on payment mode and term
+     */
+    private function calculateTotalInstallments(string $modeOfPayment, int $termInYears): int
+    {
+        return match ($modeOfPayment) {
+            'monthly' => $termInYears * 12,
+            'quarterly' => $termInYears * 4,
+            'annually' => $termInYears,
+            'one_time_payment' => 1,
+            default => 1,
+        };
+    }
+
+    /**
+     * Calculate payment end date based on payment start date and payment terms
+     */
+    private function calculatePaymentEndDate(string $paymentStartDate, string $modeOfPayment, ?int $installmentTerm): string
+    {
+        $startDate = Carbon::parse($paymentStartDate);
+
+        // If one_time_payment, payment ends after 1 month
+        if ($modeOfPayment === 'one_time_payment') {
+            return $startDate->copy()->addMonth()->toDateString();
+        }
+
+        // For installment payments, calculate based on term
+        $term = $installmentTerm ?? 1;
+        $termInMonths = match ($modeOfPayment) {
+            'monthly' => $term * 12,
+            'quarterly' => $term * 12,
+            'annually' => $term * 12,
+            default => 12,
+        };
+
+        return $startDate->addMonths($termInMonths)->toDateString();
+    }
+
+    // Update client package and beneficiaries
+
     public function updateClient(int $id,
         UpdateClientRequest $request,
         GenerateToken $generateToken,
@@ -339,7 +402,8 @@ class ClientPlanController extends ApiController
         }
     }
 
-    // Update Client Status
+    // Update beneficiaries for a package detail
+
     public function updateClientStatus(int $id, string $status): JsonResponse
     {
         try {
@@ -366,6 +430,11 @@ class ClientPlanController extends ApiController
         }
     }
 
+    /**
+     * ===== PAYMENT INVOICE MANAGEMENT =====
+     **/
+
+    // Create Payment Invoice (Manual by Admin)
     /**
      * ===== CLIENT PACKAGE MANAGEMENT =====
      **/
@@ -453,7 +522,8 @@ class ClientPlanController extends ApiController
         }
     }
 
-    // Update client package and beneficiaries
+    // Process Payment for an Invoice
+
     public function updateClientPackage(int $packageId, UpdateClientPackageRequest $request): JsonResponse
     {
         $packageData = $request->validated();
@@ -559,7 +629,8 @@ class ClientPlanController extends ApiController
         }
     }
 
-    // Update beneficiaries for a package detail
+    // Get Payment Invoices for a Client Package Detail
+
     private function updateBeneficiaries($packageDetail, array $beneficiariesData): void
     {
         // Get existing beneficiary IDs
@@ -603,11 +674,8 @@ class ClientPlanController extends ApiController
         }
     }
 
-    /**
-     * ===== PAYMENT INVOICE MANAGEMENT =====
-     **/
+    // Get Overdue Invoices
 
-    // Create Payment Invoice (Manual by Admin)
     public function createPaymentInvoice(CreatePaymentInvoiceRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -673,7 +741,8 @@ class ClientPlanController extends ApiController
         }
     }
 
-    // Process Payment for an Invoice
+    // Get Invoice Summary for Client
+
     public function processPayment(int $id, ProcessPaymentRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -722,7 +791,28 @@ class ClientPlanController extends ApiController
         }
     }
 
-    // Get Payment Invoices for a Client Package Detail
+    /**
+     * ===== HELPER METHODS =====
+     **/
+
+    /**
+     *  Update payment status based on total paid
+     */
+    private function updatePaymentStatus(ClientPackageDetail $detail): void
+    {
+        $totalPaid = $detail->paymentInvoices()->sum('amount_paid');
+        $totalDue = $detail->total_amount;
+
+        if ($totalPaid >= $totalDue) {
+            $detail->payment_status = 'fully_paid';
+        } elseif ($totalPaid > 0) {
+            $detail->payment_status = 'partial';
+        } else {
+            $detail->payment_status = 'pending';
+        }
+        $detail->save();
+    }
+
     public function getPaymentInvoices(int $clientPackageDetailId): JsonResponse
     {
         try {
@@ -738,7 +828,6 @@ class ClientPlanController extends ApiController
         }
     }
 
-    // Get Overdue Invoices
     public function getOverdueInvoices(Request $request): JsonResponse
     {
         try {
@@ -761,7 +850,6 @@ class ClientPlanController extends ApiController
         }
     }
 
-    // Get Invoice Summary for Client
     public function getInvoiceSummary(int $clientId): JsonResponse
     {
         try {
@@ -802,85 +890,5 @@ class ClientPlanController extends ApiController
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch invoice summary: '.$e->getMessage());
         }
-    }
-
-    /**
-     * ===== HELPER METHODS =====
-     **/
-
-    /**
-     * Calculate amount per installment
-     */
-    private function calculateAmountPerInstallment(float $totalAmount, string $modeOfPayment, ?int $installmentTerm): ?float
-    {
-        // If one_time_payment, no installments
-        if ($modeOfPayment === 'one_time_payment') {
-            return null;
-        }
-
-        // If no installment term provided, default to 1
-        $term = $installmentTerm ?? 1;
-
-        // Calculate total number of installments
-        $totalInstallments = $this->calculateTotalInstallments($modeOfPayment, $term);
-
-        // Calculate amount per installment (rounded to 2 decimal places)
-        return round($totalAmount / $totalInstallments, 2);
-    }
-
-    /**
-     * Calculate total installments based on payment mode and term
-     */
-    private function calculateTotalInstallments(string $modeOfPayment, int $termInYears): int
-    {
-        return match ($modeOfPayment) {
-            'monthly' => $termInYears * 12,
-            'quarterly' => $termInYears * 4,
-            'annually' => $termInYears,
-            'one_time_payment' => 1,
-            default => 1,
-        };
-    }
-
-    /**
-     * Calculate payment end date based on payment start date and payment terms
-     */
-    private function calculatePaymentEndDate(string $paymentStartDate, string $modeOfPayment, ?int $installmentTerm): string
-    {
-        $startDate = Carbon::parse($paymentStartDate);
-
-        // If one_time_payment, payment ends after 1 month
-        if ($modeOfPayment === 'one_time_payment') {
-            return $startDate->copy()->addMonth()->toDateString();
-        }
-
-        // For installment payments, calculate based on term
-        $term = $installmentTerm ?? 1;
-        $termInMonths = match ($modeOfPayment) {
-            'monthly' => $term * 12,
-            'quarterly' => $term * 12,
-            'annually' => $term * 12,
-            default => 12,
-        };
-
-        return $startDate->addMonths($termInMonths)->toDateString();
-    }
-
-    /**
-     *  Update payment status based on total paid
-     */
-    private function updatePaymentStatus(ClientPackageDetail $detail): void
-    {
-        $totalPaid = $detail->paymentInvoices()->sum('amount_paid');
-        $totalDue = $detail->total_amount;
-
-        if ($totalPaid >= $totalDue) {
-            $detail->payment_status = 'fully_paid';
-        } elseif ($totalPaid > 0) {
-            $detail->payment_status = 'partial';
-        } else {
-            $detail->payment_status = 'pending';
-        }
-        $detail->save();
     }
 }

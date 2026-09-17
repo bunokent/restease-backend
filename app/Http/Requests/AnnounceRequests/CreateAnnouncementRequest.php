@@ -24,13 +24,25 @@ class CreateAnnouncementRequest extends FormRequest
     {
         return [
             'title' => ['required', 'string', 'max:255'],
-            'content' => ['required','string'],
-            'type' => ['required', 'string', 'in:general,special_offer,update,event,'],
-            'publish_date' => ['required', 'date_format:Y-m-d H:i:s'],
-            'expiry_date' => ['required', 'date_format:Y-m-d H:i:s', 'after:publish_date'],
-            'status' => ['required', 'string', 'in:draft,active,archived'],
-            'is_pinned' => ['required', 'boolean'],
-            
+            'content' => ['required', 'string'],
+            'type' => ['required', 'in:general,special_offer,update,event'],
+            'publish_date' => ['required', 'date'],
+            'expiry_date' => ['required', 'date', 'after_or_equal:publish_date'],
+            'status' => ['sometimes', 'in:draft,active,archived'],
+            'is_global' => ['sometimes', 'boolean'],
+            'is_pinned' => ['sometimes', 'boolean'],
+
+            'role_ids' => [
+                'sometimes',
+                'array',
+                function ($attribute, $value, $fail) {
+                    // If not global, roles are required
+                    if (! $this->boolean('is_global') && empty($value)) {
+                        $fail('At least one role must be selected when the announcement is not global.');
+                    }
+                },
+            ],
+            'role_ids.*' => ['exists:roles,id'],
         ];
     }
 }
