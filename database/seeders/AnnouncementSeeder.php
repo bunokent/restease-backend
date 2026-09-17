@@ -2,6 +2,8 @@
 
 namespace Database\Seeders;
 
+use App\Models\Announcement;
+use App\Models\Role;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -15,135 +17,376 @@ class AnnouncementSeeder extends Seeder
     {
         $now = Carbon::now();
 
+        // Fetch available roles
+        $adminRole = Role::where('name', 'admin')->first();
+        $hrPersonnelRole = Role::where('name', 'hr_personnel')->first();
+        $frontdeskRole = Role::where('name', 'frontdesk')->first();
+        $propertyCustodianRole = Role::where('name', 'property_custodian')->first();
+        $carpenterRole = Role::where('name', 'carpenter')->first();
+        $painterRole = Role::where('name', 'painter')->first();
+        $designerRole = Role::where('name', 'designer')->first();
+        $driverRole = Role::where('name', 'driver')->first();
+        $riderRole = Role::where('name', 'rider')->first();
+        $clientRole = Role::where('name', 'client')->first();
+
         $announcements = [
-            // Active Announcements
+
+            // ==========================================
+            // GLOBAL ANNOUNCEMENTS
+            // ==========================================
             [
-                'title' => 'Holiday Office Hours',
-                'content' => 'Please be advised that our office will be closed on December 24-26 and December 31 - January 1 in observance of the holidays. We will resume normal operations on January 2. For urgent matters, please contact our emergency hotline.',
-                'type' => 'general',
-                'publish_date' => Carbon::now()->subDays(2),
-                'expiry_date' => Carbon::now()->addDays(10),
-                'status' => 'active',
-                'is_pinned' => true,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ],
-            [
-                'title' => 'New Staff Member: Welcome Dr. Sarah Johnson',
-                'content' => 'We are pleased to announce that Dr. Sarah Johnson has joined our team as a Senior Funeral Director. Dr. Johnson brings over 15 years of experience in funeral services and a deep commitment to compassionate care. She will be available for consultations starting next week. Please join us in welcoming her to the St. William family.',
-                'type' => 'general',
-                'publish_date' => Carbon::now()->subDays(5),
-                'expiry_date' => Carbon::now()->addDays(25),
-                'status' => 'active',
-                'is_pinned' => false,
-                'created_at' => $now->subDays(5),
-                'updated_at' => $now->subDays(5),
-            ],
-            [
-                'title' => 'Special Offer: Pre-Planning Consultation',
-                'content' => "This month only, we're offering a 20% discount on all pre-planning funeral arrangements. Schedule your consultation today and secure peace of mind for your family. Use code 'PREPLAN2024' when booking. Offer valid until November 30, 2024.",
-                'type' => 'special_offer',
-                'publish_date' => Carbon::now()->subDays(3),
-                'expiry_date' => Carbon::now()->addDays(20),
-                'status' => 'active',
-                'is_pinned' => false,
-                'created_at' => $now->subDays(3),
-                'updated_at' => $now->subDays(3),
-            ],
-            [
-                'title' => 'New Location: Branch Opening in Cambridge',
-                'content' => 'We are thrilled to announce the opening of our new branch location at 456 Main Street, Cambridge. This expansion allows us to better serve families in the Cambridge and surrounding areas. Grand opening ceremony will be held on November 15, 2024 at 10:00 AM. All are welcome to attend.',
-                'type' => 'event',
-                'publish_date' => Carbon::now()->subDays(1),
-                'expiry_date' => Carbon::now()->addDays(30),
-                'status' => 'active',
-                'is_pinned' => true,
-                'created_at' => $now->subDays(1),
-                'updated_at' => $now->subDays(1),
-            ],
-            [
-                'title' => 'System Maintenance Notice',
-                'content' => 'Our website and client portal will be undergoing scheduled maintenance on November 20, 2024 from 2:00 AM to 6:00 AM EST. During this time, online services may be temporarily unavailable. We apologize for any inconvenience and appreciate your understanding.',
-                'type' => 'update',
-                'publish_date' => Carbon::now()->subDays(4),
-                'expiry_date' => Carbon::now()->addDays(5),
-                'status' => 'active',
-                'is_pinned' => false,
-                'created_at' => $now->subDays(4),
-                'updated_at' => $now->subDays(4),
-            ],
-            [
-                'title' => 'New Grief Support Group Program',
-                'content' => 'We are launching a new grief support group program starting December 1, 2024. The program will include weekly group sessions and one-on-one counseling for those who have lost loved ones. Sessions will be held every Wednesday at 7:00 PM in our main facility. Registration is now open.',
-                'type' => 'update',
-                'publish_date' => Carbon::now()->subDays(2),
-                'expiry_date' => Carbon::now()->addDays(45),
-                'status' => 'active',
-                'is_pinned' => false,
-                'created_at' => $now->subDays(2),
-                'updated_at' => $now->subDays(2),
+                'data' => [
+                    'title' => 'Holiday Office Hours',
+                    'content' => 'Please be advised that our office will be closed during the holidays. We will resume normal operations after the holiday period. For urgent matters, please contact our office.',
+                    'type' => 'general',
+                    'publish_date' => $now->copy()->subDays(2),
+                    'expiry_date' => $now->copy()->addDays(10),
+                    'status' => 'active',
+                    'is_global' => true,
+                    'is_pinned' => true,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ],
+                'roles' => [],
             ],
 
-            // Draft Announcements
             [
-                'title' => 'Upcoming Training Sessions for Staff',
-                'content' => 'All staff members are required to attend the upcoming training sessions on grief counseling and family support. Sessions will be held on November 25-26, 2024. Please register with HR by November 20, 2024.',
-                'type' => 'update',
-                'publish_date' => Carbon::now()->addDays(3),
-                'expiry_date' => Carbon::now()->addDays(20),
-                'status' => 'draft',
-                'is_pinned' => false,
-                'created_at' => $now->subHours(2),
-                'updated_at' => $now->subHours(2),
-            ],
-            [
-                'title' => 'Year in Review: 2024 Achievements',
-                'content' => 'As we approach the end of 2024, we reflect on our achievements and milestones. This year, we served over 500 families, opened a new location, and introduced new services. Thank you to our dedicated staff for making this possible.',
-                'type' => 'general',
-                'publish_date' => Carbon::now()->addDays(10),
-                'expiry_date' => Carbon::now()->addDays(60),
-                'status' => 'draft',
-                'is_pinned' => false,
-                'created_at' => $now->subDay(),
-                'updated_at' => $now->subDay(),
+                'data' => [
+                    'title' => 'Funeral Service Information',
+                    'content' => 'St. William Funeral Homes provides funeral arrangements, casket options, funeral packages, transportation, and related services. Please contact our front desk for more information.',
+                    'type' => 'general',
+                    'publish_date' => $now->copy()->subDays(5),
+                    'expiry_date' => $now->copy()->addDays(25),
+                    'status' => 'active',
+                    'is_global' => true,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDays(5),
+                    'updated_at' => $now->copy()->subDays(5),
+                ],
+                'roles' => [],
             ],
 
-            // Archived Announcements
             [
-                'title' => 'Memorial Day Service Times',
-                'content' => 'Special Memorial Day services will be held on May 27, 2024 at 10:00 AM and 2:00 PM. Please RSVP by May 20, 2024 to ensure seating. All are welcome to attend and honor the memories of our loved ones.',
-                'type' => 'event',
-                'publish_date' => Carbon::now()->subDays(100),
-                'expiry_date' => Carbon::now()->subDays(30),
-                'status' => 'archived',
-                'is_pinned' => false,
-                'created_at' => $now->subDays(100),
-                'updated_at' => $now->subDays(30),
+                'data' => [
+                    'title' => 'Pre-Planning Funeral Services',
+                    'content' => 'Families may inquire about pre-planning funeral arrangements, available funeral packages, casket designs, inclusions, and pricing. Please contact the front desk for assistance.',
+                    'type' => 'special_offer',
+                    'publish_date' => $now->copy()->subDays(3),
+                    'expiry_date' => $now->copy()->addDays(20),
+                    'status' => 'active',
+                    'is_global' => true,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDays(3),
+                    'updated_at' => $now->copy()->subDays(3),
+                ],
+                'roles' => [],
             ],
+
             [
-                'title' => 'Summer Office Hours Announcement',
-                'content' => 'During the summer months (June - August), our office hours will be Monday to Friday 8:00 AM - 6:00 PM. Saturday appointments are available by request. Regular hours will resume in September.',
-                'type' => 'general',
-                'publish_date' => Carbon::now()->subDays(80),
-                'expiry_date' => Carbon::now()->subDays(20),
-                'status' => 'archived',
-                'is_pinned' => false,
-                'created_at' => $now->subDays(80),
-                'updated_at' => $now->subDays(20),
+                'data' => [
+                    'title' => 'System Maintenance Notice',
+                    'content' => 'The RestEase system may undergo scheduled maintenance. During maintenance, some system functions may be temporarily unavailable.',
+                    'type' => 'update',
+                    'publish_date' => $now->copy()->subDays(4),
+                    'expiry_date' => $now->copy()->addDays(5),
+                    'status' => 'active',
+                    'is_global' => true,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDays(4),
+                    'updated_at' => $now->copy()->subDays(4),
+                ],
+                'roles' => [],
             ],
+
+            // ==========================================
+            // ADMIN
+            // ==========================================
             [
-                'title' => 'Past Event: Community Memorial Service',
-                'content' => 'Thank you to everyone who attended our annual community memorial service on September 15, 2024. We appreciate your continued support and trust. Photos from the event are available in our gallery.',
-                'type' => 'event',
-                'publish_date' => Carbon::now()->subDays(40),
-                'expiry_date' => Carbon::now()->subDays(10),
-                'status' => 'archived',
-                'is_pinned' => false,
-                'created_at' => $now->subDays(40),
-                'updated_at' => $now->subDays(10),
+                'data' => [
+                    'title' => 'Admin System Update',
+                    'content' => 'Administrators can now review announcements, manage employee information, monitor requests, and access system reports through the administrative dashboard.',
+                    'type' => 'update',
+                    'publish_date' => $now->copy()->subDays(1),
+                    'expiry_date' => $now->copy()->addDays(14),
+                    'status' => 'active',
+                    'is_global' => false,
+                    'is_pinned' => true,
+                    'created_at' => $now->copy()->subDay(),
+                    'updated_at' => $now->copy()->subDay(),
+                ],
+                'roles' => $adminRole ? [$adminRole->id] : [],
+            ],
+
+            // ==========================================
+            // HR PERSONNEL
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Employee Records Review',
+                    'content' => 'HR personnel are reminded to review employee profiles and ensure that employee information remains accurate and up to date.',
+                    'type' => 'update',
+                    'publish_date' => $now->copy()->subDays(2),
+                    'expiry_date' => $now->copy()->addDays(21),
+                    'status' => 'active',
+                    'is_global' => false,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDays(2),
+                    'updated_at' => $now->copy()->subDays(2),
+                ],
+                'roles' => $hrPersonnelRole ? [$hrPersonnelRole->id] : [],
+            ],
+
+            // ==========================================
+            // FRONT DESK
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Front Desk Service Reminder',
+                    'content' => 'Front desk personnel should ensure that client inquiries, funeral service requests, and case information are properly recorded and updated in the system.',
+                    'type' => 'general',
+                    'publish_date' => $now->copy()->subDays(3),
+                    'expiry_date' => $now->copy()->addDays(30),
+                    'status' => 'active',
+                    'is_global' => false,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDays(3),
+                    'updated_at' => $now->copy()->subDays(3),
+                ],
+                'roles' => $frontdeskRole ? [$frontdeskRole->id] : [],
+            ],
+
+            // ==========================================
+            // PROPERTY CUSTODIAN
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Inventory Monitoring Reminder',
+                    'content' => 'Property custodians are reminded to regularly review inventory materials and supplies and ensure that stock records are properly maintained.',
+                    'type' => 'update',
+                    'publish_date' => $now->copy()->subDays(2),
+                    'expiry_date' => $now->copy()->addDays(30),
+                    'status' => 'active',
+                    'is_global' => false,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDays(2),
+                    'updated_at' => $now->copy()->subDays(2),
+                ],
+                'roles' => $propertyCustodianRole ? [$propertyCustodianRole->id] : [],
+            ],
+
+            // ==========================================
+            // CARPENTER
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Casket Production Schedule',
+                    'content' => 'Carpenters are reminded to review assigned casket production requests and update production progress through the system.',
+                    'type' => 'update',
+                    'publish_date' => $now->copy()->subDays(1),
+                    'expiry_date' => $now->copy()->addDays(14),
+                    'status' => 'active',
+                    'is_global' => false,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDay(),
+                    'updated_at' => $now->copy()->subDay(),
+                ],
+                'roles' => $carpenterRole ? [$carpenterRole->id] : [],
+            ],
+
+            // ==========================================
+            // PAINTER
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Casket Finishing Assignments',
+                    'content' => 'Painters should review their assigned casket finishing tasks and update the production status once work has been completed.',
+                    'type' => 'update',
+                    'publish_date' => $now->copy()->subDays(2),
+                    'expiry_date' => $now->copy()->addDays(14),
+                    'status' => 'active',
+                    'is_global' => false,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDays(2),
+                    'updated_at' => $now->copy()->subDays(2),
+                ],
+                'roles' => $painterRole ? [$painterRole->id] : [],
+            ],
+
+            // ==========================================
+            // DESIGNER
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Casket Design Requests',
+                    'content' => 'Designers are reminded to review assigned casket design requests and coordinate with the production team regarding design specifications.',
+                    'type' => 'update',
+                    'publish_date' => $now->copy()->subDays(2),
+                    'expiry_date' => $now->copy()->addDays(14),
+                    'status' => 'active',
+                    'is_global' => false,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDays(2),
+                    'updated_at' => $now->copy()->subDays(2),
+                ],
+                'roles' => $designerRole ? [$designerRole->id] : [],
+            ],
+
+            // ==========================================
+            // DRIVER
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Transport Schedule Reminder',
+                    'content' => 'Drivers are reminded to review assigned transport schedules and ensure that pickup and delivery assignments are completed according to the scheduled time.',
+                    'type' => 'general',
+                    'publish_date' => $now->copy()->subDays(1),
+                    'expiry_date' => $now->copy()->addDays(14),
+                    'status' => 'active',
+                    'is_global' => false,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDay(),
+                    'updated_at' => $now->copy()->subDay(),
+                ],
+                'roles' => $driverRole ? [$driverRole->id] : [],
+            ],
+
+            // ==========================================
+            // RIDER
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Delivery Assignment Reminder',
+                    'content' => 'Riders are reminded to review their assigned deliveries and submit the required proof of delivery after completing each assignment.',
+                    'type' => 'general',
+                    'publish_date' => $now->copy()->subDays(1),
+                    'expiry_date' => $now->copy()->addDays(14),
+                    'status' => 'active',
+                    'is_global' => false,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDay(),
+                    'updated_at' => $now->copy()->subDay(),
+                ],
+                'roles' => $riderRole ? [$riderRole->id] : [],
+            ],
+
+            // ==========================================
+            // CLIENT
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Funeral Packages and Casket Information',
+                    'content' => 'Clients may review available funeral packages, casket designs, inclusions, and pricing information through the information dissemination section.',
+                    'type' => 'general',
+                    'publish_date' => $now->copy()->subDays(2),
+                    'expiry_date' => $now->copy()->addDays(30),
+                    'status' => 'active',
+                    'is_global' => false,
+                    'is_pinned' => true,
+                    'created_at' => $now->copy()->subDays(2),
+                    'updated_at' => $now->copy()->subDays(2),
+                ],
+                'roles' => $clientRole ? [$clientRole->id] : [],
+            ],
+
+            // ==========================================
+            // MULTIPLE ROLES
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Operations Coordination Reminder',
+                    'content' => 'Personnel involved in funeral operations should coordinate case management, inventory, production, transportation, and scheduling activities through the RestEase system.',
+                    'type' => 'general',
+                    'publish_date' => $now->copy()->subDays(1),
+                    'expiry_date' => $now->copy()->addDays(21),
+                    'status' => 'active',
+                    'is_global' => false,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDay(),
+                    'updated_at' => $now->copy()->subDay(),
+                ],
+                'roles' => array_filter([
+                    $frontdeskRole?->id,
+                    $propertyCustodianRole?->id,
+                    $driverRole?->id,
+                    $riderRole?->id,
+                ]),
+            ],
+
+            // ==========================================
+            // DRAFT
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Upcoming Staff Training',
+                    'content' => 'Upcoming training sessions will cover proper use of the RestEase system, request management, scheduling, inventory monitoring, and operational procedures.',
+                    'type' => 'event',
+                    'publish_date' => $now->copy()->addDays(3),
+                    'expiry_date' => $now->copy()->addDays(20),
+                    'status' => 'draft',
+                    'is_global' => false,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subHours(2),
+                    'updated_at' => $now->copy()->subHours(2),
+                ],
+                'roles' => array_filter([
+                    $hrPersonnelRole?->id,
+                    $frontdeskRole?->id,
+                    $propertyCustodianRole?->id,
+                    $carpenterRole?->id,
+                    $painterRole?->id,
+                    $designerRole?->id,
+                    $driverRole?->id,
+                    $riderRole?->id,
+                ]),
+            ],
+
+            // ==========================================
+            // ARCHIVED
+            // ==========================================
+            [
+                'data' => [
+                    'title' => 'Previous System Maintenance',
+                    'content' => 'The previously scheduled RestEase system maintenance has been completed. Normal system operations have resumed.',
+                    'type' => 'update',
+                    'publish_date' => $now->copy()->subDays(100),
+                    'expiry_date' => $now->copy()->subDays(30),
+                    'status' => 'archived',
+                    'is_global' => true,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDays(100),
+                    'updated_at' => $now->copy()->subDays(30),
+                ],
+                'roles' => [],
+            ],
+
+            [
+                'data' => [
+                    'title' => 'Previous Funeral Service Information',
+                    'content' => 'This announcement contains information from a previous funeral service information campaign.',
+                    'type' => 'general',
+                    'publish_date' => $now->copy()->subDays(80),
+                    'expiry_date' => $now->copy()->subDays(20),
+                    'status' => 'archived',
+                    'is_global' => true,
+                    'is_pinned' => false,
+                    'created_at' => $now->copy()->subDays(80),
+                    'updated_at' => $now->copy()->subDays(20),
+                ],
+                'roles' => [],
             ],
         ];
 
-        DB::table('announcements')->insert($announcements);
+        DB::transaction(function () use ($announcements) {
+            foreach ($announcements as $item) {
+                $announcement = Announcement::create($item['data']);
+
+                if (! empty($item['roles'])) {
+                    $announcement->roles()->sync($item['roles']);
+                }
+            }
+        });
+
+        $this->command->info('Announcements seeded successfully!');
+        $this->command->info('Total: '.count($announcements).' announcements');
     }
 }

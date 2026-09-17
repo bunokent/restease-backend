@@ -24,11 +24,22 @@ return new class extends Migration
 
             $table->enum('status', ['draft', 'active', 'archived'])
                 ->default('draft');
-
-
+            $table->boolean('is_global')->default(false);
             $table->boolean('is_pinned')->default(false);
 
             $table->timestamps();
+        });
+
+        Schema::create('announcement_roles', function (Blueprint $table) {
+            $table->foreignId('announcement_id')
+                ->constrained()
+                ->cascadeOnDelete();
+
+            $table->foreignId('role_id')
+                ->constrained()
+                ->cascadeOnDelete();
+
+            $table->primary(['announcement_id', 'role_id']);
         });
     }
 
