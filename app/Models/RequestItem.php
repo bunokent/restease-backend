@@ -18,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'reason',
     'needed_at',
     'created_at',
+    'image_path',
+    'image_url',
 ])]
 
 #[WithoutTimestamps]

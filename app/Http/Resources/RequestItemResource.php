@@ -18,6 +18,8 @@ class RequestItemResource extends JsonResource
             'reason' => $this->reason,
             'needed_at' => $this->needed_at,
             'created_at' => $this->created_at,
+            'image_path' => $this->image_path,
+            'image_url' => $this->image_url,
 
             // Nested detail (matches frontend's `item` field)
             'item' => $this->whenLoaded(

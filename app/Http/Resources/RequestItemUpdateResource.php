@@ -18,6 +18,7 @@ class RequestItemUpdateResource extends JsonResource
             'reason' => $this->reason,
             'needed_at' => $this->needed_at,
             'created_at' => $this->created_at,
+            'image_path' => $this->image_path,
 
             // Nested detail description (used by the history timeline)
             'item_detail_description' => $this->whenLoaded(

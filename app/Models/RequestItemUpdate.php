@@ -16,6 +16,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'reason',
     'needed_at',
     'created_at',
+    'image_path',
+    'image_url',
 ])]
 #[WithoutTimestamps]
 class RequestItemUpdate extends Model

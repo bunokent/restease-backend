@@ -74,6 +74,9 @@ class UpdateRequestItemRequest extends FormRequest
                 'date',
                 'after_or_equal:today',
             ],
+
+            'image' => ['sometimes', 'image', 'mimes:jpeg,png,jpg', 'max:5120'],
+            'remove_image' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -102,6 +105,9 @@ class UpdateRequestItemRequest extends FormRequest
 
             'needed_at.date' => 'Needed by must be a valid date.',
             'needed_at.after_or_equal' => 'Needed by must be today or a future date.',
+
+            'items.*.image.mimes' => 'The image must be a file of type: jpg, jpeg, png.',
+            'items.*.image.max' => 'The image must not be greater than 5MB.',
         ];
     }
 }

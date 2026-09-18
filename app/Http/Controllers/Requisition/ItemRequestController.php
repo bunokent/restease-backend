@@ -18,6 +18,7 @@ use App\Models\RequestItemUpdate;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -100,7 +101,7 @@ class ItemRequestController extends ApiController
         try {
             $requisition = null;
 
-            DB::transaction(function () use ($data, $employee_id, &$requisition) {
+            DB::transaction(function () use ($data, $employee_id, &$requisition, $request) {
                 $requisition = Request::create([
                     'request_number' => 'REQ-'.Str::upper(Str::random(8)),
                     'employee_id' => $employee_id,
@@ -108,7 +109,7 @@ class ItemRequestController extends ApiController
                     'status' => 'pending',
                 ]);
 
-                foreach ($data['items'] as $item) {
+                foreach ($data['items'] as $index => $item) {
                     $item_detail_id = $item['item_detail_id'] ?? null;
 
                     if ($item_detail_id === null) {
@@ -142,13 +143,22 @@ class ItemRequestController extends ApiController
                         }
                     }
 
+                    // Store the image if one was uploaded for this item
+                    $imagePath = null;
+                    if ($request->hasFile("items.$index.image")) {
+                        $imagePath = $request->file("items.$index.image")
+                            ->store('request_items', 'public');
+                    }
+
                     $requestItem = RequestItem::create([
                         'request_id' => $requisition->id,
                         'item_detail_id' => $item_detail_id,
                         'quantity' => $item['quantity'],
                         'status' => 'pending',
                         'reason' => $item['reason'] ?? null,
-                        'needed_at' => $item['needed_at'] ?? null,
+                        'needed_at' => $item['needed_at'],
+                        'image_path' => $imagePath,
+                        'image_url' => Storage::disk('public')->url($imagePath),
                     ]);
 
                     RequestItemUpdate::create([
@@ -158,7 +168,9 @@ class ItemRequestController extends ApiController
                         'quantity' => $item['quantity'],
                         'status' => 'pending',
                         'reason' => $item['reason'] ?? null,
-                        'needed_at' => $item['needed_at'] ?? null,
+                        'needed_at' => $item['needed_at'],
+                        'image_path' => $imagePath,
+                        'image_url' => Storage::disk('public')->url($imagePath),
                     ]);
                 }
 
@@ -219,20 +231,12 @@ class ItemRequestController extends ApiController
             return $this->notFound('Request item not found.');
         }
 
-        if ($requestItem->request->status !== 'pending') {
-            return $this->forbidden('Only pending requests can be updated.');
-        }
-
-        if ($requestItem->status !== 'pending') {
-            return $this->forbidden('Only pending items can be updated.');
-        }
-
         $data = $request->validated();
         $employeeId = $requestItem->request->employee_id;
 
         try {
-            DB::transaction(function () use ($requestItem, $data, $employeeId) {
-                // Snapshot the state BEFORE update.
+            DB::transaction(function () use ($request, $requestItem, $data, $employeeId) {
+                // ---- Snapshot BEFORE update ----
                 RequestItemUpdate::create([
                     'request_item_id' => $requestItem->id,
                     'edited_by' => $employeeId,
@@ -241,26 +245,40 @@ class ItemRequestController extends ApiController
                     'status' => $requestItem->status,
                     'reason' => $requestItem->reason,
                     'needed_at' => $requestItem->needed_at,
+                    'image_path' => $requestItem->image_path,
+                    'image_url' => $requestItem->image_url,
                 ]);
 
+                // ---- Resolve item detail ----
                 $itemDetailId = $this->resolveItemDetailId($data);
                 if ($itemDetailId === null) {
+                    // Throw instead of dump() so the transaction rolls back
                     throw new \RuntimeException('Invalid item data provided.');
                 }
 
-                // Apply new state to RequestItem (which now IS the new snapshot).
+                // ---- Resolve image handling ----
+                $newImagePath = $this->resolveImageUpdate($request, $requestItem);
+
+                // ---- Apply new state ----
                 $requestItem->update([
                     'item_detail_id' => $itemDetailId,
                     'quantity' => $data['quantity'],
-                    'status' => 'pending',   // edit re-opens the line
+                    'status' => 'pending',
                     'reason' => $data['reason'] ?? null,
-                    'needed_at' => $data['needed_at'] ?? null,
+                    'needed_at' => $data['needed_at'],
+                    'image_path' => $newImagePath,
+                    'image_url' => $newImagePath
+                         ? Storage::disk('public')->url($newImagePath)
+                         : null,
                 ]);
             });
 
             $requestItem->refresh()->load(['itemDetail.item', 'requestItemUpdates']);
 
-            return $this->ok('Request item updated successfully.', new RequestItemResource($requestItem));
+            return $this->ok(
+                'Request item updated successfully.',
+                new RequestItemResource($requestItem)
+            );
 
         } catch (Throwable $e) {
             return $this->dump($e->getMessage());
@@ -417,5 +435,38 @@ class ItemRequestController extends ApiController
         }
 
         return null;
+    }
+
+    /**
+     * Decide the new image_path for the item.
+     *
+     * Rules:
+     *  - New file uploaded  → delete old, store new, return new path
+     *  - remove_image=true  → delete old, return null
+     *  - Nothing sent       → keep existing path unchanged
+     */
+    private function resolveImageUpdate($request, RequestItem $requestItem): ?string
+    {
+        // 1) New file uploaded
+        if ($request->hasFile('image')) {
+            // Delete old file if any
+            if ($requestItem->image_path) {
+                Storage::disk('public')->delete($requestItem->image_path);
+            }
+
+            return $request->file('image')->store('request_items', 'public');
+        }
+
+        // 2) Explicit removal requested
+        if ($request->boolean('remove_image')) {
+            if ($requestItem->image_path) {
+                Storage::disk('public')->delete($requestItem->image_path);
+            }
+
+            return null;
+        }
+
+        // 3) No image change → keep existing
+        return $requestItem->image_path;
     }
 }
