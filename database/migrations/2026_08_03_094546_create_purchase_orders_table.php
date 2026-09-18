@@ -40,6 +40,8 @@ return new class extends Migration
             $table->decimal('unit_price', 15, 2);
             $table->decimal('total', 15, 2);
             $table->string('status')->default('pending');
+
+            $table->unique(['purchase_order_id', 'item_detail_id']);
         });
 
         Schema::create('purchase_request_items', function (Blueprint $table) {

@@ -431,4 +431,17 @@ class PurchaseOrderController extends ApiController
 
         return $this->ok('Data fetched successfully.', $po);
     }
+
+    public function getDraftPOs(HttpRequest $request): JsonResponse
+    {
+        $id = $request->query('id', '');
+
+        if (empty($id) || ! Str::isUuid($id)) {
+            return $this->badRequest('Invalid ID format');
+        }
+
+        $purchaseOrders = PurchaseOrder::where('supplier_id', $id)->where('status', 'draft')->get();
+
+        return $this->ok('Data fetched successfully.', $purchaseOrders);
+    }
 }
