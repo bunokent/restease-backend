@@ -69,8 +69,15 @@ class CreateItemRequestRequest extends FormRequest
             ],
 
             'items.*.needed_at' => [
-                'nullable',
+                'required',
                 'date',
+            ],
+
+            'items.*.image' => [
+                'nullable',
+                'image',
+                'mimes:jpeg,png,jpg',
+                'max:5120',
             ],
         ];
     }
@@ -95,6 +102,11 @@ class CreateItemRequestRequest extends FormRequest
             'items.*.quantity.required' => 'Quantity is required.',
             'items.*.quantity.numeric' => 'Quantity must be a number.',
             'items.*.quantity.gt' => 'Quantity must be greater than zero.',
+
+            'items.*.needed_at.required' => 'Please specify when the item is needed.',
+
+            'items.*.image.mimes' => 'The image must be a file of type: jpg, jpeg, png.',
+            'items.*.image.max' => 'The image must not be greater than 5MB.',
         ];
     }
 }
