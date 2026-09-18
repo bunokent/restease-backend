@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
     'publish_date',
     'expiry_date',
     'status',
+    'is_global',
     'is_pinned',
 ])]
 

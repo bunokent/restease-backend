@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Announcement;
 
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\AnnounceRequests\CreateAnnouncementRequest;
+use App\Http\Requests\AnnounceRequests\UpdateAnnouncementRequest;
 use App\Http\Resources\AnnouncementResource;
+use App\Http\Resources\RoleResource;
 use App\Models\Announcement;
 use App\Models\Role;
 use Illuminate\Http\JsonResponse;
@@ -24,7 +26,7 @@ class AnnouncementController extends ApiController
             ]);
 
             return $this->ok('Roles retrieved successfully', [
-                'roles' => $roles,
+                'roles' => RoleResource::collection($roles),
             ]);
         } catch (Throwable $error) {
             return $this->dump($error->getMessage());
@@ -90,23 +92,12 @@ class AnnouncementController extends ApiController
         }
     }
 
-    public function updateAnnouncement(Request $request, $id): JsonResponse
+    public function updateAnnouncement(UpdateAnnouncementRequest $request, $id): JsonResponse
     {
         try {
             $announcement = Announcement::findOrFail($id);
 
-            $validated = $request->validate([
-                'title' => ['sometimes', 'string', 'max:255'],
-                'content' => ['sometimes', 'string'],
-                'type' => ['sometimes', 'in:general,special_offer,update,event'],
-                'publish_date' => ['sometimes', 'date'],
-                'expiry_date' => ['sometimes', 'date', 'after_or_equal:publish_date'],
-                'status' => ['sometimes', 'in:draft,active,archived'],
-                'is_global' => ['sometimes', 'boolean'],
-                'is_pinned' => ['sometimes', 'boolean'],
-                'role_ids' => ['sometimes', 'array'],
-                'role_ids.*' => ['exists:roles,id'],
-            ]);
+            $validated = $request->validated();
 
             DB::transaction(function () use ($announcement, $validated) {
                 // Pull role_ids out so they don't get passed to update()
@@ -176,29 +167,33 @@ class AnnouncementController extends ApiController
     public function getActiveAnnouncements(Request $request): JsonResponse
     {
         try {
+            $now = now();
             $user = $request->user();
 
-            $announcements = Announcement::where('status', 'active')
-                ->where(function ($query) use ($user) {
+            // Guests: no roles. Logged-in: their role IDs
+            $roleIds = $user?->roles?->pluck('id') ?? [];
 
-                    // Global announcements
-                    $query->where('is_global', true)
+            $announcements = Announcement::query()
+                ->where('status', 'active')
+                ->where('publish_date', '<=', $now)
+                ->where('expiry_date', '>=', $now)
+                ->where(function ($q) use ($roleIds) {
+                    // Everyone sees global announcements
+                    $q->where('is_global', true);
 
-                        // OR announcements assigned to user's roles
-                        ->orWhereHas('roles', function ($roleQuery) use ($user) {
-                            $roleQuery->whereHas('users', function ($userQuery) use ($user) {
-                                $userQuery->where('users.id', $user->id);
-                            });
-                        });
+                    // Logged-in users also see their role-targeted ones
+                    if (! empty($roleIds)) {
+                        $q->orWhereHas('roles', fn ($r) => $r->whereIn('roles.id', $roleIds)
+                        );
+                    }
                 })
-                ->with('roles')
-                ->orderByDesc('created_at')
+                ->orderBy('is_pinned', 'desc')
+                ->orderBy('publish_date', 'desc')
                 ->get();
 
             return $this->ok('Active announcements retrieved successfully', [
                 'announcements' => AnnouncementResource::collection($announcements),
             ]);
-
         } catch (Throwable $error) {
             return $this->dump($error->getMessage());
         }
