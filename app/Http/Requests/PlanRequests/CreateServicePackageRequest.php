@@ -25,13 +25,14 @@ class CreateServicePackageRequest extends FormRequest
         return [
             'casket_id' => ['required', 'exists:caskets,id'],
             'name' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
+            'description' => ['required', 'string'],
             'terms' => ['nullable', 'string'],
-            'payment_frequency' => ['required', 'in:monthly,quarterly,annually,one-time'],
+            'available_payment_frequencies' => ['required', 'array', 'min:1'],
+            'available_payment_frequencies.*' => ['string', 'in:monthly,quarterly,annually,one_time_payment'],
             'price' => ['required', 'numeric', 'min:0'],
             'base_price' => ['required', 'numeric', 'min:0'],
 
-            'inclusions_ids' => ['sometimes', 'array'],
+            'inclusion_ids' => ['sometimes', 'array'],
             'inclusion_ids.*' => ['integer', 'exists:inclusions,id'],
         ];
     }

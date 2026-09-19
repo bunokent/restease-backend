@@ -50,58 +50,99 @@ class ServicePackageController extends ApiController
         }
     }
 
-    //    public function updateServicePackage(UpdateServicePackageRequest $request, int $id): JsonResponse
-    //    {
-    // //return logic waley pa
-    //    }
+    public function getServicePackageById($id): JsonResponse
+    {
+        try {
+            $servicePackage = ServicePackage::with(['casket', 'inclusions'])
+                ->withCount('inclusions')
+                ->findOrFail($id);
 
-    //    public function show(ServicePackage $servicePackage): JsonResponse
-    //    {
-    //        $servicePackage->load(['casket', 'inclusions']);
-    //
-    //        return response()->json([
-    //            'data' => new ServicePackageResource($servicePackage),
-    //            'message' => 'Service package retrieved successfully',
-    //        ]);
-    //    }
-    //
-    //    public function update(
-    //        Request $request,
-    //        ServicePackage $servicePackage
-    //    ): JsonResponse {
-    //        $data = $request->all();
-    //        $inclusions = $data['inclusions'] ?? [];
-    //        unset($data['inclusions']);
-    //
-    //        DB::transaction(function () use ($servicePackage, $data, $inclusions) {
-    //            $servicePackage->update($data);
-    //
-    //            if (! empty($inclusions)) {
-    //                $servicePackage->inclusions()->delete();
-    //
-    //                foreach ($inclusions as $inclusion) {
-    //                    $servicePackage->inclusions()->create([
-    //                        'name' => $inclusion['name'],
-    //                        'description' => $inclusion['description'] ?? null,
-    //                    ]);
-    //                }
-    //            }
-    //        });
-    //
-    //        $servicePackage->load(['casket', 'inclusions']);
-    //
-    //        return response()->json([
-    //            'data' => new ServicePackageResource($servicePackage),
-    //            'message' => 'Service package updated successfully',
-    //        ]);
-    //    }
-    //
-    //    public function destroy(ServicePackage $servicePackage): JsonResponse
-    //    {
-    //        $servicePackage->delete();
-    //
-    //        return response()->json([
-    //            'message' => 'Service package deleted successfully',
-    //        ]);
-    //    }
+            return $this->ok(
+                'Service package retrieved successfully',
+                new ServicePackageResource($servicePackage)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch service package: '.$e->getMessage());
+        }
+    }
+
+    public function updateServicePackage(UpdateServicePackageRequest $request, $id): JsonResponse
+    {
+        try {
+            $servicePackage = ServicePackage::findOrFail($id);
+
+            $validated = $request->validated();
+
+            DB::transaction(function () use ($servicePackage, $validated) {
+                // Pull inclusion_ids out so they don't get passed to update()
+                $inclusionIds = $validated['inclusion_ids'] ?? null;
+                unset($validated['inclusion_ids']);
+
+                // Update the package fields
+                $servicePackage->update($validated);
+
+                // Sync inclusions if they were provided
+                if ($inclusionIds !== null) {
+                    $servicePackage->inclusions()->sync($inclusionIds);
+                }
+            });
+
+            // Reload with fresh relationships
+            $servicePackage->refresh()
+                ->load(['casket', 'inclusions'])
+                ->loadCount('inclusions');
+
+            return $this->ok(
+                'Service package updated successfully',
+                new ServicePackageResource($servicePackage)
+            );
+
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $e->errors(),
+            ], 422);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to update service package: '.$e->getMessage());
+        }
+    }
+
+    public function updateServicePackageStatus($id, $status): JsonResponse
+    {
+        try {
+            if (! in_array($status, ['active', 'inactive'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Invalid status. Allowed: active, inactive',
+                ], 422);
+            }
+
+            $servicePackage = ServicePackage::findOrFail($id);
+
+            $servicePackage->status = $status;
+            $servicePackage->save();
+
+            $servicePackage->load(['casket', 'inclusions']);
+
+            return $this->ok(
+                'Service package status updated successfully',
+                new ServicePackageResource($servicePackage)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to update service package status: '.$e->getMessage());
+        }
+    }
+
+    public function deleteServicePackage($id): JsonResponse
+    {
+        try {
+            $servicePackage = ServicePackage::findOrFail($id);
+            $servicePackage->delete();
+
+            return $this->ok('Service package deleted successfully');
+        } catch (Throwable $e) {
+            return $this->dump('Failed to delete service package: '.$e->getMessage());
+        }
+    }
 }

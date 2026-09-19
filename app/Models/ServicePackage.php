@@ -22,6 +22,12 @@ class ServicePackage extends Model
 {
     const UPDATED_AT = null;
 
+    protected $casts = [
+        'available_payment_frequencies' => 'array',
+        'price' => 'float',
+        'base_price' => 'float',
+    ];
+
     public function casket(): BelongsTo
     {
         return $this->belongsTo(Casket::class);
