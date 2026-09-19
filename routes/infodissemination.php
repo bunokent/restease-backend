@@ -26,4 +26,9 @@ Route::prefix('plan/inclusion')->group(function () {
 
 Route::prefix('plan/service-package')->group(function () {
     Route::get('/', [ServicePackageController::class, 'index']);
+    Route::get('/{id}', [ServicePackageController::class, 'getServicePackageById']);
+    Route::post('/create', [ServicePackageController::class, 'createServicePackage']);
+    Route::patch('/{id}/update', [ServicePackageController::class, 'updateServicePackage']);
+    Route::patch('/{id}/status/{status}', [ServicePackageController::class, 'updateServicePackageStatus']);
+    Route::delete('/{id}/delete', [ServicePackageController::class, 'deleteServicePackage']);
 });
