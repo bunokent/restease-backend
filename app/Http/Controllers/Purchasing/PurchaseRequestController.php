@@ -155,17 +155,10 @@ class PurchaseRequestController extends ApiController
         try {
             DB::transaction(function () use ($data) {
 
-                /*
-                 * CREATE / UPDATE PURCHASE ORDERS
-                 */
                 if (! empty($data['purchase_orders'])) {
 
                     foreach ($data['purchase_orders'] as $po) {
 
-                        /*
-                         * Attach to an existing PO, or create a new one.
-                         * This check must be PER-PO, not on the outer array.
-                         */
                         if (! empty($po['id'])) {
 
                             $purchaseOrder = PurchaseOrder::findOrFail($po['id']);
@@ -192,24 +185,6 @@ class PurchaseRequestController extends ApiController
 
                         foreach ($po['purchase_items'] as $purchaseItem) {
 
-                            /*
-                             * MERGE RULE
-                             * ----------
-                             * A PO line is uniquely identified by
-                             * (purchase_order_id, item_detail_id).
-                             *
-                             * Whether this PO is brand-new or an existing one we
-                             * are attaching to, we look up the line by that pair:
-                             *
-                             *   - found     → merge: add the incoming qty/total
-                             *                 into the existing row
-                             *   - not found → create a fresh row seeded from
-                             *                 the payload
-                             *
-                             * This is what folds "attach another request item
-                             * with the same detail onto the same PO" into one
-                             * line instead of duplicating it.
-                             */
                             $existingLine = PurchaseItem::where('purchase_order_id', $purchaseOrder->id)
                                 ->where('item_detail_id', $purchaseItem['item_detail_id'])
                                 ->lockForUpdate()
@@ -223,10 +198,6 @@ class PurchaseRequestController extends ApiController
 
                                 $existingLine->total = (float) $existingLine->total
                                     + (float) $purchaseItem['total'];
-
-                                // Keep the original unit_price. Uncomment the next
-                                // line if the newest payload price should win.
-                                // $existingLine->unit_price = $purchaseItem['unit_price'];
 
                                 $existingLine->save();
 
@@ -244,32 +215,15 @@ class PurchaseRequestController extends ApiController
                                 ]);
                             }
 
-                            /*
-                             * The payload sends ONE request_item_id per line —
-                             * not an array. Fetch the single request item.
-                             */
                             $requestItemId = $purchaseItem['request_item_id'];
                             $requestItem = RequestItem::findOrFail($requestItemId);
                             $requestModel = $requestItem->request;
 
-                            /*
-                             * Pivot attach. Each conversion writes its own pivot
-                             * row so a later "buy the remaining qty" against the
-                             * SAME PO line still records its own audit entry —
-                             * which is why the pivot has NO unique key.
-                             *
-                             * The purchase_request_items table requires quantity
-                             * (NOT NULL, no default).
-                             */
                             $requestItem->purchaseItems()->attach(
                                 $purchaseItemModel->id,
                                 ['quantity' => $purchaseItem['quantity']]
                             );
 
-                            /*
-                             * Preserve the original behavior where changing the
-                             * selected item detail creates a RequestItemUpdate.
-                             */
                             if ($requestItem->item_detail_id !== $purchaseItem['item_detail_id']) {
 
                                 RequestItemUpdate::create([
@@ -289,22 +243,12 @@ class PurchaseRequestController extends ApiController
                                 ]);
                             }
 
-                            /*
-                             * Sum the pivot quantity across ALL POs / conversions
-                             * for this request item. Column must be qualified —
-                             * otherwise the join to purchase_items makes it
-                             * ambiguous.
-                             */
                             $orderedQuantity = $requestItem
                                 ->purchaseItems()
                                 ->sum('purchase_request_items.quantity');
 
                             $requestedQuantity = $requestItem->quantity;
 
-                            /*
-                             * Fully ordered → approved. Partially ordered → stays
-                             * pending so it can still be picked up by a future PO.
-                             */
                             if ($orderedQuantity >= $requestedQuantity) {
                                 $requestItem->update(['status' => 'approved']);
                             } else {
@@ -314,11 +258,6 @@ class PurchaseRequestController extends ApiController
                             $this->updateRequestStatus($requestModel);
                         }
 
-                        /*
-                         * Recompute PO totals from ALL items (existing + newly
-                         * added). Needed because when attaching, the payload
-                         * only carries the delta.
-                         */
                         $orderSubtotal = (float) $purchaseOrder->purchaseItems()->sum('total');
                         $taxPercentage = (float) $purchaseOrder->tax_percentage;
                         $taxAmount = $orderSubtotal * ($taxPercentage / 100);
@@ -331,9 +270,6 @@ class PurchaseRequestController extends ApiController
                     }
                 }
 
-                /*
-                 * REJECTED ITEMS
-                 */
                 if (! empty($data['rejected_items'])) {
 
                     foreach ($data['rejected_items'] as $rejectedItem) {

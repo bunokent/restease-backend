@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Purchasing;
 
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\BulkCreatePORequest;
+use App\Http\Requests\Purchasing\CreatePORequest;
 use App\Models\PurchaseItem;
 use App\Models\PurchaseOrder;
 use App\Models\RequestItem;
@@ -16,6 +17,135 @@ use Throwable;
 
 class POCreationController extends ApiController
 {
+    public function create(CreatePORequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        try {
+            $created = DB::transaction(function () use ($data) {
+
+                $results = [];
+
+                foreach ($data['purchase_orders'] as $poPayload) {
+
+                    if (! empty($poPayload['id'])) {
+
+                        $purchaseOrder = PurchaseOrder::whereKey($poPayload['id'])
+                            ->lockForUpdate()
+                            ->firstOrFail();
+
+                    } else {
+
+                        do {
+                            $year = now()->format('Y');
+                            $poNumber = 'PO-'.$year.'-'.strtoupper(Str::random(6));
+                        } while (PurchaseOrder::where('po_number', $poNumber)->exists());
+
+                        $purchaseOrder = PurchaseOrder::create([
+                            'po_number' => $poNumber,
+                            'supplier_id' => $poPayload['supplier_id'],
+                            'sub_total' => 0,
+                            'total' => 0,
+                            'tax_percentage' => $poPayload['tax_percentage'],
+                            'tax_amount' => 0,
+                            'mode_of_payment' => $poPayload['mode_of_payment'],
+                            'due_date' => $poPayload['due_date'] ?? null,
+                            'status' => $poPayload['status'] ?? 'pending',
+                            'remarks' => $poPayload['remarks'] ?? null,
+                        ]);
+                    }
+
+                    $mergedLines = [];
+
+                    foreach ($poPayload['purchase_items'] as $item) {
+
+                        $detailId = $item['item_detail_id'];
+
+                        if (isset($mergedLines[$detailId])) {
+
+                            $mergedLines[$detailId]['quantity'] += (float) $item['quantity'];
+                            $mergedLines[$detailId]['total'] += (float) $item['total'];
+
+                        } else {
+
+                            $mergedLines[$detailId] = [
+                                'item_detail_id' => $detailId,
+                                'quantity' => (float) $item['quantity'],
+                                'unit_price' => (float) $item['unit_price'],
+                                'total' => (float) $item['total'],
+                            ];
+                        }
+                    }
+
+                    foreach ($mergedLines as $line) {
+
+                        $existingLine = PurchaseItem::where('purchase_order_id', $purchaseOrder->id)
+                            ->where('item_detail_id', $line['item_detail_id'])
+                            ->lockForUpdate()
+                            ->first();
+
+                        if ($existingLine) {
+
+                            $existingLine->quantity = (float) $existingLine->quantity
+                                + (float) $line['quantity'];
+
+                            $existingLine->total = (float) $existingLine->total
+                                + (float) $line['total'];
+
+                            // Keep the existing unit_price. Uncomment to let the
+                            // newest payload price win instead.
+                            // $existingLine->unit_price = $line['unit_price'];
+
+                            $existingLine->save();
+
+                        } else {
+
+                            PurchaseItem::create([
+                                'purchase_order_id' => $purchaseOrder->id,
+                                'item_detail_id' => $line['item_detail_id'],
+                                'quantity' => $line['quantity'],
+                                'unit_price' => $line['unit_price'],
+                                'total' => $line['total'],
+                            ]);
+                        }
+                    }
+
+                    $orderSubtotal = (float) $purchaseOrder->purchaseItems()->sum('total');
+                    $taxPercentage = (float) $purchaseOrder->tax_percentage;
+                    $taxAmount = $orderSubtotal * ($taxPercentage / 100);
+
+                    $purchaseOrder->update([
+                        'sub_total' => $orderSubtotal,
+                        'tax_amount' => $taxAmount,
+                        'total' => $orderSubtotal + $taxAmount,
+                    ]);
+
+                    $results[] = $purchaseOrder->load(
+                        'supplier',
+                        'purchaseItems.itemDetail.item'
+                    );
+                }
+
+                return $results;
+            });
+
+        } catch (Throwable $throwable) {
+
+            \Illuminate\Log\log($throwable->getMessage());
+
+            return $this->dump($throwable->getMessage());
+        }
+
+        $count = count($created);
+
+        return $this->created(
+            $count.' purchase order'.($count === 1 ? '' : 's').' processed successfully.',
+            [
+                'purchase_orders' => $created,
+            ]
+        );
+    }
+
     public function bulkCreate(BulkCreatePORequest $request): JsonResponse
     {
         $data = $request->validated();

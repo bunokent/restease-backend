@@ -11,6 +11,7 @@ use App\Http\Requests\Purchasing\MarkPOAsCompleteRequest;
 use App\Http\Requests\Purchasing\UpdatePurchaseOrder;
 use App\Http\Resources\RequestResource;
 use App\Http\Resources\SupplierResource;
+use App\Models\Item;
 use App\Models\PurchaseItem;
 use App\Models\PurchaseOrder;
 use App\Models\Request;
@@ -174,15 +175,17 @@ class PurchaseOrderController extends ApiController
             return $this->notFound('Purchase order not found');
         }
 
-        if ($purchaseOrder->status !== 'pending') {
+        if (in_array($purchaseOrder->status, ['pending', 'draft'])) {
             return $this->badRequest('Purchase order is not in pending status');
         }
 
         foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
-            foreach ($purchaseItem->requestItems as $requestItem) {
-                $requestItem->update(['status' => 'pending']);
+            if ($purchaseItem->requestItems) {
+                foreach ($purchaseItem->requestItems as $requestItem) {
+                    $requestItem->update(['status' => 'pending']);
 
-                $requestItem->request->update(['status' => 'pending']);
+                    $requestItem->request->update(['status' => 'pending']);
+                }
             }
 
             $purchaseItem->delete();
@@ -443,5 +446,12 @@ class PurchaseOrderController extends ApiController
         $purchaseOrders = PurchaseOrder::where('supplier_id', $id)->where('status', 'draft')->get();
 
         return $this->ok('Data fetched successfully.', $purchaseOrders);
+    }
+
+    public function createIndex(): JsonResponse
+    {
+        $items = Item::with(['itemDetails', 'itemDetails.suppliers'])->get();
+
+        return $this->ok('Create PO data loaded.', $items);
     }
 }
