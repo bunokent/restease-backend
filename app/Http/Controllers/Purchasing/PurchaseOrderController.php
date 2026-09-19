@@ -454,4 +454,20 @@ class PurchaseOrderController extends ApiController
 
         return $this->ok('Create PO data loaded.', $items);
     }
+
+    public function restockIndex(): JsonResponse
+    {
+        $items = Item::whereHas('itemDetails', function ($query) {
+            $query->whereColumn('stock', '<=', 'rop');
+        })
+            ->with([
+                'itemDetails' => function ($query) {
+                    $query->whereColumn('stock', '<=', 'rop');
+                },
+                'itemDetails.suppliers',
+            ])
+            ->get();
+
+        return $this->ok('Create PO data loaded.', $items);
+    }
 }
