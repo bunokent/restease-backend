@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'supplier_id',
     'approved_by',
+    'prepared_by',
+    'declined_by',
     'po_number',
     'sub_total',
     'total',
@@ -42,15 +44,6 @@ class PurchaseOrder extends Model
         return $this->hasMany(PurchaseItem::class);
     }
 
-    protected function casts(): array
-    {
-        return [
-            'due_date' => 'date',
-            'po_date' => 'date',
-            'created_at' => 'datetime',
-        ];
-    }
-
     public function itemInventoryLog(): HasOne
     {
         return $this->hasOne(ItemInventoryLog::class);
@@ -59,5 +52,29 @@ class PurchaseOrder extends Model
     public function deliveries(): HasMany
     {
         return $this->hasMany(Delivery::class);
+    }
+
+    public function approvedBy(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'approved_by');
+    }
+
+    public function preparedBy(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'prepared_by');
+    }
+
+    public function declinedBy(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'declined_by');
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'due_date' => 'date',
+            'po_date' => 'date',
+            'created_at' => 'datetime',
+        ];
     }
 }

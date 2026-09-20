@@ -15,6 +15,8 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('supplier_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('approved_by')->nullable()->constrained('employees')->cascadeOnDelete();
+            $table->foreignUuid('prepared_by')->constrained('employees')->cascadeOnDelete();
+            $table->foreignUuid('declined_by')->nullable()->constrained('employees')->cascadeOnDelete();
 
             $table->string('po_number')->unique();
             $table->decimal('sub_total', 15, 2);

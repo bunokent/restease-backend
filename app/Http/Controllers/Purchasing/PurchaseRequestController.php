@@ -31,13 +31,15 @@ class PurchaseRequestController extends ApiController
             $status = 'pending';
         }
 
-        $requests = Request::with('employee')
-            ->where('requests.status', $status)
+        $query = Request::with('employee')
             ->withCount('requestItems')
-            ->withMin('requestItems as earliest_needed_at', 'needed_at')
-            ->orderBy('earliest_needed_at')
-            ->paginate(8);
+            ->withMin('requestItems as earliest_needed_at', 'needed_at');
 
+        if ($status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        $requests = $query->orderBy('earliest_needed_at')->paginate(8);
         $activeRole = Auth::user()->active_role;
 
         if ($activeRole == RoleName::PropertyCustodian->value) {
@@ -80,26 +82,6 @@ class PurchaseRequestController extends ApiController
         return $this->ok('Purchase Requests fetched successfully.', $numOfPendingRequest);
     }
 
-    //    public function convertToPOIndex(HttpRequest $request): JsonResponse
-    //    {
-    //        $id = $request->query('id', '');
-    //
-    //        if (empty($id) || ! Str::isUuid($id)) {
-    //            return $this->badRequest('Invalid ID format');
-    //        }
-    //
-    //        $req = Request::with(['requestItems' => function ($builder) {
-    //            $builder->where('status', 'pending');
-    //        }, 'requestItems.itemDetail', 'requestItems.itemDetail.item'])->find($id);
-    //
-    //        $suppliers = Supplier::with(['itemDetails', 'itemDetails.item'])->get();
-    //
-    //        return $this->ok('Data fetched successfully.', [
-    //            'request' => $req,
-    //            'suppliers' => $suppliers,
-    //        ]);
-    //    }
-
     public function convertToPOIndex(HttpRequest $request): JsonResponse
     {
         $id = $request->query('id', '');
@@ -128,12 +110,10 @@ class PurchaseRequestController extends ApiController
             return $this->notFound('Request not found');
         }
 
-        // Fold consumed/remaining into each request item explicitly.
         $req->requestItems->each(function ($ri) {
             $consumed = (float) ($ri->consumed_quantity_sum ?? 0);
             $remaining = max(0, (float) $ri->quantity - $consumed);
 
-            // Remove the withSum helper column so it doesn't leak into the payload.
             unset($ri->consumed_quantity_sum);
 
             $ri->setAttribute('consumed_quantity', $consumed);
@@ -173,6 +153,7 @@ class PurchaseRequestController extends ApiController
                             $purchaseOrder = PurchaseOrder::create([
                                 'po_number' => $poNumber,
                                 'supplier_id' => $po['supplier_id'],
+                                'prepared_by' => Auth::user()->employee->id,
                                 'sub_total' => 0,
                                 'total' => 0,
                                 'tax_percentage' => $po['tax_percentage'],

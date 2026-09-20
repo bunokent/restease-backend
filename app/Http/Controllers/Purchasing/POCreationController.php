@@ -44,6 +44,7 @@ class POCreationController extends ApiController
                         $purchaseOrder = PurchaseOrder::create([
                             'po_number' => $poNumber,
                             'supplier_id' => $poPayload['supplier_id'],
+                            'prepared_by' => Auth::user()->employee->id,
                             'sub_total' => 0,
                             'total' => 0,
                             'tax_percentage' => $poPayload['tax_percentage'],
