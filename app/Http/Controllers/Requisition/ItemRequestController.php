@@ -78,7 +78,7 @@ class ItemRequestController extends ApiController
             'requestItems.itemDetail',
             'requestItems.itemDetail.item',
             'requestItems.requestItemUpdates',
-            'requestItems.requestItemUpdates.itemDetail',
+            'requestItems.requestItemUpdates.itemDetail.item',
         ])->find($requestId);
 
         if (! $request) {

@@ -39,9 +39,9 @@ return new class extends Migration
         Schema::create('client_package_details', function (Blueprint $table) {
             $table->id();
             $table->foreignId('client_package_id')->constrained()->cascadeOnDelete();
-            $table->integer('installment_term')->nullable(); // in years (e.g., 1, 2, 3)
-            $table->decimal('total_amount', 10, 2); // total price of the package
-            $table->decimal('amount_per_installment', 10, 2)->nullable(); // calculated amount per payment
+            $table->integer('installment_term')->nullable();
+            $table->decimal('total_amount', 10, 2);
+            $table->decimal('amount_per_installment', 10, 2)->nullable();
             $table->enum('mode_of_payment', ['monthly', 'annually', 'quarterly', 'one_time_payment'])->default('monthly');
             $table->enum('payment_status', ['pending', 'partial', 'fully_paid', 'overdue'])->default('pending');
             $table->enum('service_status', ['pending', 'ready_for_use', 'in_use', 'completed', 'cancelled'])->default('pending');

@@ -27,7 +27,7 @@ class AddPackageRequest extends FormRequest
             'service_package_id' => ['required', 'exists:service_packages,id'],
             'quantity' => ['required', 'integer', 'min:1'],
             'mode_of_payment' => ['required', Rule::in(['monthly', 'annually', 'quarterly', 'one_time_payment'])],
-            'installment_term' => ['required', 'integer', 'min:1'],
+            'installment_term' => ['nullable', 'integer'],
             'payment_start_date' => ['required', 'date'],
             'service_start_date' => ['nullable', 'date'],
             'service_end_date' => ['nullable', 'date', 'after_or_equal:service_start_date'],
@@ -45,7 +45,6 @@ class AddPackageRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'installment_term.required_if' => 'Installment term is required for monthly, quarterly, or annual payments',
             'service_package_id.required' => 'Please select a service package',
             'service_package_id.exists' => 'The selected service package does not exist',
         ];
