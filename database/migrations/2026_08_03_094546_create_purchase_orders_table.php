@@ -15,6 +15,8 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('supplier_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('approved_by')->nullable()->constrained('employees')->cascadeOnDelete();
+            $table->foreignUuid('prepared_by')->constrained('employees')->cascadeOnDelete();
+            $table->foreignUuid('declined_by')->nullable()->constrained('employees')->cascadeOnDelete();
 
             $table->string('po_number')->unique();
             $table->decimal('sub_total', 15, 2);
@@ -40,11 +42,14 @@ return new class extends Migration
             $table->decimal('unit_price', 15, 2);
             $table->decimal('total', 15, 2);
             $table->string('status')->default('pending');
+
+            $table->unique(['purchase_order_id', 'item_detail_id']);
         });
 
         Schema::create('purchase_request_items', function (Blueprint $table) {
             $table->foreignId('purchase_item_id')->constrained()->cascadeOnDelete();
             $table->foreignId('request_item_id')->constrained()->cascadeOnDelete();
+            $table->decimal('quantity');
 
             $table->primary(['purchase_item_id', 'request_item_id']);
         });

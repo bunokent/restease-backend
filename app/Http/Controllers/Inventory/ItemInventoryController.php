@@ -35,7 +35,20 @@ class ItemInventoryController extends ApiController
 
         $items->setPath(config('app.frontend_url').'/'.$role.'/inventory/items');
 
-        return $this->ok('Items fetched successfully.', $items);
+        $out = ItemDetail::where('stock', '=', 0)->count();
+        $low = ItemDetail::where('stock', '>', 0)
+            ->whereColumn('stock', '<=', 'item_details.rop')->count();
+        $healthy = ItemDetail::whereColumn('stock', '>', 'item_details.rop')->count();
+
+        return $this->ok('Items fetched successfully.', [
+            ...$items->toArray(),
+            'stats' => [
+                'out' => $out,
+                'low' => $low,
+                'healthy' => $healthy,
+            ],
+
+        ]);
     }
 
     public function show(string $id): JsonResponse

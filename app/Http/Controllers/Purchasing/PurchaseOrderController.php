@@ -11,6 +11,7 @@ use App\Http\Requests\Purchasing\MarkPOAsCompleteRequest;
 use App\Http\Requests\Purchasing\UpdatePurchaseOrder;
 use App\Http\Resources\RequestResource;
 use App\Http\Resources\SupplierResource;
+use App\Models\Item;
 use App\Models\PurchaseItem;
 use App\Models\PurchaseOrder;
 use App\Models\Request;
@@ -24,15 +25,33 @@ use Illuminate\Support\Str;
 
 class PurchaseOrderController extends ApiController
 {
-    public function index(): JsonResponse
+    public function index(HttpRequest $request): JsonResponse
     {
-        $purchaseOrders = PurchaseOrder::with([
+        $status = $request->get('status', 'draft');
+
+        $validStatus = ['draft', 'pending', 'approved', 'declined', 'completed', 'all'];
+        if (! in_array($status, $validStatus)) {
+            $status = 'draft';
+        }
+
+        $query = PurchaseOrder::with([
             'purchaseItems',
             'purchaseItems.requestItems',
             'purchaseItems.requestItems.request',
             'purchaseItems.itemDetail',
             'supplier',
-        ])->get();
+        ]);
+
+        if ($status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        $purchaseOrders = $query->paginate(8);
+
+        $activeRole = Auth::user()->employee->user->active_role;
+        $role = $activeRole == RoleName::PropertyCustodian->value ? 'pc' : 'admin';
+
+        $purchaseOrders->setPath(config('app.frontend_url').'/'.$role.'/purchase-orders');
 
         return $this->ok('Purchase Orders fetched successfully.', $purchaseOrders);
     }
@@ -45,11 +64,15 @@ class PurchaseOrderController extends ApiController
 
         $purchaseOrder = PurchaseOrder::with(['purchaseItems' => function ($builder) {
             $builder->where('status', '!=', 'declined');
-        }, 'purchaseItems.requestItems' => function ($builder) {
-            $builder->with(['request', 'request.employee'])->get();
-        }, 'purchaseItems.itemDetail' => function ($builder) {
-            return $builder->with('item');
-        }, 'supplier'])->find($id);
+        }, 'purchaseItems.requestItems',
+            'purchaseItems.requestItems.request',
+            'purchaseItems.requestItems.request.employee',
+            'purchaseItems.itemDetail',
+            'purchaseItems.itemDetail.item',
+            'preparedBy',
+            'approvedBy',
+            'declinedBy',
+            'supplier'])->find($id);
 
         if (! $purchaseOrder) {
             return $this->notFound('Purchase order not found');
@@ -66,33 +89,21 @@ class PurchaseOrderController extends ApiController
             return $this->badRequest('Invalid Purchase order ID');
         }
 
-        $purchaseOrder = PurchaseOrder::find($id);
+        $purchaseOrder = PurchaseOrder::with('purchaseItems')->find($id);
 
         if (! $purchaseOrder) {
             return $this->notFound('Purchase order not found');
         }
 
-        if ($purchaseOrder->status !== 'pending') {
-            return $this->badRequest('Purchase order is not in pending status');
+        if (! in_array($purchaseOrder->status, ['pending', 'draft'])) {
+            return $this->badRequest('Purchase order is not editable');
         }
 
         try {
             DB::transaction(function () use ($purchaseOrder, $data) {
-                $existingIds = $purchaseOrder->purchaseItems->pluck('id')->toArray();
-                $incomingIds = collect($data['purchase_items'])->pluck('id')->toArray();
-                $purchaseItemsNotIncluded = array_diff($existingIds, $incomingIds);
-
-                $activeIncomingItems = collect($data['purchase_items'])
-                    ->filter(fn ($item) => ! ($item['rejected'] ?? false))
-                    ->count();
-
-                if (empty($incomingIds)) {
-                    throw new \Exception('At least one purchase item must remain in the order.');
-                }
-
-                if ($activeIncomingItems === 0) {
-                    throw new \Exception('At least one item must remain active. You cannot reject all items.');
-                }
+                $existingIds = $purchaseOrder->purchaseItems->pluck('id')->all();
+                $incomingIds = collect($data['purchase_items'])->pluck('id')->all();
+                $removedIds = array_diff($existingIds, $incomingIds);
 
                 $purchaseOrder->update([
                     'supplier_id' => $data['supplier_id'],
@@ -101,30 +112,34 @@ class PurchaseOrderController extends ApiController
                     'tax_percentage' => $data['tax_percentage'],
                     'tax_amount' => $data['tax_amount'],
                     'mode_of_payment' => $data['mode_of_payment'],
-                    'due_date' => $data['due_date'],
+                    'due_date' => $data['due_date'] ?? null,
                 ]);
 
-                foreach ($purchaseItemsNotIncluded as $purchaseItemId) {
-                    $purchaseItem = PurchaseItem::findOrFail($purchaseItemId);
+                foreach ($removedIds as $removedId) {
+                    $purchaseItem = PurchaseItem::findOrFail($removedId);
 
                     foreach ($purchaseItem->requestItems as $requestItem) {
-                        if ($requestItem->status == 'approved') {
+                        if ($requestItem->status === 'approved') {
                             $requestItem->update(['status' => 'pending']);
                         }
                     }
+
+                    $purchaseItem->requestItems()->detach();
                     $purchaseItem->delete();
                 }
 
-                foreach ($data['purchase_items'] as $purchaseItemData) {
-                    $pI = PurchaseItem::findOrFail($purchaseItemData['id']);
+                foreach ($data['purchase_items'] as $row) {
+                    /** @var PurchaseItem $item */
+                    $item = PurchaseItem::findOrFail($row['id']);
 
-                    if ($purchaseItemData['rejected'] ?? false) {
-                        $pI->update(['status' => 'declined']);
-                        foreach ($pI->requestItems as $requestItem) {
+                    if ($row['rejected'] ?? false) {
+                        $item->update(['status' => 'declined']);
+
+                        foreach ($item->requestItems as $requestItem) {
                             if ($requestItem->status === 'approved') {
                                 $requestItem->update([
                                     'status' => 'declined',
-                                    'reason' => $purchaseItemData['rejected_reason'] ?? null,
+                                    'reason' => $row['rejected_reason'] ?? null,
                                 ]);
                             }
                         }
@@ -132,14 +147,21 @@ class PurchaseOrderController extends ApiController
                         continue;
                     }
 
-                    $pI->update([
-                        'quantity' => $purchaseItemData['quantity'],
-                        'unit_price' => $purchaseItemData['unit_price'],
-                        'total' => $purchaseItemData['total'],
-                        'item_detail_id' => $purchaseItemData['item_detail_id'],
+                    $item->update([
+                        'item_detail_id' => $row['item_detail_id'],
+                        'quantity' => $row['quantity'],
+                        'unit_price' => $row['unit_price'],
+                        'total' => $row['total'],
+                        'status' => 'pending',
                     ]);
 
-                    $pI->requestItems()->sync($purchaseItemData['request_item_ids']);
+                    $pivot = collect($row['request_items'] ?? [])
+                        ->mapWithKeys(fn ($ri) => [
+                            (int) $ri['id'] => ['quantity' => $ri['quantity']],
+                        ])
+                        ->all();
+
+                    $item->requestItems()->sync($pivot);
                 }
             });
         } catch (\Throwable $throwable) {
@@ -147,16 +169,13 @@ class PurchaseOrderController extends ApiController
         }
 
         $purchaseOrder->load([
-            'purchaseItems' => function ($builder) {
-                $builder->where('status', '!=', 'declined');
-            },
-            'purchaseItems.requestItems' => function ($builder) {
-                $builder->with(['request', 'request.employee'])->where('status', '!=', 'declined');
-            },
-            'purchaseItems.itemDetail' => function ($builder) {
-                return $builder->with('item');
-            },
+            'purchaseItems' => fn ($b) => $b->where('status', '!=', 'declined'),
+            'purchaseItems.requestItems' => fn ($b) => $b
+                ->with(['request.employee'])
+                ->where('status', '!=', 'declined'),
+            'purchaseItems.itemDetail.item',
             'supplier',
+            'preparedBy',
         ]);
 
         return $this->ok('Purchase order updated successfully.', $purchaseOrder);
@@ -174,15 +193,17 @@ class PurchaseOrderController extends ApiController
             return $this->notFound('Purchase order not found');
         }
 
-        if ($purchaseOrder->status !== 'pending') {
+        if (in_array($purchaseOrder->status, ['pending', 'draft'])) {
             return $this->badRequest('Purchase order is not in pending status');
         }
 
         foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
-            foreach ($purchaseItem->requestItems as $requestItem) {
-                $requestItem->update(['status' => 'pending']);
+            if ($purchaseItem->requestItems) {
+                foreach ($purchaseItem->requestItems as $requestItem) {
+                    $requestItem->update(['status' => 'pending']);
 
-                $requestItem->request->update(['status' => 'pending']);
+                    $requestItem->request->update(['status' => 'pending']);
+                }
             }
 
             $purchaseItem->delete();
@@ -236,6 +257,7 @@ class PurchaseOrderController extends ApiController
                 }
 
                 $purchaseOrder->update([
+                    'declined_by' => Auth::user()->employee->id,
                     'status' => 'declined',
                     'denial_reason' => $data['reason'],
                 ]);
@@ -268,7 +290,9 @@ class PurchaseOrderController extends ApiController
             DB::transaction(function () use ($purchaseOrder, $data) {
                 foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
                     if ($purchaseItem->status === 'pending') {
-                        $purchaseItem->update(['status' => 'approved']);
+                        $purchaseItem->update([
+                            'status' => 'approved',
+                        ]);
                     }
                 }
 
@@ -283,6 +307,7 @@ class PurchaseOrderController extends ApiController
                 }
 
                 $purchaseOrder->update([
+                    'approved_by' => Auth::user()->employee->id,
                     'status' => 'approved',
                     'remarks' => $data['remarks'] ?? null,
                 ]);
@@ -425,30 +450,63 @@ class PurchaseOrderController extends ApiController
         ]);
     }
 
-    public function createIndex(HttpRequest $request): JsonResponse
-    {
-        $id = $request->query('id', '');
-
-        if (! Str::isUuid($id)) {
-            return $this->badRequest('Invalid ID format');
-        }
-
-        $req = Request::with(['requestItems' => function ($builder) {
-            $builder->where('status', 'pending');
-        }, 'requestItems.itemDetail' => function ($builder) {}])->find($id);
-
-        $suppliers = Supplier::with(['itemDetails', 'itemDetails.item'])->get();
-
-        return $this->ok('Data fetched successfully.', [
-            'request' => $req,
-            'suppliers' => $suppliers,
-        ]);
-    }
-
     public function getApprovedPO(): JsonResponse
     {
         $po = PurchaseOrder::withCount('purchaseItems')->where('status', 'approved')->get();
 
         return $this->ok('Data fetched successfully.', $po);
+    }
+
+    public function getDraftPOs(HttpRequest $request): JsonResponse
+    {
+        $id = $request->query('id', '');
+
+        if (empty($id) || ! Str::isUuid($id)) {
+            return $this->badRequest('Invalid ID format');
+        }
+
+        $purchaseOrders = PurchaseOrder::where('supplier_id', $id)->where('status', 'draft')->get();
+
+        return $this->ok('Data fetched successfully.', $purchaseOrders);
+    }
+
+    public function createIndex(): JsonResponse
+    {
+        $items = Item::with(['itemDetails', 'itemDetails.suppliers'])->get();
+
+        return $this->ok('Create PO data loaded.', $items);
+    }
+
+    public function restockIndex(): JsonResponse
+    {
+        $items = Item::whereHas('itemDetails', function ($query) {
+            $query->whereColumn('stock', '<=', 'rop');
+        })
+            ->with([
+                'itemDetails' => function ($query) {
+                    $query->whereColumn('stock', '<=', 'rop');
+                },
+                'itemDetails.suppliers',
+            ])
+            ->get();
+
+        return $this->ok('Create PO data loaded.', $items);
+    }
+
+    public function markAsPending(string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid ID format');
+        }
+
+        $purchaseOrder = PurchaseOrder::find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase Order not found');
+        }
+
+        $purchaseOrder->update(['status' => 'pending']);
+
+        return $this->ok('Purchase order marked as pending successfully.');
     }
 }

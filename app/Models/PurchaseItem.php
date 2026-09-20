@@ -21,7 +21,8 @@ class PurchaseItem extends Model
 {
     public function requestItems(): BelongsToMany
     {
-        return $this->belongsToMany(RequestItem::class, 'purchase_request_items');
+        return $this->belongsToMany(RequestItem::class, 'purchase_request_items')
+            ->withPivot(['quantity']);
     }
 
     public function itemDetail(): BelongsTo

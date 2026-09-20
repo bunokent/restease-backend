@@ -49,15 +49,30 @@ class Employee extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function deliveries(): HasMany
+    {
+        return $this->hasMany(Delivery::class);
+    }
+
+    public function approvedPurchaseOrders(): HasMany
+    {
+        return $this->hasMany(PurchaseOrder::class, 'approved_by');
+    }
+
+    public function preparedPurchaseOrders(): HasMany
+    {
+        return $this->hasMany(PurchaseOrder::class, 'prepared_by');
+    }
+
+    public function declinedPurchaseOrders(): HasMany
+    {
+        return $this->hasMany(PurchaseOrder::class, 'declined_by');
+    }
+
     protected function casts(): array
     {
         return [
             'dob' => 'date',
         ];
-    }
-
-    public function deliveries(): HasMany
-    {
-        return $this->hasMany(Delivery::class);
     }
 }

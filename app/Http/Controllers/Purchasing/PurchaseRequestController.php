@@ -2,19 +2,57 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
+use App\Http\Requests\Purchasing\ConvertToPORequest;
 use App\Http\Resources\RequestResource;
+use App\Models\PurchaseItem;
+use App\Models\PurchaseOrder;
 use App\Models\Request;
+use App\Models\RequestItem;
+use App\Models\RequestItemUpdate;
+use App\Models\Supplier;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request as HttpRequest;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Throwable;
 
 class PurchaseRequestController extends ApiController
 {
-    public function index(): JsonResponse
+    public function index(HttpRequest $request): JsonResponse
     {
-        $requests = Request::with('employee')->withCount('requestItems')->orderBy('created_at')->get();
+        $status = $request->query('status', 'pending');
 
-        return $this->ok('Purchase Orders fetched successfully.', RequestResource::collection($requests));
+        $validStatus = ['all', 'pending', 'declined', 'approved', 'completed'];
+
+        if (! in_array($status, $validStatus)) {
+            $status = 'pending';
+        }
+
+        $query = Request::with('employee')
+            ->withCount('requestItems')
+            ->withMin('requestItems as earliest_needed_at', 'needed_at');
+
+        if ($status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        $requests = $query->orderBy('earliest_needed_at')->paginate(8);
+        $activeRole = Auth::user()->active_role;
+
+        if ($activeRole == RoleName::PropertyCustodian->value) {
+            $role = 'pc';
+        } elseif ($activeRole == RoleName::Admin->value) {
+            $role = 'admin';
+        } else {
+            return $this->forbidden();
+        }
+
+        $requests->setPath(config('app.frontend_url').'/'.$role.'/puchase-requests');
+
+        return $this->ok('Purchase Orders fetched successfully.', $requests);
     }
 
     public function show(string $id): JsonResponse
@@ -35,5 +73,281 @@ class PurchaseRequestController extends ApiController
         $requests = Request::with(['employee'])->withCount('requestItems')->where('status', 'pending')->get();
 
         return $this->ok('Purchase Requests fetched successfully.', $requests);
+    }
+
+    public function countPendingRequests(): JsonResponse
+    {
+        $numOfPendingRequest = Request::where('status', 'pending')->count();
+
+        return $this->ok('Purchase Requests fetched successfully.', $numOfPendingRequest);
+    }
+
+    public function convertToPOIndex(HttpRequest $request): JsonResponse
+    {
+        $id = $request->query('id', '');
+
+        if (empty($id) || ! Str::isUuid($id)) {
+            return $this->badRequest('Invalid ID format');
+        }
+
+        $req = Request::with([
+            'requestItems' => function ($builder) {
+                $builder
+                    ->where('status', 'pending')
+                    ->withSum(
+                        ['purchaseItems as consumed_quantity_sum' => function ($q) {
+                            $q->whereHas('purchaseOrder', fn ($po) => $po->where('status', '!=', 'declined')
+                            );
+                        }],
+                        'purchase_request_items.quantity'
+                    );
+            },
+            'requestItems.itemDetail',
+            'requestItems.itemDetail.item',
+        ])->find($id);
+
+        if (! $req) {
+            return $this->notFound('Request not found');
+        }
+
+        $req->requestItems->each(function ($ri) {
+            $consumed = (float) ($ri->consumed_quantity_sum ?? 0);
+            $remaining = max(0, (float) $ri->quantity - $consumed);
+
+            unset($ri->consumed_quantity_sum);
+
+            $ri->setAttribute('consumed_quantity', $consumed);
+            $ri->setAttribute('remaining_quantity', $remaining);
+        });
+
+        $suppliers = Supplier::with(['itemDetails', 'itemDetails.item'])->get();
+
+        return $this->ok('Data fetched successfully.', [
+            'request' => $req,
+            'suppliers' => $suppliers,
+        ]);
+    }
+
+    public function convertToPO(ConvertToPORequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        try {
+            DB::transaction(function () use ($data) {
+
+                if (! empty($data['purchase_orders'])) {
+
+                    foreach ($data['purchase_orders'] as $po) {
+
+                        if (! empty($po['id'])) {
+
+                            $purchaseOrder = PurchaseOrder::findOrFail($po['id']);
+
+                        } else {
+
+                            do {
+                                $year = now()->format('Y');
+                                $poNumber = 'PO-'.$year.'-'.strtoupper(Str::random(6));
+                            } while (PurchaseOrder::where('po_number', $poNumber)->exists());
+
+                            $purchaseOrder = PurchaseOrder::create([
+                                'po_number' => $poNumber,
+                                'supplier_id' => $po['supplier_id'],
+                                'prepared_by' => Auth::user()->employee->id,
+                                'sub_total' => 0,
+                                'total' => 0,
+                                'tax_percentage' => $po['tax_percentage'],
+                                'tax_amount' => 0,
+                                'mode_of_payment' => $po['mode_of_payment'],
+                                'due_date' => $po['due_date'] ?? null,
+                                'status' => $po['status'] ?? 'pending',
+                            ]);
+                        }
+
+                        foreach ($po['purchase_items'] as $purchaseItem) {
+
+                            $existingLine = PurchaseItem::where('purchase_order_id', $purchaseOrder->id)
+                                ->where('item_detail_id', $purchaseItem['item_detail_id'])
+                                ->lockForUpdate()
+                                ->first();
+
+                            if ($existingLine) {
+
+                                // ── MERGE into the existing line ──
+                                $existingLine->quantity = (float) $existingLine->quantity
+                                    + (float) $purchaseItem['quantity'];
+
+                                $existingLine->total = (float) $existingLine->total
+                                    + (float) $purchaseItem['total'];
+
+                                $existingLine->save();
+
+                                $purchaseItemModel = $existingLine;
+
+                            } else {
+
+                                // ── CREATE a fresh line ──
+                                $purchaseItemModel = PurchaseItem::create([
+                                    'purchase_order_id' => $purchaseOrder->id,
+                                    'item_detail_id' => $purchaseItem['item_detail_id'],
+                                    'quantity' => $purchaseItem['quantity'],
+                                    'unit_price' => $purchaseItem['unit_price'],
+                                    'total' => $purchaseItem['total'],
+                                ]);
+                            }
+
+                            $requestItemId = $purchaseItem['request_item_id'];
+                            $requestItem = RequestItem::findOrFail($requestItemId);
+                            $requestModel = $requestItem->request;
+
+                            $requestItem->purchaseItems()->attach(
+                                $purchaseItemModel->id,
+                                ['quantity' => $purchaseItem['quantity']]
+                            );
+
+                            if ($requestItem->item_detail_id !== $purchaseItem['item_detail_id']) {
+
+                                RequestItemUpdate::create([
+                                    'request_item_id' => $requestItem->id,
+                                    'item_detail_id' => $requestItem->item_detail_id,
+                                    'quantity' => $requestItem->quantity,
+                                    'status' => $requestItem->status,
+                                    'reason' => $requestItem->reason,
+                                    'created_at' => $requestItem->created_at,
+                                    'edited_by' => $requestItem->edited_by,
+                                ]);
+
+                                $requestItem->update([
+                                    'edited_by' => Auth::user()->employee->id,
+                                    'item_detail_id' => $purchaseItem['item_detail_id'],
+                                    'created_at' => now(),
+                                ]);
+                            }
+
+                            $orderedQuantity = $requestItem
+                                ->purchaseItems()
+                                ->sum('purchase_request_items.quantity');
+
+                            $requestedQuantity = $requestItem->quantity;
+
+                            if ($orderedQuantity >= $requestedQuantity) {
+                                $requestItem->update(['status' => 'approved']);
+                            } else {
+                                $requestItem->update(['status' => 'pending']);
+                            }
+
+                            $this->updateRequestStatus($requestModel);
+                        }
+
+                        $orderSubtotal = (float) $purchaseOrder->purchaseItems()->sum('total');
+                        $taxPercentage = (float) $purchaseOrder->tax_percentage;
+                        $taxAmount = $orderSubtotal * ($taxPercentage / 100);
+
+                        $purchaseOrder->update([
+                            'sub_total' => $orderSubtotal,
+                            'tax_amount' => $taxAmount,
+                            'total' => $orderSubtotal + $taxAmount,
+                        ]);
+                    }
+                }
+
+                if (! empty($data['rejected_items'])) {
+
+                    foreach ($data['rejected_items'] as $rejectedItem) {
+
+                        $requestItem = RequestItem::findOrFail(
+                            $rejectedItem['request_item_id']
+                        );
+
+                        $requestModel = $requestItem->request;
+
+                        $requestItem->update([
+                            'status' => 'declined',
+                            'reason' => $rejectedItem['reason'],
+                        ]);
+
+                        $this->updateRequestStatus($requestModel);
+                    }
+                }
+            });
+
+        } catch (Throwable $throwable) {
+
+            \Illuminate\Log\log($throwable->getMessage());
+
+            return $this->dump($throwable->getMessage());
+        }
+
+        $poCount = count($data['purchase_orders'] ?? []);
+        $rejectedCount = count($data['rejected_items'] ?? []);
+
+        if ($poCount === 0 && $rejectedCount === 0) {
+            return $this->ok(
+                'No purchase orders or rejected items were processed.'
+            );
+        }
+
+        $message =
+            $poCount.' purchase order(s) created. '.
+            $rejectedCount.' rejected item(s).';
+
+        return $this->created($message);
+    }
+
+    /**
+     * Update the parent Purchase Request status
+     * based on the current state of its RequestItems.
+     */
+    private function updateRequestStatus($request): void
+    {
+        $items = $request->requestItems;
+
+        if ($items->isEmpty()) {
+            return;
+        }
+
+        /*
+         * If every item is declined,
+         * the entire request is declined.
+         */
+        if ($items->every(fn ($item) => $item->status === 'declined')) {
+
+            $request->update([
+                'status' => 'declined',
+            ]);
+
+            return;
+        }
+
+        /*
+         * If any item is still pending,
+         * the request is still open for purchasing.
+         *
+         * This is important because one request can
+         * generate multiple Purchase Orders.
+         */
+        if ($items->contains(
+            fn ($item) => $item->status === 'pending'
+        )) {
+
+            $request->update([
+                'status' => 'pending',
+            ]);
+
+            return;
+        }
+
+        /*
+         * If every non-declined item has been fully ordered,
+         * the request is approved.
+         */
+        if ($items->every(
+            fn ($item) => in_array($item->status, ['approved', 'declined'])
+        )) {
+
+            $request->update([
+                'status' => 'approved',
+            ]);
+        }
     }
 }

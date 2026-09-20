@@ -29,9 +29,13 @@ Route::middleware('auth:sanctum')->prefix('suppliers')->group(function () {
 Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () {
     Route::get('/', [PurchaseOrderController::class, 'index']);
     Route::get('/create', [PurchaseOrderController::class, 'createIndex']);
+    Route::post('/create', [POCreationController::class, 'create']);
+    Route::patch('/{id}/mark-pending', [PurchaseOrderController::class, 'markAsPending']);
+    Route::get('/restock', [PurchaseOrderController::class, 'restockIndex']);
     Route::get('/bulk-create', [PurchaseOrderController::class, 'bulkCreateIndex']);
     Route::post('/bulk-create', [POCreationController::class, 'bulkCreate']);
     Route::get('/approved', [PurchaseOrderController::class, 'getApprovedPO']);
+    Route::get('/draft', [PurchaseOrderController::class, 'getDraftPOs']);
     Route::get('/{id}', [PurchaseOrderController::class, 'show']);
     Route::delete('/{id}', [PurchaseOrderController::class, 'destroy']);
     Route::patch('/{id}', [PurchaseOrderController::class, 'update']);
@@ -44,6 +48,9 @@ Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () 
 Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function () {
     Route::get('/', [PurchaseRequestController::class, 'index']);
     Route::get('/pending', [PurchaseRequestController::class, 'getPendingRequests']);
+    Route::get('/pending-count', [PurchaseRequestController::class, 'countPendingRequests']);
+    Route::get('/convert-to-po', [PurchaseRequestController::class, 'convertToPOIndex']);
+    Route::post('/convert-to-po', [PurchaseRequestController::class, 'convertToPO']);
     Route::get('/{id}', [PurchaseRequestController::class, 'show']);
 });
 
