@@ -21,7 +21,6 @@ class RequestItemResource extends JsonResource
             'image_path' => $this->image_path,
             'image_url' => $this->image_url,
 
-            // Nested detail (matches frontend's `item` field)
             'item' => $this->whenLoaded(
                 'itemDetail',
                 fn () => new ItemDetailResource($this->itemDetail)

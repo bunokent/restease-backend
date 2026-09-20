@@ -16,18 +16,18 @@ return new class extends Migration
             $table->foreignId('client_id')->constrained()->cascadeOnDelete();
             $table->string('f_name');
             $table->string('l_name');
-            $table->string('m_name');
+            $table->string('m_name')->nullable();
             $table->enum('sex', ['male', 'female'])->default('female');
             $table->date('dob');
             $table->string('place_of_death')->nullable();
-            $table->enum('civil_status', ['single', 'married', 'widow', 'separated'])->default('single');
+            $table->enum('civil_status', ['single', 'married', 'widow', 'separated'])->nullable();
             $table->string('religion')->nullable();
             $table->string('nationality')->nullable();
             $table->string('occupation')->nullable();
             $table->string('name_of_father')->nullable();
             $table->string('mother_maid_name')->nullable();
             $table->string('informant_name');
-            $table->string('relationship');
+            $table->string('relationship')->nullable();
             $table->string('phone_number');
             $table->timestamp('created_at')->useCurrent();
         });
@@ -35,10 +35,11 @@ return new class extends Migration
         Schema::create('funeral_cases', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignUuid('deceased_profile_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('client_package_id')->constrained()->cascadeOnDelete();
             $table->string('case_number');
-            $table->date('interment_date');
-            $table->timeTz('interment_time');
-            $table->string('interment_place');
+            $table->date('interment_date')->nullable();
+            $table->time('interment_time')->nullable();
+            $table->string('interment_place')->nullable();
             $table->enum('interment_type', ['burial', 'cremation'])->default('burial');
             $table->enum('status', ['pending', 'ongoing', 'completed'])->default('pending');
             $table->timestamp('created_at')->useCurrent();

@@ -1,0 +1,38 @@
+<?php
+
+namespace App\Http\Resources;
+
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class FuneralCaseResource extends JsonResource
+{
+    /**
+     * Transform the resource into an array.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'deceased_profile_id' => $this->deceased_profile_id,
+            'case_number' => $this->case_number,
+            'interment_date' => $this->interment_date,
+            'interment_time' => $this->interment_time
+                ? Carbon::parse($this->interment_time)->format('h:i A')
+                : null,
+            'interment_place' => $this->interment_place,
+            'interment_type' => $this->interment_type,
+            'status' => $this->status,
+
+            // relationship
+            'deceased_profile' => $this->whenLoaded('deceasedProfile', fn () => new DeceasedProfileResource($this->deceasedProfile)),
+            'client_package' => $this->whenLoaded(
+                'clientPackage',
+                fn () => new ClientPackageResource($this->clientPackage)
+            ),
+        ];
+    }
+}
