@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'delivery_id',
-    'item_detail_id',
+    'purchase_item_id',
     'quantity',
 ])]
 #[WithoutTimestamps]
@@ -24,7 +24,7 @@ class DeliveryItem extends Model
         return $this->belongsTo(Delivery::class);
     }
 
-    public function itemDetail(): BelongsTo
+    public function purchaseItem(): BelongsTo
     {
         return $this->belongsTo(ItemDetail::class);
     }

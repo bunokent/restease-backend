@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'employee_id',
     'purchase_order_id',
     'delivery_person',
-    'proof_of_delivery',
+    'delivery_number',
     'delivered_at',
 ])]
 #[WithoutTimestamps]

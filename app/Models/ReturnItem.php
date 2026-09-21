@@ -11,9 +11,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'delivery_item_id',
     'quantity',
-    'resolution',
     'reason',
-    'proof_of_refund',
+    'resolution',
 ])]
 #[WithoutTimestamps]
 class ReturnItem extends Model
