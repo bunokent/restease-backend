@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create('deliveries', function (Blueprint $table) {
             $table->uuid('id')->primary();
-            $table->foreignUuid('employee_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('received_by')->constrained('employees')->cascadeOnDelete();
             $table->foreignUuid('purchase_order_id')->constrained()->cascadeOnDelete();
 
             $table->string('delivery_person');
@@ -27,6 +27,7 @@ return new class extends Migration
             $table->foreignId('purchase_item_id')->constrained()->cascadeOnDelete();
 
             $table->decimal('quantity');
+            $table->decimal('quantity_returned')->default(0);
         });
 
         Schema::create('return_items', function (Blueprint $table) {
@@ -36,8 +37,9 @@ return new class extends Migration
             $table->decimal('quantity');
             $table->string('reason');
             $table->string('resolution')->nullable();
+            $table->string('receipt_number')->nullable();
+            $table->foreignUuid('replacement_id')->nullable()->constrained('deliveries')->cascadeOnDelete();
         });
-
     }
 
     /**

@@ -6,7 +6,7 @@ use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-class UpdatePurchaseOrder extends FormRequest
+class UpdatePurchaseOrderRequest extends FormRequest
 {
     /**
      * Determine if the user is authorized to make this request.

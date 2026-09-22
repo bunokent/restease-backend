@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'unit_price',
     'status',
     'total',
+    'declined_reason',
 ])]
 #[WithoutTimestamps]
 class PurchaseItem extends Model

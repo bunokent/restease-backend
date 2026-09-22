@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'quantity',
     'status',
     'reason',
+    'declined_reason',
     'needed_at',
     'created_at',
     'image_path',

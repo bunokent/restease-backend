@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'delivery_item_id',
     'quantity',
     'reason',
+    'receipt_number',
+    'replacement_id',
     'resolution',
 ])]
 #[WithoutTimestamps]

@@ -29,6 +29,7 @@ return new class extends Migration
             $table->decimal('quantity', 10, 2);
             $table->enum('status', ['pending', 'approved', 'declined', 'cancelled', 'completed'])->default('pending');
             $table->string('reason')->nullable();
+            $table->string('declined_reason')->nullable();
             $table->date('needed_at');
             $table->text('image_path')->nullable();
             $table->text('image_url')->nullable();

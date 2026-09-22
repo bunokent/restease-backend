@@ -30,11 +30,11 @@ Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () 
     Route::get('/', [PurchaseOrderController::class, 'index']);
     Route::get('/create', [PurchaseOrderController::class, 'createIndex']);
     Route::post('/create', [POCreationController::class, 'create']);
-    Route::patch('/{id}/mark-pending', [PurchaseOrderController::class, 'markAsPending']);
     Route::get('/restock', [PurchaseOrderController::class, 'restockIndex']);
     Route::get('/bulk-create', [PurchaseOrderController::class, 'bulkCreateIndex']);
     Route::post('/bulk-create', [POCreationController::class, 'bulkCreate']);
     Route::get('/approved', [PurchaseOrderController::class, 'getApprovedPO']);
+    Route::get('/approved-count', [PurchaseOrderController::class, 'getApprovedCount']);
     Route::get('/draft', [PurchaseOrderController::class, 'getDraftPOs']);
     Route::get('/{id}', [PurchaseOrderController::class, 'show']);
     Route::delete('/{id}', [PurchaseOrderController::class, 'destroy']);
@@ -43,6 +43,7 @@ Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () 
     Route::post('/{id}/decline', [PurchaseOrderController::class, 'decline']);
     Route::post('/{id}/mark-complete', [PurchaseOrderController::class, 'markAsCompleted']);
     Route::get('/{id}/receipt', [PurchaseOrderController::class, 'viewReceipt']);
+    Route::patch('/{id}/mark-pending', [PurchaseOrderController::class, 'markAsPending']);
 });
 
 Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function () {
@@ -58,4 +59,7 @@ Route::middleware('auth:sanctum')->prefix('deliveries')->group(function () {
     Route::get('/', [DeliveryController::class, 'index']);
     Route::get('/create', [DeliveryController::class, 'createIndex']);
     Route::post('/create', [DeliveryController::class, 'create']);
+    Route::patch('/{id}', [DeliveryController::class, 'update']);
+    Route::get('/{id}', [DeliveryController::class, 'show']);
+    Route::get('/{id}/update', [DeliveryController::class, 'updateIndex']);
 });

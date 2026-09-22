@@ -26,8 +26,8 @@ return new class extends Migration
             $table->string('mode_of_payment');
             $table->string('status')->default('pending');
             $table->text('remarks')->nullable();
-            $table->text('denial_reason')->nullable();
-            $table->string('receipt')->nullable();
+            $table->text('declined_reason')->nullable();
+            $table->string('receipt_number')->nullable();
 
             $table->timestamp('due_date')->nullable();
             $table->timestamp('created_at')->useCurrent();
@@ -42,6 +42,7 @@ return new class extends Migration
             $table->decimal('unit_price', 15, 2);
             $table->decimal('total', 15, 2);
             $table->string('status')->default('pending');
+            $table->string('declined_reason')->nullable();
 
             $table->unique(['purchase_order_id', 'item_detail_id']);
         });
