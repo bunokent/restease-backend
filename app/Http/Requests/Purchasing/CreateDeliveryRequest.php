@@ -2,8 +2,12 @@
 
 namespace App\Http\Requests\Purchasing;
 
+// You can remove this if not used elsewhere in this file
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\DB;
+
+// You can remove this if not used elsewhere in this file
 
 class CreateDeliveryRequest extends FormRequest
 {
@@ -24,19 +28,46 @@ class CreateDeliveryRequest extends FormRequest
     {
         return [
             'purchase_order_id' => ['required', 'uuid', 'exists:purchase_orders,id'],
-            'delivery_person' => ['required', 'string'],
-            'delivered_at' => ['required', 'date'],
+            'delivery_person' => ['required', 'string', 'max:255'],
+            'delivery_number' => ['required', 'string', 'max:255', 'unique:deliveries,delivery_number'],
+            'delivered_at' => ['required', 'date', 'before_or_equal:now'],
+
+            // Parent guard — required|array|min:1
             'delivery_items' => ['required', 'array', 'min:1'],
-            'proof_of_delivery' => ['required',
-                'file',
-                'mimes:jpg,png,pdf',
-                'mimetypes:image/jpeg,image/png,application/pdf',
-                'max:10240',
+
+            'delivery_items.*.purchase_item_id' => [
+                'required',
+                'exists:purchase_items,id',
+                function ($attribute, $value, $fail) {
+                    $poId = $this->input('purchase_order_id');
+                    if (! $poId) {
+                        return;
+                    }
+
+                    $belongs = DB::table('purchase_items')
+                        ->where('id', $value)
+                        ->where('purchase_order_id', $poId)
+                        ->exists();
+
+                    if (! $belongs) {
+                        $fail('The selected item does not belong to this purchase order.');
+                    }
+                },
             ],
-            'delivery_items.*.item_detail_id' => ['required', 'exists:item_details,id'],
-            'delivery_items.*.quantity' => ['required', 'numeric', 'min:1'],
-            'delivery_items.*.number_of_return' => ['required', 'numeric', 'min:0'],
-            'delivery_items.*.reason' => ['required_unless:delivery_items.*.number_of_return,0', 'string'],
+
+            'delivery_items.*.quantity' => [
+                'required',
+                'numeric',
+                'min:1',
+            ],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'delivery_items.required' => 'At least one delivery item is required.',
+            'delivery_items.min' => 'At least one delivery item is required.',
         ];
     }
 }

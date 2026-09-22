@@ -2,32 +2,37 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\UpdateRequestStatus;
 use App\Enums\ItemInventoryLogType;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\ApprovePORequest;
 use App\Http\Requests\Purchasing\DeclinePORequest;
 use App\Http\Requests\Purchasing\MarkPOAsCompleteRequest;
-use App\Http\Requests\Purchasing\UpdatePurchaseOrder;
+use App\Http\Requests\Purchasing\UpdatePurchaseOrderRequest;
 use App\Http\Resources\RequestResource;
 use App\Http\Resources\SupplierResource;
 use App\Models\Item;
 use App\Models\PurchaseItem;
 use App\Models\PurchaseOrder;
 use App\Models\Request;
+use App\Models\RequestItem;
 use App\Models\Supplier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Throwable;
 
 class PurchaseOrderController extends ApiController
 {
     public function index(HttpRequest $request): JsonResponse
     {
-        $status = $request->get('status', 'draft');
+        $status = $request->query('status', 'draft');
+        $search = $request->query('search', '');
 
         $validStatus = ['draft', 'pending', 'approved', 'declined', 'completed', 'all'];
         if (! in_array($status, $validStatus)) {
@@ -46,7 +51,11 @@ class PurchaseOrderController extends ApiController
             $query->where('status', $status);
         }
 
-        $purchaseOrders = $query->paginate(8);
+        if (! empty($search)) {
+            $query->whereRaw('LOWER(po_number) LIKE ?', [strtolower($search).'%']);
+        }
+
+        $purchaseOrders = $query->paginate(5);
 
         $activeRole = Auth::user()->employee->user->active_role;
         $role = $activeRole == RoleName::PropertyCustodian->value ? 'pc' : 'admin';
@@ -62,9 +71,8 @@ class PurchaseOrderController extends ApiController
             return $this->badRequest('Invalid Purchase order ID');
         }
 
-        $purchaseOrder = PurchaseOrder::with(['purchaseItems' => function ($builder) {
-            $builder->where('status', '!=', 'declined');
-        }, 'purchaseItems.requestItems',
+        $purchaseOrder = PurchaseOrder::with([
+            'purchaseItems', 'purchaseItems.requestItems',
             'purchaseItems.requestItems.request',
             'purchaseItems.requestItems.request.employee',
             'purchaseItems.itemDetail',
@@ -72,6 +80,7 @@ class PurchaseOrderController extends ApiController
             'preparedBy',
             'approvedBy',
             'declinedBy',
+            'deliveries',
             'supplier'])->find($id);
 
         if (! $purchaseOrder) {
@@ -81,7 +90,7 @@ class PurchaseOrderController extends ApiController
         return $this->ok('Purchase order fetched successfully', $purchaseOrder);
     }
 
-    public function update(UpdatePurchaseOrder $request, string $id): JsonResponse
+    public function update(UpdatePurchaseOrderRequest $request, string $id): JsonResponse
     {
         $data = $request->validated();
 
@@ -89,7 +98,7 @@ class PurchaseOrderController extends ApiController
             return $this->badRequest('Invalid Purchase order ID');
         }
 
-        $purchaseOrder = PurchaseOrder::with('purchaseItems')->find($id);
+        $purchaseOrder = PurchaseOrder::with('purchaseItems.requestItems')->find($id);
 
         if (! $purchaseOrder) {
             return $this->notFound('Purchase order not found');
@@ -101,6 +110,9 @@ class PurchaseOrderController extends ApiController
 
         try {
             DB::transaction(function () use ($purchaseOrder, $data) {
+                $updateRequestStatus = app(UpdateRequestStatus::class);
+                $affectedRequestIds = collect();
+
                 $existingIds = $purchaseOrder->purchaseItems->pluck('id')->all();
                 $incomingIds = collect($data['purchase_items'])->pluck('id')->all();
                 $removedIds = array_diff($existingIds, $incomingIds);
@@ -115,8 +127,18 @@ class PurchaseOrderController extends ApiController
                     'due_date' => $data['due_date'] ?? null,
                 ]);
 
+                // ── 1. Removed items ──
                 foreach ($removedIds as $removedId) {
-                    $purchaseItem = PurchaseItem::findOrFail($removedId);
+                    /** @var PurchaseItem $purchaseItem */
+                    $purchaseItem = $purchaseOrder->purchaseItems->firstWhere('id', $removedId);
+                    if (! $purchaseItem) {
+                        continue;
+                    }
+
+                    // Collect request IDs BEFORE detach — after detach the pivot is gone.
+                    $affectedRequestIds = $affectedRequestIds->merge(
+                        $purchaseItem->requestItems->pluck('request_id')
+                    );
 
                     foreach ($purchaseItem->requestItems as $requestItem) {
                         if ($requestItem->status === 'approved') {
@@ -128,18 +150,26 @@ class PurchaseOrderController extends ApiController
                     $purchaseItem->delete();
                 }
 
+                // ── 2. Updated / rejected items ──
                 foreach ($data['purchase_items'] as $row) {
                     /** @var PurchaseItem $item */
-                    $item = PurchaseItem::findOrFail($row['id']);
+                    $item = PurchaseItem::with('requestItems')->findOrFail($row['id']);
 
                     if ($row['rejected'] ?? false) {
-                        $item->update(['status' => 'declined']);
+                        $item->update([
+                            'status' => 'declined',
+                            'declined_reason' => $row['rejected_reason'],
+                        ]);
+
+                        $affectedRequestIds = $affectedRequestIds->merge(
+                            $item->requestItems->pluck('request_id')
+                        );
 
                         foreach ($item->requestItems as $requestItem) {
                             if ($requestItem->status === 'approved') {
                                 $requestItem->update([
                                     'status' => 'declined',
-                                    'reason' => $row['rejected_reason'] ?? null,
+                                    'declined_reason' => $row['rejected_reason'] ?? null,
                                 ]);
                             }
                         }
@@ -155,6 +185,24 @@ class PurchaseOrderController extends ApiController
                         'status' => 'pending',
                     ]);
 
+                    // Affected requests = the ones currently linked (about to be detached
+                    // if not in the new pivot) + the ones in the new pivot.
+                    $affectedRequestIds = $affectedRequestIds->merge(
+                        $item->requestItems->pluck('request_id')
+                    );
+
+                    $newRequestItemIds = collect($row['request_items'] ?? [])
+                        ->pluck('id')
+                        ->map(fn ($id) => (int) $id)
+                        ->all();
+
+                    if (! empty($newRequestItemIds)) {
+                        $affectedRequestIds = $affectedRequestIds->merge(
+                            RequestItem::whereIn('id', $newRequestItemIds)
+                                ->pluck('request_id')
+                        );
+                    }
+
                     $pivot = collect($row['request_items'] ?? [])
                         ->mapWithKeys(fn ($ri) => [
                             (int) $ri['id'] => ['quantity' => $ri['quantity']],
@@ -163,8 +211,21 @@ class PurchaseOrderController extends ApiController
 
                     $item->requestItems()->sync($pivot);
                 }
+
+                // ── 3. Recalculate parent Request status once per affected request ──
+                $requestIds = $affectedRequestIds
+                    ->filter()
+                    ->unique()
+                    ->values();
+
+                if ($requestIds->isNotEmpty()) {
+                    Request::with('requestItems')
+                        ->whereIn('id', $requestIds)
+                        ->get()
+                        ->each(fn ($req) => $updateRequestStatus->execute($req));
+                }
             });
-        } catch (\Throwable $throwable) {
+        } catch (Throwable $throwable) {
             return $this->badRequest($throwable->getMessage());
         }
 
@@ -234,11 +295,15 @@ class PurchaseOrderController extends ApiController
         try {
             DB::transaction(function () use ($purchaseOrder, $data) {
                 foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
+                    $purchaseItem->update([
+                        'status' => 'declined',
+                        'declined_reason' => $data['reason'],
+                    ]);
                     foreach ($purchaseItem->requestItems as $requestItem) {
                         if ($requestItem->status === 'approved') {
                             $requestItem->update([
                                 'status' => 'declined',
-                                'reason' => $data['reason'],
+                                'declined_reason' => $data['reason'],
                             ]);
                         }
                     }
@@ -249,20 +314,16 @@ class PurchaseOrderController extends ApiController
                 foreach ($requestIds as $requestId) {
                     $req = Request::findOrFail($requestId);
 
-                    if ($req->requestItems()->where('status', '!=', 'declined')->doesntExist()) {
-                        $req->update(['status' => 'declined']);
-                    } elseif ($req->requestItems()->whereNotIn('status', ['pending', 'approved'])->doesntExist()) {
-                        $req->update(['status' => 'completed']);
-                    }
+                    app(UpdateRequestStatus::class)->execute($req);
                 }
 
                 $purchaseOrder->update([
                     'declined_by' => Auth::user()->employee->id,
                     'status' => 'declined',
-                    'denial_reason' => $data['reason'],
+                    'declined_reason' => $data['reason'],
                 ]);
             });
-        } catch (\Throwable $throwable) {
+        } catch (Throwable $throwable) {
             return $this->dump($throwable->getMessage());
         }
 
@@ -312,7 +373,7 @@ class PurchaseOrderController extends ApiController
                     'remarks' => $data['remarks'] ?? null,
                 ]);
             });
-        } catch (\Throwable $throwable) {
+        } catch (Throwable $throwable) {
             return $this->dump($throwable->getMessage());
         }
 
@@ -327,7 +388,10 @@ class PurchaseOrderController extends ApiController
             return $this->badRequest('Invalid Purchase order ID');
         }
 
-        $purchaseOrder = PurchaseOrder::with('purchaseItems')->find($id);
+        $purchaseOrder = PurchaseOrder::with([
+            'purchaseItems.itemDetail',
+            'purchaseItems.requestItems',
+        ])->find($id);
 
         if (! $purchaseOrder) {
             return $this->notFound('Purchase order not found');
@@ -339,69 +403,83 @@ class PurchaseOrderController extends ApiController
 
         try {
             DB::transaction(function () use ($purchaseOrder, $data) {
-                $file = $data['receipt'];
-                $filename = Str::uuid().'.'.$file->getClientOriginalExtension();
-                $path = $file->storeAs(
-                    'receipts/'.now()->format('Y/m'),
-                    $filename,
-                    'local'
-                );
+                $updateRequestStatus = app(UpdateRequestStatus::class);
 
-                $purchaseOrder->purchaseItems()->where('status', 'approved')->update(['status' => 'completed']);
+                $purchaseOrder->purchaseItems()
+                    ->where('status', 'approved')
+                    ->update(['status' => 'completed']);
 
                 $purchaseOrder->refresh();
+
                 foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
-                    $itemDetail = $purchaseItem->itemDetail;
-                    if ($purchaseItem->status === 'completed') {
-                        foreach ($purchaseItem->requestItems as $requestItem) {
-                            $requestItem->update(['status' => 'completed']);
-                        }
-
-                        $itemDetail->update([
-                            'stock' => $itemDetail->stock + $purchaseItem->quantity,
-                        ]);
-
-                        $itemDetail->itemInventoryLogs()->create([
-                            'item_detail_id' => $itemDetail->id,
-                            'quantity_change' => $purchaseItem->quantity,
-                            'purchase_order_id' => $purchaseOrder->id,
-                            'type' => ItemInventoryLogType::Purchase->value,
-                        ]);
+                    if ($purchaseItem->status !== 'completed') {
+                        continue;
                     }
+
+                    $itemDetail = $purchaseItem->itemDetail;
+                    if (! $itemDetail) {
+                        continue;
+                    }
+
+                    foreach ($purchaseItem->requestItems as $requestItem) {
+                        $requestItem->update(['status' => 'completed']);
+                    }
+
+                    $itemDetail->update([
+                        'stock' => (float) $itemDetail->stock + (float) $purchaseItem->quantity,
+                    ]);
+
+                    $itemDetail->itemInventoryLogs()->create([
+                        'item_detail_id' => $itemDetail->id,
+                        'quantity_change' => $purchaseItem->quantity,
+                        'purchase_order_id' => $purchaseOrder->id,
+                        'type' => ItemInventoryLogType::Purchase->value,
+                        'note' => "Received via {$purchaseOrder->po_number}",
+                    ]);
                 }
 
                 $purchaseOrder->refresh();
-                $requestIds = $purchaseOrder->purchaseItems->flatMap(fn ($pI) => $pI->requestItems->pluck('request_id'))->unique();
-                foreach ($requestIds as $requestId) {
-                    $req = Request::findOrFail($requestId);
 
-                    if ($req->requestItems()->whereNotIn('status', ['approved', 'pending'])->doesntExist()) {
-                        $req->update(['status' => 'completed']);
-                    }
-                }
+                $requestIds = $purchaseOrder->purchaseItems
+                    ->flatMap(fn ($pi) => $pi->requestItems->pluck('request_id'))
+                    ->unique()
+                    ->values();
+
+                Request::with('requestItems')
+                    ->whereIn('id', $requestIds)
+                    ->get()
+                    ->each(fn ($req) => $updateRequestStatus->execute($req));
 
                 $purchaseOrder->update([
                     'status' => 'completed',
-                    'receipt' => $path,
+                    'receipt_number' => $data['receipt_number'],
                 ]);
             });
-        } catch (\Throwable $e) {
-            \Log::error('Mark as completed failed', [
+        } catch (Throwable $e) {
+            Log::error('Mark as completed failed', [
                 'po_id' => $id,
                 'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
             ]);
 
-            return $this->internalServerError('Failed to mark purchase order as completed. Please try again.');
+            return $this->internalServerError(
+                'Failed to mark purchase order as completed. Please try again.'
+            );
         }
 
         $purchaseOrder->refresh();
-        $purchaseOrder->load(['purchaseItems', 'purchaseItems.requestItems' => function ($builder) {
-            $builder->with(['request', 'request.employee']);
-        }, 'purchaseItems.itemDetail' => function ($builder) {
-            return $builder->with('item');
-        }, 'supplier']);
+        $purchaseOrder->load([
+            'purchaseItems.requestItems' => fn ($b) => $b->with(['request.employee']),
+            'purchaseItems.itemDetail.item',
+            'supplier',
+            'preparedBy',
+            'approvedBy',
+        ]);
 
-        return $this->ok('Purchase order marked as completed successfully.', $purchaseOrder);
+        return $this->ok(
+            'Purchase order marked as completed successfully.',
+            $purchaseOrder
+        );
     }
 
     public function viewReceipt(string $id)
@@ -508,5 +586,12 @@ class PurchaseOrderController extends ApiController
         $purchaseOrder->update(['status' => 'pending']);
 
         return $this->ok('Purchase order marked as pending successfully.');
+    }
+
+    public function getApprovedCount(): JsonResponse
+    {
+        $poCount = PurchaseOrder::where('status', 'approved')->count();
+
+        return $this->ok('Approved po count fetched successfully.', $poCount);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\UpdateRequestStatus;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\ConvertToPORequest;
@@ -24,6 +25,7 @@ class PurchaseRequestController extends ApiController
     public function index(HttpRequest $request): JsonResponse
     {
         $status = $request->query('status', 'pending');
+        $search = $request->query('search', '');
 
         $validStatus = ['all', 'pending', 'declined', 'approved', 'completed'];
 
@@ -37,6 +39,10 @@ class PurchaseRequestController extends ApiController
 
         if ($status !== 'all') {
             $query->where('status', $status);
+        }
+
+        if (! empty($search)) {
+            $query->whereRaw('LOWER(request_number) LIKE ?', [strtolower($search).'%']);
         }
 
         $requests = $query->orderBy('earliest_needed_at')->paginate(8);
@@ -215,6 +221,7 @@ class PurchaseRequestController extends ApiController
                                     'reason' => $requestItem->reason,
                                     'created_at' => $requestItem->created_at,
                                     'edited_by' => $requestItem->edited_by,
+                                    'needed_at' => $requestItem->needed_at,
                                 ]);
 
                                 $requestItem->update([
@@ -236,7 +243,7 @@ class PurchaseRequestController extends ApiController
                                 $requestItem->update(['status' => 'pending']);
                             }
 
-                            $this->updateRequestStatus($requestModel);
+                            app(UpdateRequestStatus::class)->execute($requestModel);
                         }
 
                         $orderSubtotal = (float) $purchaseOrder->purchaseItems()->sum('total');
@@ -263,10 +270,9 @@ class PurchaseRequestController extends ApiController
 
                         $requestItem->update([
                             'status' => 'declined',
-                            'reason' => $rejectedItem['reason'],
+                            'declined_reason' => $rejectedItem['reason'],
                         ]);
-
-                        $this->updateRequestStatus($requestModel);
+                        app(UpdateRequestStatus::class)->execute($requestModel);
                     }
                 }
             });
@@ -292,62 +298,5 @@ class PurchaseRequestController extends ApiController
             $rejectedCount.' rejected item(s).';
 
         return $this->created($message);
-    }
-
-    /**
-     * Update the parent Purchase Request status
-     * based on the current state of its RequestItems.
-     */
-    private function updateRequestStatus($request): void
-    {
-        $items = $request->requestItems;
-
-        if ($items->isEmpty()) {
-            return;
-        }
-
-        /*
-         * If every item is declined,
-         * the entire request is declined.
-         */
-        if ($items->every(fn ($item) => $item->status === 'declined')) {
-
-            $request->update([
-                'status' => 'declined',
-            ]);
-
-            return;
-        }
-
-        /*
-         * If any item is still pending,
-         * the request is still open for purchasing.
-         *
-         * This is important because one request can
-         * generate multiple Purchase Orders.
-         */
-        if ($items->contains(
-            fn ($item) => $item->status === 'pending'
-        )) {
-
-            $request->update([
-                'status' => 'pending',
-            ]);
-
-            return;
-        }
-
-        /*
-         * If every non-declined item has been fully ordered,
-         * the request is approved.
-         */
-        if ($items->every(
-            fn ($item) => in_array($item->status, ['approved', 'declined'])
-        )) {
-
-            $request->update([
-                'status' => 'approved',
-            ]);
-        }
     }
 }

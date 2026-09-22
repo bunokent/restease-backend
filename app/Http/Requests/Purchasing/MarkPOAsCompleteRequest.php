@@ -23,12 +23,10 @@ class MarkPOAsCompleteRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'receipt' => [
+            'receipt_number' => [
                 'required',
-                'file',
-                'mimes:jpg,png,pdf',
-                'mimetypes:image/jpeg,image/png,application/pdf',
-                'max:10240',
+                'string',
+                'unique:purchase_orders,receipt_number',
             ],
         ];
     }

@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'supplier_id',
@@ -23,8 +22,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'mode_of_payment',
     'status',
     'remarks',
-    'denial_reason',
-    'receipt',
+    'declined_reason',
+    'receipt_number',
     'due_date',
     'created_at',
 ])]
@@ -42,11 +41,6 @@ class PurchaseOrder extends Model
     public function purchaseItems(): HasMany
     {
         return $this->hasMany(PurchaseItem::class);
-    }
-
-    public function itemInventoryLog(): HasOne
-    {
-        return $this->hasOne(ItemInventoryLog::class);
     }
 
     public function deliveries(): HasMany

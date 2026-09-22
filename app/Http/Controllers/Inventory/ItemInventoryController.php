@@ -22,13 +22,18 @@ class ItemInventoryController extends ApiController
 {
     public function index(Request $request): JsonResponse
     {
+        $search = $request->query('search');
         $query = ItemDetail::with('item')
             ->join('items', 'item_details.item_id', '=', 'items.id')
             ->select('item_details.*');
 
+        if (! empty($search)) {
+            $query->whereRaw('LOWER(items.name) LIKE ?', [strtolower($search).'%']);
+        }
+
         $query->orderByDesc('item_details.stock')->orderBy('items.name');
 
-        $items = $query->paginate(10);
+        $items = $query->paginate(8);
 
         $activeRole = Auth::user()->employee->user->active_role;
         $role = $activeRole == RoleName::PropertyCustodian->value ? 'pc' : 'admin';
@@ -60,10 +65,10 @@ class ItemInventoryController extends ApiController
         $itemDetail = ItemDetail::with([
             'item',
             'itemInventoryLogs' => function ($builder) {
-                $builder->orderByDesc('created_at');
+                $builder->orderByDesc('created_at')->orderByDesc('id');
             },
-            'itemInventoryLogs.purchaseOrder',
             'itemInventoryLogs.request',
+            'itemInventoryLogs.delivery',
         ])->find($id);
 
         if (! $itemDetail) {

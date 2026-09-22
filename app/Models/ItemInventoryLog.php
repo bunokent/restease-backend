@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'item_detail_id',
-    'purchase_order_id',
+    'delivery_id',
     'request_id',
     'quantity_change',
     'type',
@@ -23,9 +23,9 @@ class ItemInventoryLog extends Model
         return $this->belongsTo(ItemDetail::class);
     }
 
-    public function purchaseOrder(): BelongsTo
+    public function delivery(): BelongsTo
     {
-        return $this->belongsTo(PurchaseOrder::class);
+        return $this->belongsTo(Delivery::class);
     }
 
     public function request(): BelongsTo
