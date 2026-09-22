@@ -38,7 +38,8 @@ return new class extends Migration
             $table->string('reason');
             $table->string('resolution')->nullable();
             $table->string('receipt_number')->nullable();
-            $table->foreignUuid('replacement_id')->nullable()->constrained('deliveries')->cascadeOnDelete();
+            $table->decimal('refund_amount')->nullable();
+            $table->foreignUuid('delivery_replacement_id')->nullable()->constrained('deliveries')->cascadeOnDelete();
         });
     }
 

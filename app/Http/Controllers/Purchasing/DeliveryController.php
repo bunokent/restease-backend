@@ -26,9 +26,9 @@ class DeliveryController extends ApiController
     {
         $search = $request->query('dn-search');
         $query = Delivery::with([
-            'deliveryItems',
             'deliveryItems.returnItem',
-            'purchaseOrder']);
+            'purchaseOrder',
+        ]);
 
         if (! empty($search)) {
             $query->whereRaw('LOWER(delivery_number) LIKE ?', [strtolower(trim($search)).'%']);
@@ -36,11 +36,36 @@ class DeliveryController extends ApiController
 
         $deliveries = $query->paginate(8);
 
+        // ── Stats ─────────────────────────────────────────────────────────
+        $startOfMonth = now()->startOfMonth();
+        $endOfMonth = now()->endOfMonth();
+
+        $stats = [
+            'total' => Delivery::count(),
+
+            'this_month' => Delivery::whereBetween('delivered_at', [
+                $startOfMonth, $endOfMonth,
+            ])->count(),
+
+            'total_returned_qty' => (int) DB::table('return_items')
+                ->sum('quantity'),
+
+            'returns_this_month' => (int) DB::table('return_items')
+                ->join('delivery_items', 'delivery_items.id', '=', 'return_items.delivery_item_id')
+                ->join('deliveries', 'deliveries.id', '=', 'delivery_items.delivery_id')
+                ->whereBetween('deliveries.delivered_at', [$startOfMonth, $endOfMonth])
+                ->sum('return_items.quantity'),
+        ];
+        // ──────────────────────────────────────────────────────────────────
+
         $activeRole = Auth::user()->employee->user->active_role;
         $role = $activeRole == RoleName::PropertyCustodian->value ? 'pc' : 'admin';
         $deliveries->setPath(config('app.frontend_url').'/'.$role.'/deliveries');
 
-        return $this->ok('Data fetched successfully', $deliveries);
+        return $this->ok('Data fetched successfully', [
+            ...$deliveries->toArray(),
+            'stats' => $stats,
+        ]);
     }
 
     public function show(string $id): JsonResponse
@@ -50,12 +75,8 @@ class DeliveryController extends ApiController
         }
 
         $delivery = Delivery::with([
-            'deliveryItems',
             'deliveryItems.returnItem',
-            'purchaseOrder',
             'purchaseOrder.supplier',
-            'purchaseOrder.purchaseItems',
-            'purchaseOrder.purchaseItems.itemDetail',
             'purchaseOrder.purchaseItems.itemDetail.item'])->find($id);
 
         if (! $delivery) {
@@ -172,9 +193,9 @@ class DeliveryController extends ApiController
                         app(UpdateStock::class)->execute(
                             itemDetail: $purchaseItem->itemDetail,
                             stockChange: $received,
-                            logType: ItemInventoryLogType::Purchase->value,
-                            po: $delivery->purchase_order,
-                            note: "Received via {$delivery->delivery_number}",
+                            logType: ItemInventoryLogType::Delivery->value,
+                            delivery: $delivery,
+                            note: 'Received via delivery',
                         );
                     }
 
@@ -291,9 +312,9 @@ class DeliveryController extends ApiController
                         app(UpdateStock::class)->execute(
                             itemDetail: $purchaseItem->itemDetail,
                             stockChange: -$revert,
-                            logType: ItemInventoryLogType::Purchase->value,
-                            po: $purchaseOrder,
-                            note: "Reverted previous entry from {$delivery->delivery_number}",
+                            logType: ItemInventoryLogType::Delivery->value,
+                            delivery: $delivery,
+                            note: "Reverted previous entry from {$delivery->delivery_number} (update)",
                         );
                     }
                 }
@@ -350,7 +371,7 @@ class DeliveryController extends ApiController
                             itemDetail: $purchaseItem->itemDetail,
                             stockChange: $newQty,
                             logType: ItemInventoryLogType::Purchase->value,
-                            po: $purchaseOrder,
+                            delivery: $delivery,
                             note: "Updated via {$delivery->delivery_number}",
                         );
                     }

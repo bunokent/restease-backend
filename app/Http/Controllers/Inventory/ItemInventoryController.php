@@ -67,8 +67,8 @@ class ItemInventoryController extends ApiController
             'itemInventoryLogs' => function ($builder) {
                 $builder->orderByDesc('created_at')->orderByDesc('id');
             },
-            'itemInventoryLogs.purchaseOrder',
             'itemInventoryLogs.request',
+            'itemInventoryLogs.delivery',
         ])->find($id);
 
         if (! $itemDetail) {

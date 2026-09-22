@@ -2,8 +2,8 @@
 
 namespace App\Actions;
 
+use App\Models\Delivery;
 use App\Models\ItemDetail;
-use App\Models\PurchaseOrder;
 use App\Models\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -15,7 +15,7 @@ class UpdateStock
         ItemDetail $itemDetail,
         float $stockChange,
         string $logType,
-        ?PurchaseOrder $po = null,
+        ?Delivery $delivery = null,
         ?Request $request = null,
         ?string $note = null
     ): void {
@@ -24,14 +24,14 @@ class UpdateStock
                 $itemDetail,
                 $stockChange,
                 $logType,
-                $po,
                 $request,
+                $delivery,
                 $note
             ) {
                 $itemDetail->increment('stock', $stockChange);
 
                 $itemDetail->itemInventoryLogs()->create([
-                    'purchase_order_id' => $po?->id,
+                    'delivery_id' => $delivery?->id,
                     'request_id' => $request?->id,
                     'item_detail_id' => $itemDetail->id,
                     'type' => $logType,

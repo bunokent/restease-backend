@@ -4,6 +4,7 @@ use App\Http\Controllers\Purchasing\DeliveryController;
 use App\Http\Controllers\Purchasing\POCreationController;
 use App\Http\Controllers\Purchasing\PurchaseOrderController;
 use App\Http\Controllers\Purchasing\PurchaseRequestController;
+use App\Http\Controllers\Purchasing\ReturnController;
 use App\Http\Controllers\Purchasing\SupplierController;
 use App\Http\Controllers\Purchasing\SupplierItemController;
 
@@ -62,4 +63,5 @@ Route::middleware('auth:sanctum')->prefix('deliveries')->group(function () {
     Route::patch('/{id}', [DeliveryController::class, 'update']);
     Route::get('/{id}', [DeliveryController::class, 'show']);
     Route::get('/{id}/update', [DeliveryController::class, 'updateIndex']);
+    //    Route::get('/{id}/create-return', [ReturnController::class, 'createIndex']);
 });
