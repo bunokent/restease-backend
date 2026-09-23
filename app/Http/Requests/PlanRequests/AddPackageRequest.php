@@ -26,7 +26,7 @@ class AddPackageRequest extends FormRequest
         return [
             'service_package_id' => ['required', 'exists:service_packages,id'],
             'quantity' => ['required', 'integer', 'min:1'],
-            'mode_of_payment' => ['required', Rule::in(['monthly', 'annually', 'quarterly', 'one_time_payment'])],
+            'payment_frequency' => ['required', Rule::in(['monthly', 'annually', 'quarterly', 'one_time_payment'])],
             'installment_term' => ['nullable', 'integer'],
             'payment_start_date' => ['required', 'date'],
             'service_start_date' => ['nullable', 'date'],

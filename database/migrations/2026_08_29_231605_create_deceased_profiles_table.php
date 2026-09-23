@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create('deceased_profiles', function (Blueprint $table) {
             $table->uuid('id')->primary();
-            $table->foreignId('client_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('client_id')->constrained()->cascadeOnDelete();
             $table->string('f_name');
             $table->string('l_name');
             $table->string('m_name')->nullable();
