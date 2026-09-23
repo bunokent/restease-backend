@@ -19,8 +19,8 @@ class ClientPackageDetailResource extends JsonResource
             'id' => $this->id,
             'installment_term' => $this->installment_term,
             'total_amount' => number_format($this->total_amount, 2),
-            'amount_per_installment' => $this->amount_per_installment ? number_format($this->amount_per_installment, 2) : null,
-            'mode_of_payment' => $this->mode_of_payment,
+            'payment_amount' => $this->payment_amount ? number_format($this->payment_amount, 2) : null,
+            'payment_frequency' => $this->payment_frequency,
             'payment_status' => $this->payment_status,
             'service_status' => $this->service_status,
 

@@ -107,7 +107,7 @@ class ClientPlanController extends ApiController
     }
 
     // Get Client by ID
-    public function getClient(int $id, Request $request): JsonResponse
+    public function getClient(string $id, Request $request): JsonResponse
     {
         try {
             $client = Client::with([
@@ -185,15 +185,15 @@ class ClientPlanController extends ApiController
                 $servicePackage = ServicePackage::find($data['service_package_id']);
                 $totalAmount = $servicePackage->price * $data['quantity'];
 
-                $amountPerInstallment = $this->calculateAmountPerInstallment(
+                $paymentAmount = $this->calculateAmountPerPayment(
                     $totalAmount,
-                    $data['mode_of_payment'],
+                    $data['payment_frequency'],
                     $data['installment_term'] ?? null
                 );
 
                 $paymentEndDate = $this->calculatePaymentEndDate(
                     $data['payment_start_date'],
-                    $data['mode_of_payment'],
+                    $data['payment_frequency'],
                     $data['installment_term'] ?? null
                 );
 
@@ -202,8 +202,8 @@ class ClientPlanController extends ApiController
                     'client_package_id' => $clientPackage->id,
                     'installment_term' => $data['installment_term'] ?? null,
                     'total_amount' => $totalAmount,
-                    'amount_per_installment' => $amountPerInstallment,
-                    'mode_of_payment' => $data['mode_of_payment'],
+                    'payment_amount' => $paymentAmount,
+                    'payment_frequency' => $data['payment_frequency'],
                     'payment_status' => 'pending',
                     'service_status' => 'pending',
                     'service_start_date' => $data['service_start_date'] ?? null,
@@ -212,14 +212,16 @@ class ClientPlanController extends ApiController
                     'payment_end_date' => $paymentEndDate,
                 ]);
 
-                // Create beneficiaries
-                foreach ($data['beneficiaries'] as $beneficiaryData) {
-                    Beneficiary::create([
-                        'client_package_detail_id' => $clientPackageDetail->id,
-                        'name' => $beneficiaryData['name'],
-                        'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
-                        'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
-                    ]);
+                // Create beneficiaries if provided
+                if (! empty($data['beneficiaries'])) {
+                    foreach ($data['beneficiaries'] as $beneficiaryData) {
+                        Beneficiary::create([
+                            'client_package_detail_id' => $clientPackageDetail->id,
+                            'name' => $beneficiaryData['name'],
+                            'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
+                            'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
+                        ]);
+                    }
                 }
 
                 return $client;
@@ -257,11 +259,11 @@ class ClientPlanController extends ApiController
     /**
      * Calculate amount per installment
      */
-    private function calculateAmountPerInstallment(float $totalAmount, string $modeOfPayment, ?int $installmentTerm): ?float
+    private function calculateAmountPerPayment(float $totalAmount, string $modeOfPayment, ?int $installmentTerm): ?float
     {
-        // If one_time_payment, no installments
+        // If one_time_payment, returns $totalAmount
         if ($modeOfPayment === 'one_time_payment') {
-            return null;
+            return $totalAmount;
         }
 
         // If no installment term provided, default to 1
@@ -316,7 +318,7 @@ class ClientPlanController extends ApiController
 
     // Update client package and beneficiaries
 
-    public function updateClient(int $id,
+    public function updateClient(string $id,
         UpdateClientRequest $request,
         GenerateToken $generateToken,
         SendVerificationEmail $sendVerificationEmail
@@ -404,7 +406,7 @@ class ClientPlanController extends ApiController
 
     // Update beneficiaries for a package detail
 
-    public function updateClientStatus(int $id, string $status): JsonResponse
+    public function updateClientStatus(string $id, string $status): JsonResponse
     {
         try {
             $client = Client::find($id);
@@ -438,7 +440,7 @@ class ClientPlanController extends ApiController
     /**
      * ===== CLIENT PACKAGE MANAGEMENT =====
      **/
-    public function addPackage(AddPackageRequest $request, int $id): JsonResponse
+    public function addPackage(AddPackageRequest $request, string $id): JsonResponse
     {
         $data = $request->validated();
 
@@ -463,7 +465,7 @@ class ClientPlanController extends ApiController
                 $totalAmount = $servicePackage->price * $data['quantity'];
 
                 // Calculate amount per installment
-                $amountPerInstallment = $this->calculateAmountPerInstallment(
+                $amountPerPayment = $this->calculateAmountPerPayment(
                     $totalAmount,
                     $data['mode_of_payment'],
                     $data['installment_term'] ?? null
@@ -481,8 +483,8 @@ class ClientPlanController extends ApiController
                     'client_package_id' => $clientPackage->id,
                     'installment_term' => $data['installment_term'] ?? null,
                     'total_amount' => $totalAmount,
-                    'amount_per_installment' => $amountPerInstallment,
-                    'mode_of_payment' => $data['mode_of_payment'],
+                    'payment_amount' => $amountPerPayment,
+                    'payment_frequency' => $data['payment_frequency'],
                     'payment_status' => 'pending',
                     'service_status' => 'pending',
                     'service_start_date' => $data['service_start_date'] ?? null,

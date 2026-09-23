@@ -51,7 +51,6 @@ class ClientSeeder extends Seeder
 
             } else {
                 $this->command->error('"client" role not found. Please run the role seeder first.');
-                throw new \Exception('Client role does not exist in the database.');
             }
 
             // 5. Update user's active_role to 'client'
@@ -59,6 +58,7 @@ class ClientSeeder extends Seeder
 
             // 6. Create Client
             $client = Client::create([
+                'id' => Str::uuid(),
                 'user_id' => $user->id,
                 'f_name' => $firstName,
                 'l_name' => $lastName,
@@ -83,14 +83,14 @@ class ClientSeeder extends Seeder
             ]);
 
             // 8. Define payment parameters
-            $modeOfPayment = 'monthly'; // or fake()->randomElement(['monthly','annually','quarterly','one_time_payment'])
+            $paymentFrequency = 'monthly'; // or fake()->randomElement(['monthly','annually','quarterly','one_time_payment'])
             $installmentTerm = 1; // 1 year
             $paymentStartDate = now()->toDateString();
 
             // Calculate amount per installment and payment end date
-            [$amountPerInstallment, $paymentEndDate] = $this->calculatePaymentDetails(
+            [$amountPerPayment, $paymentEndDate] = $this->calculatePaymentDetails(
                 $totalAmount,
-                $modeOfPayment,
+                $paymentFrequency,
                 $installmentTerm,
                 $paymentStartDate
             );
@@ -100,8 +100,8 @@ class ClientSeeder extends Seeder
                 'client_package_id' => $clientPackage->id,
                 'installment_term' => $installmentTerm,
                 'total_amount' => $totalAmount,
-                'amount_per_installment' => $amountPerInstallment,
-                'mode_of_payment' => $modeOfPayment,
+                'payment_amount' => $amountPerPayment,
+                'payment_frequency' => $paymentFrequency,
                 'payment_status' => 'pending',
                 'service_status' => 'pending',
                 'service_start_date' => $paymentStartDate, // using same for simplicity
@@ -138,41 +138,41 @@ class ClientSeeder extends Seeder
      */
     private function calculatePaymentDetails(
         float $totalAmount,
-        string $modeOfPayment,
+        string $paymentFrequency,
         ?int $installmentTerm,
         string $paymentStartDate
     ): array {
         $start = Carbon::parse($paymentStartDate);
 
-        switch ($modeOfPayment) {
+        switch ($paymentFrequency) {
             case 'one_time_payment':
-                $amountPerInstallment = $totalAmount;
+                $amountPerPayment = $totalAmount;
                 $paymentEndDate = $start->toDateString(); // same day or immediate
                 break;
 
             case 'monthly':
                 $months = $installmentTerm * 12;
-                $amountPerInstallment = $months > 0 ? round($totalAmount / $months, 2) : $totalAmount;
+                $amountPerPayment = $months > 0 ? round($totalAmount / $months, 2) : $totalAmount;
                 $paymentEndDate = $start->addMonths($months)->toDateString();
                 break;
 
             case 'quarterly':
                 $quarters = $installmentTerm * 4;
-                $amountPerInstallment = $quarters > 0 ? round($totalAmount / $quarters, 2) : $totalAmount;
+                $amountPerPayment = $quarters > 0 ? round($totalAmount / $quarters, 2) : $totalAmount;
                 $paymentEndDate = $start->addMonths($quarters * 3)->toDateString();
                 break;
 
             case 'annually':
                 $years = $installmentTerm;
-                $amountPerInstallment = $years > 0 ? round($totalAmount / $years, 2) : $totalAmount;
+                $amountPerPayment = $years > 0 ? round($totalAmount / $years, 2) : $totalAmount;
                 $paymentEndDate = $start->addYears($years)->toDateString();
                 break;
 
             default:
-                $amountPerInstallment = $totalAmount;
+                $amountPerPayment = $totalAmount;
                 $paymentEndDate = $start->toDateString();
         }
 
-        return [$amountPerInstallment, $paymentEndDate];
+        return [$amountPerPayment, $paymentEndDate];
     }
 }

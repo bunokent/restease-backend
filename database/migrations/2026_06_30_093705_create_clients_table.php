@@ -12,7 +12,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('clients', function (Blueprint $table) {
-            $table->id();
+            $table->uuid('id')->primary();
             $table->foreignUuid('user_id')->nullable()->constrained()->cascadeOnDelete();
             $table->string('f_name');
             $table->string('l_name');
@@ -29,7 +29,7 @@ return new class extends Migration
 
         Schema::create('client_packages', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('client_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('client_id')->constrained()->cascadeOnDelete();
             $table->foreignId('service_package_id')->constrained()->cascadeOnDelete();
             $table->integer('quantity');
             $table->enum('status', ['active', 'suspended', 'transferred'])->default('active');
@@ -41,8 +41,8 @@ return new class extends Migration
             $table->foreignId('client_package_id')->constrained()->cascadeOnDelete();
             $table->integer('installment_term')->nullable();
             $table->decimal('total_amount', 10, 2);
-            $table->decimal('amount_per_installment', 10, 2)->nullable();
-            $table->enum('mode_of_payment', ['monthly', 'annually', 'quarterly', 'one_time_payment'])->default('monthly');
+            $table->decimal('payment_amount', 10, 2)->nullable();
+            $table->enum('payment_frequency', ['monthly', 'annually', 'quarterly', 'one_time_payment'])->default('monthly');
             $table->enum('payment_status', ['pending', 'partial', 'fully_paid', 'overdue'])->default('pending');
             $table->enum('service_status', ['pending', 'ready_for_use', 'in_use', 'completed', 'cancelled'])->default('pending');
             $table->date('service_start_date')->nullable();

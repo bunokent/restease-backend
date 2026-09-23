@@ -55,7 +55,7 @@ class CreateFuneralCaseRequest extends FormRequest
 
             // Funeral Case
             'interment_date' => ['nullable', 'date', 'after_or_equal:today'],
-            'interment_time' => ['nullable', 'date_format:h:i A'],
+            'interment_time' => ['nullable', 'date_format:H:i'],
             'interment_place' => ['nullable', 'string', 'max:255'],
             'interment_type' => ['required', 'in:burial,cremation'],
         ];

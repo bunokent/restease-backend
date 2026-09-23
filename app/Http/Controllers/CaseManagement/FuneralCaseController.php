@@ -94,17 +94,12 @@ class FuneralCaseController extends ApiController
                 /* ----------------------------------------------------------
                  * 3. Funeral case
                  * ---------------------------------------------------------- */
-                $intermentTime = ! empty($data['interment_time'])
-                    ? Carbon::createFromFormat('h:i A', $data['interment_time'])
-                        ->format('H:i:s')
-                    : null;
-
                 $funeralCase = FuneralCase::create([
                     'deceased_profile_id' => $deceasedProfile->id,
                     'client_package_id' => $clientPackage->id,
                     'case_number' => 'FC-'.Str::upper(Str::random(8)),
                     'interment_date' => $data['interment_date'] ?? null,
-                    'interment_time' => $intermentTime,
+                    'interment_time' => $data['interment_time'],
                     'interment_place' => $data['interment_place'] ?? null,
                     'interment_type' => $data['interment_type'],
                     'status' => 'pending',
