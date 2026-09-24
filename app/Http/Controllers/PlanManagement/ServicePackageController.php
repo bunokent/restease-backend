@@ -18,9 +18,9 @@ class ServicePackageController extends ApiController
         try {
             $servicePackages = ServicePackage::with(['casket', 'inclusions'])->get();
 
-            return $this->ok('Service packages fetched successfully',
-                ServicePackageResource::collection($servicePackages)
-            );
+            return $this->ok('Service packages fetched successfully', [
+                'service_packages' => ServicePackageResource::collection($servicePackages),
+            ]);
 
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch service packages: '.$e->getMessage());
