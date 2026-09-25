@@ -72,10 +72,34 @@ class PurchaseOrderController extends ApiController
         }
 
         $purchaseOrder = PurchaseOrder::with([
-            'purchaseItems', 'purchaseItems.requestItems',
-            'purchaseItems.requestItems.request',
+            'purchaseItems.requestItems',
             'purchaseItems.requestItems.request.employee',
-            'purchaseItems.itemDetail',
+            'purchaseItems.itemDetail.item',
+            'preparedBy',
+            'approvedBy',
+            'declinedBy',
+            'deliveries',
+            'supplier'])->find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        return $this->ok('Purchase order fetched successfully', $purchaseOrder);
+    }
+
+    public function updateIndex(string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::with([
+            'purchaseItems' => function ($query) {
+                $query->whereIn('status', ['draft', 'pending']);
+            },
+            'purchaseItems.requestItems',
+            'purchaseItems.requestItems.request.employee',
             'purchaseItems.itemDetail.item',
             'preparedBy',
             'approvedBy',
@@ -588,10 +612,18 @@ class PurchaseOrderController extends ApiController
         return $this->ok('Purchase order marked as pending successfully.');
     }
 
-    public function getApprovedCount(): JsonResponse
+    public function getStatusCount(HttpRequest $request): JsonResponse
     {
-        $poCount = PurchaseOrder::where('status', 'approved')->count();
+        $status = $request->query('status', '');
 
-        return $this->ok('Approved po count fetched successfully.', $poCount);
+        $validStatus = ['pending', 'approved', 'draft', 'completed', 'declined'];
+
+        if (! in_array($status, $validStatus)) {
+            return $this->badRequest('Invalid status.');
+        }
+
+        $poCount = PurchaseOrder::where('status', $status)->count();
+
+        return $this->ok(strtoupper($status).' status fetched successfully.', $poCount);
     }
 }

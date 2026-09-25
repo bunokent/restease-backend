@@ -35,11 +35,12 @@ Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () 
     Route::get('/bulk-create', [PurchaseOrderController::class, 'bulkCreateIndex']);
     Route::post('/bulk-create', [POCreationController::class, 'bulkCreate']);
     Route::get('/approved', [PurchaseOrderController::class, 'getApprovedPO']);
-    Route::get('/approved-count', [PurchaseOrderController::class, 'getApprovedCount']);
+    Route::get('/status-count', [PurchaseOrderController::class, 'getStatusCount']);
     Route::get('/draft', [PurchaseOrderController::class, 'getDraftPOs']);
     Route::get('/{id}', [PurchaseOrderController::class, 'show']);
     Route::delete('/{id}', [PurchaseOrderController::class, 'destroy']);
     Route::patch('/{id}', [PurchaseOrderController::class, 'update']);
+    Route::get('/{id}/update', [PurchaseOrderController::class, 'updateIndex']);
     Route::post('/{id}/approve', [PurchaseOrderController::class, 'approve']);
     Route::post('/{id}/decline', [PurchaseOrderController::class, 'decline']);
     Route::post('/{id}/mark-complete', [PurchaseOrderController::class, 'markAsCompleted']);
