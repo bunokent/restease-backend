@@ -35,7 +35,7 @@ return new class extends Migration
         Schema::create('funeral_cases', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignUuid('deceased_profile_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('client_package_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('client_package_id')->unique()->constrained()->cascadeOnDelete();
             $table->string('case_number');
             $table->date('interment_date')->nullable();
             $table->time('interment_time')->nullable();

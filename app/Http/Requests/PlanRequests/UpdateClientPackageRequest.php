@@ -28,7 +28,7 @@ class UpdateClientPackageRequest extends FormRequest
             'service_package_id' => ['sometimes', 'required', 'exists:service_packages,id'],
             'quantity' => ['sometimes', 'required', 'integer', 'min:1'],
             'installment_term' => ['nullable', 'integer', 'min:1'],
-            'mode_of_payment' => [
+            'payment_frequency' => [
                 'sometimes',
                 'required',
                 Rule::in(['monthly', 'annually', 'quarterly', 'one_time_payment']),

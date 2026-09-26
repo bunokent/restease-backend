@@ -301,7 +301,7 @@ class ClientPlanController extends ApiController
 
         // If one_time_payment, payment ends after 1 month
         if ($modeOfPayment === 'one_time_payment') {
-            return $startDate->copy()->addMonth()->toDateString();
+            return $startDate->toDateString();
         }
 
         // For installment payments, calculate based on term
@@ -467,14 +467,14 @@ class ClientPlanController extends ApiController
                 // Calculate amount per installment
                 $amountPerPayment = $this->calculateAmountPerPayment(
                     $totalAmount,
-                    $data['mode_of_payment'],
+                    $data['payment_frequency'],
                     $data['installment_term'] ?? null
                 );
 
                 // Calculate payment_end_date automatically
                 $paymentEndDate = $this->calculatePaymentEndDate(
                     $data['payment_start_date'],
-                    $data['mode_of_payment'],
+                    $data['payment_frequency'],
                     $data['installment_term'] ?? null
                 );
 
@@ -536,7 +536,7 @@ class ClientPlanController extends ApiController
                     ->find($packageId);
 
                 if (! $clientPackage) {
-                    throw new \Exception('Client package not found');
+                    return $this->dump('Client package not found');
                 }
 
                 // Update client package fields
@@ -557,8 +557,8 @@ class ClientPlanController extends ApiController
                     $needsRecalculation = false;
 
                     // Update mode of payment if provided
-                    if (isset($packageData['mode_of_payment'])) {
-                        $packageDetail->mode_of_payment = $packageData['mode_of_payment'];
+                    if (isset($packageData['payment_frequency'])) {
+                        $packageDetail->payment_frequency = $packageData['payment_frequency'];
                         $needsRecalculation = true;
                     }
 
@@ -582,18 +582,18 @@ class ClientPlanController extends ApiController
                         $needsRecalculation = true;
                     }
 
-                    // Recalculate amount_per_installment if needed
+                    // Recalculate payment_amount if needed
                     if ($needsRecalculation) {
-                        $packageDetail->amount_per_installment = $this->calculateAmountPerInstallment(
+                        $packageDetail->payment_amount = $this->calculateAmountPerPayment(
                             $packageDetail->total_amount,
-                            $packageDetail->mode_of_payment,
+                            $packageDetail->payment_frequency,
                             $packageDetail->installment_term
                         );
 
                         // Recalculate payment_end_date
                         $paymentEndDate = $this->calculatePaymentEndDate(
                             $packageDetail->payment_start_date,
-                            $packageDetail->mode_of_payment,
+                            $packageDetail->payment_frequency,
                             $packageDetail->installment_term
                         );
                         if ($paymentEndDate) {
@@ -699,18 +699,18 @@ class ClientPlanController extends ApiController
                 }
 
                 // Get amount per installment from the detail
-                $amountPerInstallment = $detail->amount_per_installment;
+                $amountPerPayment = $detail->payment_amount;
 
-                // If amount_per_installment is null (one_time_payment), use total_amount
-                if (is_null($amountPerInstallment)) {
+                // If payment_amount is null (one_time_payment), use total_amount
+                if (is_null($amountPerPayment)) {
                     $amountPerInstallment = $detail->total_amount;
                 }
 
                 // Calculate remaining balance
                 $remainingBalance = $detail->total_amount - $totalPaid;
 
-                // Determine the amount due for this invoice (min of amount_per_installment or remaining balance)
-                $amountDue = min($amountPerInstallment, $remainingBalance);
+                // Determine the amount due for this invoice (min of payment_amount or remaining balance)
+                $amountDue = min($amountPerPayment, $remainingBalance);
 
                 // Auto-calculate installment number (count existing invoices + 1)
                 $installmentNumber = PaymentInvoice::where('client_package_detail_id', $data['client_package_detail_id'])->count() + 1;
@@ -718,7 +718,7 @@ class ClientPlanController extends ApiController
                 // Generate invoice number
                 $invNumber = sprintf('INV-%s-%04d', now()->format('Ymd'), PaymentInvoice::count() + 1);
 
-                // Create the invoice with amount_due = amount_per_installment
+                // Create the invoice with amount_due = payment_amount
                 $invoice = PaymentInvoice::create([
                     'client_package_detail_id' => $data['client_package_detail_id'],
                     'inv_number' => $invNumber,
@@ -805,6 +805,7 @@ class ClientPlanController extends ApiController
         $totalPaid = $detail->paymentInvoices()->sum('amount_paid');
         $totalDue = $detail->total_amount;
 
+        // 1. Update the detail's payment status
         if ($totalPaid >= $totalDue) {
             $detail->payment_status = 'fully_paid';
         } elseif ($totalPaid > 0) {
@@ -813,6 +814,15 @@ class ClientPlanController extends ApiController
             $detail->payment_status = 'pending';
         }
         $detail->save();
+
+        // 2. If fully paid, flip the parent package status to ready_for_use
+        if ($detail->payment_status === 'fully_paid') {
+            $package = $detail->clientPackage;   // requires the relation
+            if ($package && $package->status === 'active') {
+                $package->status = 'ready_for_use';
+                $package->save();
+            }
+        }
     }
 
     public function getPaymentInvoices(int $clientPackageDetailId): JsonResponse
