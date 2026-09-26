@@ -113,12 +113,12 @@ class ClientSeeder extends Seeder
             // 10. Create Beneficiaries (at least 1)
             $beneficiaries = [
                 [
-                    'name' => fake()->name(),
+                    'name' => 'Marcos, Bongbong, Romualdez',
                     'beneficiary_birthdate' => fake()->date('Y-m-d', '2010-01-01'),
                     'beneficiary_relationship' => fake()->randomElement(['spouse', 'child', 'parent']),
                 ],
                 [
-                    'name' => fake()->name(),
+                    'name' => 'Duterte, Sarah',
                     'beneficiary_birthdate' => fake()->date('Y-m-d', '2015-01-01'),
                     'beneficiary_relationship' => fake()->randomElement(['spouse', 'child', 'parent']),
                 ],

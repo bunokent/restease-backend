@@ -21,6 +21,7 @@ class BeneficiaryResource extends JsonResource
             'beneficiary_birthdate' => Carbon::parse($this->beneficiary_birthdate)->format('F j, Y'),
             'beneficiary_relationship' => ucfirst($this->beneficiary_relationship),
             'age' => Carbon::parse($this->beneficiary_birthdate)->age,
+            'status' => $this->status,
             'created_at' => Carbon::parse($this->created_at)->format('F j, Y h:i A'),
         ];
     }

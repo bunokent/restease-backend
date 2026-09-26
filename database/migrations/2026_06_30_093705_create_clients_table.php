@@ -58,6 +58,7 @@ return new class extends Migration
             $table->string('name');
             $table->date('beneficiary_birthdate');
             $table->string('beneficiary_relationship');
+            $table->enum('status', ['active', 'inactive', 'deceased'])->default('active');
             $table->timestamp('created_at')->useCurrent();
         });
 

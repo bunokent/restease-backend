@@ -15,12 +15,13 @@ return new class extends Migration
             $table->id();
             $table->foreignId('client_package_detail_id')->constrained()->cascadeOnDelete();
             $table->string('inv_number')->unique();
-            $table->integer('installment_number'); // Auto-calculated based on count + 1
+            $table->integer('installment_number');
             $table->decimal('amount_due', 10, 2);
             $table->decimal('amount_paid', 10, 2)->default(0);
 
             $table->enum('status', ['pending', 'paid', 'overdue', 'cancelled'])->default('pending');
-            $table->enum('payment_method', ['gcash', 'credit_card', 'cash', 'bank_transfer'])->nullable();
+            $table->enum('payment_method', ['gcash', 'credit_card', 'cash', 'bank_transfer'])->default('cash');
+            $table->timestamp('paid_at')->nullable();
 
             $table->string('reference_number')->nullable();
             $table->text('notes')->nullable();

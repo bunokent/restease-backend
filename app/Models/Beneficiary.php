@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'name',
     'beneficiary_birthdate',
     'beneficiary_relationship',
+    'status',
 ])]
 
 class Beneficiary extends Model

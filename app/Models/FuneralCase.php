@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'interment_place',
     'interment_type',
     'status',
+    'notes',
 ])]
 #[WithoutTimestamps]
 class FuneralCase extends Model

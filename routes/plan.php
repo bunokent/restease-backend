@@ -2,7 +2,10 @@
 
 use App\Http\Controllers\PlanManagement\ClientPlanController;
 
-//
+// Fetch service packages
+Route::prefix('plan/packages')->group(function () {
+    Route::get('/', [ClientPlanController::class, 'index']);
+});
 
 /**
  * ★─────── Plan Subscription Management ───────★
