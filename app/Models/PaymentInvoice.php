@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'amount_paid',
     'status',
     'payment_method',
+    'paid_at',
     'reference_number',
     'notes',
 ])]

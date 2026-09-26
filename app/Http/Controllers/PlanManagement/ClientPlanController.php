@@ -40,22 +40,22 @@ class ClientPlanController extends ApiController
     /**
      * ======== SERVICE PACKAGE MANAGEMENT ========
      */
-    //    public function index(): JsonResponse   ## moved at ServicePackageController
-    //    {
-    //        try {
-    //            $servicePackages = ServicePackage::with(['casket', 'inclusions'])->get();
-    //
-    //            return $this->ok('Service packages fetched successfully',
-    //                ServicePackageResource::collection($servicePackages)
-    //            );
-    //        } catch (Throwable $e) {
-    //            return $this->dump('Failed to fetch service packages: '.$e->getMessage());
-    //        }
-    //    }
-    //
-    //    /**
-    //     * ===== CLIENT DATA MANAGEMENT =====
-    //     **/
+    public function index(): JsonResponse   // # moved at ServicePackageController
+    {
+        try {
+            $servicePackages = ServicePackage::with(['casket', 'inclusions'])->get();
+
+            return $this->ok('Service packages fetched successfully',
+                ServicePackageResource::collection($servicePackages)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch service packages: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * ===== CLIENT DATA MANAGEMENT =====
+     **/
 
     // Get All Clients
     public function getClients(Request $request): JsonResponse
@@ -800,7 +800,7 @@ class ClientPlanController extends ApiController
     /**
      *  Update payment status based on total paid
      */
-    private function updatePaymentStatus(ClientPackageDetail $detail): void
+    public static function updatePaymentStatus(ClientPackageDetail $detail): void
     {
         $totalPaid = $detail->paymentInvoices()->sum('amount_paid');
         $totalDue = $detail->total_amount;

@@ -2,17 +2,27 @@
 
 namespace App\Http\Controllers\CaseManagement;
 
+use App\Actions\GenerateToken;
+use App\Actions\SendVerificationEmail;
+use App\Enums\RoleName;
+use App\Enums\TokenType;
 use App\Http\Controllers\ApiController;
+use App\Http\Controllers\PlanManagement\ClientPlanController;
 use App\Http\Requests\CaseManagement\CreateFuneralCaseRequest;
 use App\Http\Resources\FuneralCaseResource;
+use App\Models\Beneficiary;
 use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\ClientPackageDetail;
 use App\Models\DeceasedProfile;
 use App\Models\FuneralCase;
+use App\Models\Role;
 use App\Models\ServicePackage;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -50,10 +60,33 @@ class FuneralCaseController extends ApiController
 
     public function store(CreateFuneralCaseRequest $request, Client $client): JsonResponse
     {
+        return $this->handleStore($request, $client);
+    }
+
+    public function storeWithNewClient(CreateFuneralCaseRequest $request): JsonResponse
+    {
+        return $this->handleStore($request, null);
+    }
+
+    public function handleStore(
+        CreateFuneralCaseRequest $request,
+        ?Client $client = null): JsonResponse
+    {
         $data = $request->validated();
 
         try {
-            $funeralCase = DB::transaction(function () use ($data, $client) {
+            $funeralCase = DB::transaction(function () use ($data, &$client) {
+
+                /* ----------------------------------------------------------
+                 * 0. Resolve client — existing OR create inline
+                 * ---------------------------------------------------------- */
+                if (! empty($data['new_client'])) {
+                    $client = $this->createInlineClient($data['new_client']);
+                }
+
+                if (! $client) {
+                    return $this->dump('A client is required to create a funeral case.');
+                }
 
                 /* ----------------------------------------------------------
                  * 1. Resolve the package — existing OR create inline
@@ -106,12 +139,24 @@ class FuneralCaseController extends ApiController
                 ]);
 
                 /* ----------------------------------------------------------
-                 * 4. Update Client Package Detail Status
+                 * 4. Update Client Package Detail and Beneficiary Statuses
                  * ---------------------------------------------------------- */
                 if (empty($data['new_package'])) {
                     $clientPackage->update(['status' => 'subject_for_approval']);
                     $clientPackage->clientPackageDetails()
                         ->update(['service_status' => 'ongoing']);
+
+                    if (! empty($data['beneficiary_id'])) {
+                        $updated = Beneficiary::where('id', $data['beneficiary_id'])
+                            ->whereHas('clientPackageDetail', function ($q) use ($clientPackage) {
+                                $q->where('client_package_id', $clientPackage->id);
+                            })
+                            ->update(['status' => 'deceased']);
+
+                        if ($updated === 0) {
+                            return $this->dump('Beneficiary does not belong to the selected client package.');
+                        }
+                    }
                 }
 
                 $funeralCase->load([
@@ -131,6 +176,89 @@ class FuneralCaseController extends ApiController
         }
     }
 
+    public function approve(Request $request, FuneralCase $funeralCase): JsonResponse
+    {
+        $data = $request->validate([
+            'payment_method' => ['required', 'string', 'in:cash,gcash,bank_transfer,card,check'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        if ($funeralCase->status !== 'pending') {
+            return $this->dump('Only pending cases can be approved.');
+        }
+
+        try {
+            DB::transaction(function () use ($funeralCase, $data) {
+                /* ----------------------------------------------------------
+                 * 1. Approve the case
+                 * ---------------------------------------------------------- */
+                $funeralCase->update(['status' => 'ongoing', 'notes' => $data['notes']]);
+
+                $funeralCase->clientPackage?->update(['status' => 'used']);
+
+                /* ----------------------------------------------------------
+                 * 2. Fetch the package detail (assumes one detail per package)
+                 * ---------------------------------------------------------- */
+                $detail = $funeralCase->clientPackage
+                    ?->clientPackageDetails()
+                    ->firstOrFail();
+
+                if (! $detail) {
+                    $this->dump('No client package detail found for this case.');
+                }
+
+                /* ----------------------------------------------------------
+                 * 3. Create the invoice
+                 * ---------------------------------------------------------- */
+                $installmentNumber = $detail->paymentInvoices()->count() + 1;
+
+                $invoice = $detail->paymentInvoices()->create([
+                    'inv_number' => 'INV-'.strtoupper(Str::random(8)),
+                    'installment_number' => $installmentNumber,
+                    'amount_due' => $detail->payment_amount ?? $detail->total_amount,
+                    'amount_paid' => 0,
+                    'status' => 'pending',
+                    'notes' => $data['notes'] ?? null,
+                ]);
+
+                // Calculate Remaining Balance
+                $totalPaid = $detail->paymentInvoices()->sum('amount_paid');
+                $remainingBalance = max(0, $detail->total_amount - $totalPaid);
+
+                /* ----------------------------------------------------------
+                 * 4. Process the payment immediately
+                 * ---------------------------------------------------------- */
+                $invoice->update([
+                    'amount_paid' => $remainingBalance,
+                    'status' => 'paid',
+                    'payment_method' => $data['payment_method'],
+                    'paid_at' => now(),
+                    'notes' => $data['notes'] ?? $invoice->notes,
+                ]);
+
+                /* ----------------------------------------------------------
+                 * 5. Update Payment Status
+                 * ---------------------------------------------------------- */
+                ClientPlanController::updatePaymentStatus($detail);
+            });
+
+            return $this->ok(
+                'Case approved and payment processed successfully.',
+                new FuneralCaseResource(
+                    $funeralCase->fresh()->load([
+                        'deceasedProfile.client',
+                        'clientPackage.servicePackage.inclusions',
+                        'clientPackage.servicePackage.casket',
+                        'clientPackage.clientPackageDetails.beneficiaries',
+                        'clientPackage.clientPackageDetails.paymentInvoices',
+                    ])
+                )
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to approve case: '.$e->getMessage());
+        }
+    }
+
     /* ================================================================
      * Helper — create a one-time-payment package inline
      * ================================================================ */
@@ -144,7 +272,7 @@ class FuneralCaseController extends ApiController
             'client_id' => $client->id,
             'service_package_id' => $servicePackage->id,
             'quantity' => 1,
-            'status' => 'ready_for_use',
+            'status' => 'subject_for_approval',
         ]);
 
         ClientPackageDetail::create([
@@ -162,5 +290,81 @@ class FuneralCaseController extends ApiController
         ]);
 
         return $clientPackage;
+    }
+
+    /* ================================================================
+     * Helper — create a client inline from the new_client payload
+     * ================================================================ */
+    private function createInlineClient(array $newClient): Client
+    {
+        $user = null;
+
+        // Create user account for client portal (if email provided)
+        if (! empty($newClient['email'])) {
+            $tmpPass = Str::random(64);
+
+            $user = User::create([
+                'email' => $newClient['email'],
+                'password' => Hash::make($tmpPass),
+            ]);
+
+            // Attach the "client" role
+            $clientRole = Role::where('name', RoleName::Client->value)->first();
+
+            if ($clientRole) {
+                $user->roles()->attach($clientRole->id);
+            }
+        }
+
+        // Parse "l_name, f_name, m_name" format into separate fields
+        [$l_name, $f_name, $m_name] = $this->parseFullName($newClient['name']);
+
+        // Create client
+        $client = Client::create([
+            'user_id' => $user->id ?? null,
+            'f_name' => $f_name,
+            'l_name' => $l_name,
+            'm_name' => $m_name,
+            'sex' => $newClient['sex'],
+            'dob' => $newClient['dob'],
+            'address' => $newClient['address'],
+            'contact_number' => $newClient['contact_number'],
+            'email' => $newClient['email'] ?? null,
+            'civil_status' => $newClient['civil_status'],
+            'status' => 'active',
+        ]);
+
+        // Send setup/verification email to client
+        if ($user) {
+            $token = app(GenerateToken::class)->execute($user, TokenType::Setup->value);
+            app(SendVerificationEmail::class)->execute(
+                $user,
+                $token,
+                [RoleName::Client->value],
+                $client->f_name
+            );
+        }
+
+        return $client;
+    }
+
+    /* ================================================================
+     * Helper — parse "l_name, f_name, m_name" into separate parts
+     * ================================================================ */
+    private function parseFullName(string $name): array
+    {
+        // Expected format: "l_name, f_name, m_name"
+        // Examples:
+        //   "Dela Cruz, Juan, Santos"   => ['Dela Cruz', 'Juan', 'Santos']
+        //   "Dela Cruz, Juan"           => ['Dela Cruz', 'Juan', null]
+        //   "Dela Cruz, Juan, "         => ['Dela Cruz', 'Juan', null]
+
+        $parts = array_map('trim', explode(',', $name));
+
+        $l_name = $parts[0] ?? null;
+        $f_name = $parts[1] ?? null;
+        $m_name = ! empty($parts[2]) ? $parts[2] : null;
+
+        return [$l_name, $f_name, $m_name];
     }
 }

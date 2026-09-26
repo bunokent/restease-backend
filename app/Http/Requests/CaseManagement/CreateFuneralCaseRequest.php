@@ -17,6 +17,46 @@ class CreateFuneralCaseRequest extends FormRequest
         $client = $this->route('client');
 
         return [
+            // Client Profile (Inline client creation
+            'new_client' => [
+                'nullable',
+                'array',
+            ],
+            'new_client.name' => [
+                'required_with:new_client',
+                'string',
+                'max:255',
+            ],
+            'new_client.sex' => [
+                'required_with:new_client',
+                'in:male,female',
+            ],
+            'new_client.dob' => [
+                'required_with:new_client',
+                'date',
+                'before:today',
+            ],
+            'new_client.address' => [
+                'required_with:new_client',
+                'string',
+                'max:255',
+            ],
+            'new_client.contact_number' => [
+                'required_with:new_client',
+                'string',
+                'max:20',
+            ],
+            'new_client.email' => [
+                'nullable',
+                'email',
+                'unique:clients,email',
+                'unique:users,email',
+            ],
+            'new_client.civil_status' => [
+                'required_with:new_client',
+                'in:single,married,widowed',
+            ],
+
             // Deceased Profile
             'f_name' => ['required', 'string', 'max:255'],
             'l_name' => ['required', 'string', 'max:255'],
@@ -51,6 +91,13 @@ class CreateFuneralCaseRequest extends FormRequest
             'new_package.service_start_date' => [
                 'required_with:new_package',
                 'date',
+            ],
+
+            // Beneficiary ID - optional
+            'beneficiary_id' => [
+                'nullable',
+                'integer',
+                'exists:beneficiaries,id',
             ],
 
             // Funeral Case

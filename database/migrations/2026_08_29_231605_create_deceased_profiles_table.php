@@ -41,6 +41,7 @@ return new class extends Migration
             $table->time('interment_time')->nullable();
             $table->string('interment_place')->nullable();
             $table->enum('interment_type', ['burial', 'cremation'])->default('burial');
+            $table->string('notes')->nullable();
             $table->enum('status', ['pending', 'ongoing', 'completed'])->default('pending');
             $table->timestamp('created_at')->useCurrent();
         });
