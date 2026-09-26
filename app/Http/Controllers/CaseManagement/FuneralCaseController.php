@@ -105,6 +105,15 @@ class FuneralCaseController extends ApiController
                     'status' => 'pending',
                 ]);
 
+                /* ----------------------------------------------------------
+                 * 4. Update Client Package Detail Status
+                 * ---------------------------------------------------------- */
+                if (empty($data['new_package'])) {
+                    $clientPackage->update(['status' => 'subject_for_approval']);
+                    $clientPackage->clientPackageDetails()
+                        ->update(['service_status' => 'ongoing']);
+                }
+
                 $funeralCase->load([
                     'deceasedProfile.client',
                     'clientPackage.servicePackage',
@@ -135,17 +144,17 @@ class FuneralCaseController extends ApiController
             'client_id' => $client->id,
             'service_package_id' => $servicePackage->id,
             'quantity' => 1,
-            'status' => 'active',
+            'status' => 'ready_for_use',
         ]);
 
         ClientPackageDetail::create([
             'client_package_id' => $clientPackage->id,
             'installment_term' => null,
             'total_amount' => $totalAmount,
-            'amount_per_installment' => $totalAmount,   // one-time
-            'mode_of_payment' => 'one_time_payment',
+            'payment_amount' => $totalAmount,   // one-time
+            'payment_frequency' => 'one_time_payment',
             'payment_status' => 'pending',
-            'service_status' => 'pending',
+            'service_status' => 'ongoing',
             'service_start_date' => $newPackage['service_start_date'],
             'service_end_date' => null,
             'payment_start_date' => $newPackage['service_start_date'],

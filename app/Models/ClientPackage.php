@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'client_id',
@@ -17,8 +18,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[WithoutTimestamps]
 class ClientPackage extends Model
 {
-    const UPDATED_AT = null;
-
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);
@@ -32,5 +31,10 @@ class ClientPackage extends Model
     public function clientPackageDetails(): HasMany
     {
         return $this->hasMany(ClientPackageDetail::class);
+    }
+
+    public function funeralCase(): HasOne
+    {
+        return $this->hasOne(FuneralCase::class, 'client_package_id');
     }
 }
