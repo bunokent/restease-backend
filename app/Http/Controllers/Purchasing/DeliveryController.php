@@ -12,6 +12,7 @@ use App\Http\Requests\Purchasing\UpdateDeliveryRequest;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
 use App\Models\PurchaseOrder;
+use App\Models\ReturnItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -34,7 +35,7 @@ class DeliveryController extends ApiController
             $query->whereRaw('LOWER(delivery_number) LIKE ?', [strtolower(trim($search)).'%']);
         }
 
-        $deliveries = $query->paginate(8);
+        $deliveries = $query->orderByDesc('delivered_at')->paginate(8);
 
         // ── Stats ─────────────────────────────────────────────────────────
         $startOfMonth = now()->startOfMonth();
@@ -75,9 +76,10 @@ class DeliveryController extends ApiController
         }
 
         $delivery = Delivery::with([
-            'deliveryItems.returnItem',
+            'deliveryItems.returnItem.replacementDelivery',
             'purchaseOrder.supplier',
-            'purchaseOrder.purchaseItems.itemDetail.item'])->find($id);
+            'purchaseOrder.purchaseItems.itemDetail.item',
+        ])->find($id);
 
         if (! $delivery) {
             return $this->notFound('Delivery not found');
@@ -144,8 +146,6 @@ class DeliveryController extends ApiController
                     'delivery_person' => $data['delivery_person'],
                 ]);
 
-                // Load the PO once, with all deliveries + their items, so we can
-                // compute net received per purchase item without extra queries.
                 $purchaseOrder = PurchaseOrder::with([
                     'deliveries.deliveryItems',
                     'purchaseItems.itemDetail.item',
@@ -163,9 +163,8 @@ class DeliveryController extends ApiController
                     }
 
                     $received = (float) $item['quantity'];
+                    $returnQty = (float) ($item['number_of_return'] ?? 0);
 
-                    // ── Net received so far: sum (quantity - quantity_returned) ──
-                    // across every delivery item on this PO for this purchase item.
                     $previouslyReceived = (float) $purchaseOrder->deliveries
                         ->flatMap->deliveryItems
                         ->where('purchase_item_id', $purchaseItem->id)
@@ -173,7 +172,6 @@ class DeliveryController extends ApiController
 
                     $ordered = (float) $purchaseItem->quantity;
                     $remaining = max($ordered - $previouslyReceived, 0);
-                    $newReceivedTotal = $previouslyReceived + $received;
 
                     if ($received > $remaining) {
                         throw new CustomValidationException(
@@ -182,11 +180,18 @@ class DeliveryController extends ApiController
                         );
                     }
 
-                    DeliveryItem::create([
+                    if ($returnQty > $received) {
+                        throw new CustomValidationException(
+                            "delivery_items.{$index}.number_of_return",
+                            'The return quantity cannot exceed the delivered quantity.'
+                        );
+                    }
+
+                    $deliveryItem = DeliveryItem::create([
                         'delivery_id' => $delivery->id,
                         'purchase_item_id' => $purchaseItem->id,
-                        'quantity' => $item['quantity'],
-                        'quantity_returned' => 0,
+                        'quantity' => $received,
+                        'quantity_returned' => $returnQty,
                     ]);
 
                     if ($received > 0 && $purchaseItem->itemDetail) {
@@ -199,15 +204,43 @@ class DeliveryController extends ApiController
                         );
                     }
 
-                    // ── Status reflects NET RECEIVED ──
+                    if ($returnQty > 0) {
+                        ReturnItem::create([
+                            'delivery_item_id' => $deliveryItem->id,
+                            'replacement_delivery_id' => $item['replacement_delivery_id'] ?? null,
+                            'quantity' => $returnQty,
+                            'reason' => $item['reason'],
+                            'resolution' => $item['resolution'] ?? null,
+                            'receipt_number' => $item['receipt_number'] ?? null,
+                            'refunded_amount' => $item['refunded_amount'] ?? null,
+                            'returned_at' => $item['returned_at'] ?? now(),
+                        ]);
+
+                        if ($purchaseItem->itemDetail) {
+                            app(UpdateStock::class)->execute(
+                                itemDetail: $purchaseItem->itemDetail,
+                                stockChange: -$returnQty,
+                                logType: ItemInventoryLogType::Return->value,
+                                delivery: $delivery,
+                                note: 'Returned via '.$delivery->delivery_number,
+                            );
+                        }
+                    }
+
+                    $netReceivedTotal = $previouslyReceived + ($received - $returnQty);
+
                     $purchaseItem->update([
-                        'status' => $newReceivedTotal >= $ordered
+                        'status' => $netReceivedTotal >= $ordered
                             ? 'delivered'
                             : 'partially_delivered',
                     ]);
                 }
 
-                return $delivery->load('deliveryItems');
+                return $delivery->load([
+                    'deliveryItems.purchaseItem.itemDetail.item',
+                    'deliveryItems.returnItem.replacementDelivery',
+                    'purchaseOrder',
+                ]);
             });
 
             return $this->created('Delivery created successfully.', $delivery);
@@ -238,6 +271,7 @@ class DeliveryController extends ApiController
 
         $delivery = Delivery::with([
             'deliveryItems.purchaseItem.itemDetail.item',
+            'deliveryItems.returnItem.replacementDelivery',
             'purchaseOrder.supplier',
             'purchaseOrder.purchaseItems.itemDetail.item',
             'purchaseOrder.purchaseItems.deliveryItems',
@@ -248,6 +282,7 @@ class DeliveryController extends ApiController
         }
 
         $delivery->purchaseOrder->purchaseItems->each(function ($purchaseItem) use ($delivery) {
+            // Net contributed by OTHER deliveries (this one will be fully reverted on update)
             $netOther = $purchaseItem->deliveryItems
                 ->where('delivery_id', '!=', $delivery->id)
                 ->sum(fn ($di) => (float) $di->quantity - (float) $di->quantity_returned);
@@ -282,7 +317,6 @@ class DeliveryController extends ApiController
 
         try {
             $delivery = DB::transaction(function () use ($data, $delivery) {
-                // Update delivery metadata
                 $delivery->update([
                     'delivery_person' => $data['delivery_person'],
                     'delivered_at' => $data['delivered_at'],
@@ -293,37 +327,39 @@ class DeliveryController extends ApiController
                     'purchaseItems.itemDetail.item',
                 ])->findOrFail($delivery->purchase_order_id);
 
-                // ── Phase 1: revert stock for EVERY existing line ──
-                // Uses (quantity - quantity_returned) so a line that was
-                // partially returned gets fully unwound before we re-apply.
-                $existing = DeliveryItem::where('delivery_id', $delivery->id)->get();
+                $existing = DeliveryItem::with('returnItem')
+                    ->where('delivery_id', $delivery->id)
+                    ->get()
+                    ->keyBy('purchase_item_id');
 
-                foreach ($existing as $line) {
-                    $purchaseItem = $purchaseOrder->purchaseItems
-                        ->firstWhere('id', $line->purchase_item_id);
+                $incoming = collect($data['delivery_items'])
+                    ->keyBy('purchase_item_id');
 
-                    if (! $purchaseItem?->itemDetail) {
+                $affectedPurchaseItemIds = [];
+
+                foreach ($existing as $piId => $line) {
+                    if ($incoming->has($piId)) {
                         continue;
                     }
 
-                    $revert = (float) $line->quantity - (float) $line->quantity_returned;
+                    $purchaseItem = $purchaseOrder->purchaseItems->firstWhere('id', $piId);
 
-                    if ($revert != 0.0) {
-                        app(UpdateStock::class)->execute(
-                            itemDetail: $purchaseItem->itemDetail,
-                            stockChange: -$revert,
-                            logType: ItemInventoryLogType::Delivery->value,
-                            delivery: $delivery,
-                            note: "Reverted previous entry from {$delivery->delivery_number} (update)",
-                        );
+                    if ($purchaseItem?->itemDetail) {
+                        $net = (float) $line->quantity - (float) $line->quantity_returned;
+
+                        if ($net != 0.0) {
+                            app(UpdateStock::class)->execute(
+                                itemDetail: $purchaseItem->itemDetail,
+                                stockChange: -$net,
+                                logType: ItemInventoryLogType::Delivery->value,
+                                delivery: $delivery,
+                                note: "Removed line from {$delivery->delivery_number} (update)",
+                            );
+                        }
                     }
+
+                    $line->delete();
                 }
-
-                // ── Phase 2: wipe old lines (return_items cascade via FK) ──
-                DeliveryItem::where('delivery_id', $delivery->id)->delete();
-
-                // ── Phase 3: insert new lines + apply stock ──
-                $affectedPurchaseItemIds = [];
 
                 foreach ($data['delivery_items'] as $index => $item) {
                     $purchaseItem = $purchaseOrder->purchaseItems
@@ -339,8 +375,8 @@ class DeliveryController extends ApiController
                     $affectedPurchaseItemIds[] = $purchaseItem->id;
 
                     $newQty = (float) $item['quantity'];
+                    $newReturnQty = (float) ($item['number_of_return'] ?? 0);
 
-                    // Net received from every OTHER delivery (ours was just reverted).
                     $netOther = (float) DeliveryItem::query()
                         ->join('deliveries', 'deliveries.id', '=', 'delivery_items.delivery_id')
                         ->where('deliveries.purchase_order_id', $delivery->purchase_order_id)
@@ -359,25 +395,112 @@ class DeliveryController extends ApiController
                         );
                     }
 
-                    DeliveryItem::create([
-                        'delivery_id' => $delivery->id,
-                        'purchase_item_id' => $purchaseItem->id,
-                        'quantity' => $newQty,
-                        'quantity_returned' => 0,
-                    ]);
+                    if ($newReturnQty > $newQty) {
+                        throw new CustomValidationException(
+                            "delivery_items.{$index}.number_of_return",
+                            'The return quantity cannot exceed the delivered quantity.'
+                        );
+                    }
 
+                    $existingLine = $existing->get($purchaseItem->id);
+
+                    $oldQty = $existingLine ? (float) $existingLine->quantity : 0.0;
+                    $oldReturnQty = $existingLine ? (float) $existingLine->quantity_returned : 0.0;
+
+                    $qtyChanged = $oldQty !== $newQty;
+                    $returnQtyChanged = $oldReturnQty !== $newReturnQty;
+
+                    if ($existingLine && ! $qtyChanged && ! $returnQtyChanged) {
+                        if ($newReturnQty > 0) {
+                            $existingLine->returnItem()->updateOrCreate(
+                                ['delivery_item_id' => $existingLine->id],
+                                [
+                                    'replacement_delivery_id' => $item['replacement_delivery_id'] ?? null,
+                                    'quantity' => $newReturnQty,
+                                    'reason' => $item['reason'],
+                                    'resolution' => $item['resolution'] ?? null,
+                                    'receipt_number' => $item['receipt_number'] ?? null,
+                                    'refunded_amount' => $item['refunded_amount'] ?? null,
+                                    'returned_at' => $item['returned_at'] ?? now(),
+                                ]
+                            );
+                        } elseif ($existingLine->returnItem) {
+                            $existingLine->returnItem->delete();
+                        }
+
+                        continue;
+                    }
+
+                    // ── Quantity changed → revert old net stock ──
+                    if ($existingLine && $purchaseItem->itemDetail) {
+                        $oldNet = $oldQty - $oldReturnQty;
+
+                        if ($oldNet != 0.0) {
+                            app(UpdateStock::class)->execute(
+                                itemDetail: $purchaseItem->itemDetail,
+                                stockChange: -$oldNet,
+                                logType: ItemInventoryLogType::Delivery->value,
+                                delivery: $delivery,
+                                note: "Reverted previous entry from {$delivery->delivery_number} (update)",
+                            );
+                        }
+                    }
+
+                    // ── Update or create the delivery line ──
+                    if ($existingLine) {
+                        $existingLine->update([
+                            'quantity' => $newQty,
+                            'quantity_returned' => $newReturnQty,
+                        ]);
+                        $deliveryItem = $existingLine;
+                    } else {
+                        $deliveryItem = DeliveryItem::create([
+                            'delivery_id' => $delivery->id,
+                            'purchase_item_id' => $purchaseItem->id,
+                            'quantity' => $newQty,
+                            'quantity_returned' => $newReturnQty,
+                        ]);
+                    }
+
+                    // ── Apply delivery stock (+) ──
                     if ($newQty > 0 && $purchaseItem->itemDetail) {
                         app(UpdateStock::class)->execute(
                             itemDetail: $purchaseItem->itemDetail,
                             stockChange: $newQty,
-                            logType: ItemInventoryLogType::Purchase->value,
+                            logType: ItemInventoryLogType::Delivery->value,
                             delivery: $delivery,
                             note: "Updated via {$delivery->delivery_number}",
                         );
                     }
+
+                    if ($newReturnQty > 0) {
+                        $deliveryItem->returnItem()->updateOrCreate(
+                            ['delivery_item_id' => $deliveryItem->id],
+                            [
+                                'replacement_delivery_id' => $item['replacement_delivery_id'] ?? null,
+                                'quantity' => $newReturnQty,
+                                'reason' => $item['reason'],
+                                'resolution' => $item['resolution'] ?? null,
+                                'receipt_number' => $item['receipt_number'] ?? null,
+                                'refunded_amount' => $item['refunded_amount'] ?? null,
+                                'returned_at' => $item['returned_at'] ?? now(),
+                            ]
+                        );
+
+                        if ($purchaseItem->itemDetail) {
+                            app(UpdateStock::class)->execute(
+                                itemDetail: $purchaseItem->itemDetail,
+                                stockChange: -$newReturnQty,
+                                logType: ItemInventoryLogType::Return->value,
+                                delivery: $delivery,
+                                note: 'Returned via '.$delivery->delivery_number,
+                            );
+                        }
+                    } elseif ($deliveryItem->returnItem) {
+                        $deliveryItem->returnItem->delete();
+                    }
                 }
 
-                // ── Phase 4: recompute PO item statuses ──
                 foreach (array_unique($affectedPurchaseItemIds) as $piId) {
                     $purchaseItem = $purchaseOrder->purchaseItems->firstWhere('id', $piId);
                     if (! $purchaseItem) {
@@ -403,9 +526,12 @@ class DeliveryController extends ApiController
                     $purchaseItem->update(['status' => $status]);
                 }
 
+                $purchaseOrder->load('purchaseItems.itemDetail');
+
                 return $delivery->fresh([
                     'deliveryItems.purchaseItem.itemDetail.item',
-                    'purchaseOrder',
+                    'deliveryItems.returnItem.replacementDelivery',
+                    'purchaseOrder.purchaseItems.itemDetail.item',
                 ]);
             });
 
@@ -427,5 +553,27 @@ class DeliveryController extends ApiController
                 'Something went wrong while updating the delivery.'
             );
         }
+    }
+
+    public function getDeliveriesId(Request $request): JsonResponse
+    {
+        $poId = $request->query('purchase-order-id', '');
+
+        if (! Str::isUuid($poId)) {
+            return $this->badRequest('Invalid po id');
+        }
+
+        $deliveries = Delivery::where('purchase_order_id', $poId)->get();
+
+        return $this->ok('Delivery Id fetched successfully', $deliveries);
+    }
+
+    public function getPendingDeliveryReturnsCount(): JsonResponse
+    {
+        $deliveriesCount = Delivery::whereHas('deliveryItems.returnItem', function ($query) {
+            $query->where('resolution', 'pending');
+        })->count();
+
+        return $this->ok('Deliveries with pending return item fetched successfully', $deliveriesCount);
     }
 }

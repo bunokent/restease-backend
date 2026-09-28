@@ -43,6 +43,11 @@ class Delivery extends Model
         return $this->hasOne(ItemInventoryLog::class);
     }
 
+    public function replacedReturns(): HasOne
+    {
+        return $this->hasOne(ReturnItem::class, 'replacement_delivery_id');
+    }
+
     protected function serializeDate(DateTimeInterface $date): string
     {
         return $date->format('Y-m-d\TH:i:s.v\Z');
