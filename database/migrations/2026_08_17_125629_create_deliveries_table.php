@@ -33,13 +33,15 @@ return new class extends Migration
         Schema::create('return_items', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignUuid('delivery_item_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('replacement_delivery_id')->nullable()->constrained('deliveries')->cascadeOnDelete();
 
             $table->decimal('quantity');
             $table->string('reason');
-            $table->string('resolution')->nullable();
+            $table->string('resolution');
             $table->string('receipt_number')->nullable();
-            $table->decimal('refund_amount')->nullable();
-            $table->foreignUuid('delivery_replacement_id')->nullable()->constrained('deliveries')->cascadeOnDelete();
+            $table->decimal('refunded_amount')->nullable();
+
+            $table->timestamp('returned_at');
         });
     }
 

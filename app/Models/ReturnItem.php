@@ -10,11 +10,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'delivery_item_id',
+    'replacement_delivery_id',
     'quantity',
     'reason',
-    'receipt_number',
-    'replacement_id',
+    'returned_at',
     'resolution',
+    'receipt_number',
+    'refunded_amount',
 ])]
 #[WithoutTimestamps]
 class ReturnItem extends Model
@@ -24,5 +26,10 @@ class ReturnItem extends Model
     public function deliveryItem(): BelongsTo
     {
         return $this->belongsTo(DeliveryItem::class);
+    }
+
+    public function replacementDelivery(): BelongsTo
+    {
+        return $this->belongsTo(Delivery::class, 'replacement_delivery_id');
     }
 }
