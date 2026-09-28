@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Inventory\CasketInventoryController;
 use App\Http\Controllers\Inventory\ItemInventoryController;
 
 Route::middleware('auth:sanctum')->prefix('inventory')->group(function () {
@@ -11,5 +12,9 @@ Route::middleware('auth:sanctum')->prefix('inventory')->group(function () {
         Route::patch('/adjust', [ItemInventoryController::class, 'adjust']);
         Route::patch('/update', [ItemInventoryController::class, 'update']);
         Route::get('/{id}', [ItemInventoryController::class, 'show']);
+    });
+
+    Route::prefix('caskets')->group(function () {
+        Route::get('/', [CasketInventoryController::class, 'index']);
     });
 });
