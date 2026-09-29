@@ -34,6 +34,7 @@ return new class extends Migration
             $table->text('image_path')->nullable();
             $table->text('image_url')->nullable();
             $table->timestamp('created_at')->useCurrent();
+            $table->decimal('quantity_received')->nullable()->default(0);
         });
 
         Schema::create('request_item_updates', function (Blueprint $table) {

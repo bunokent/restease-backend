@@ -23,6 +23,7 @@ return new class extends Migration
             $table->string('item_name');
             $table->string('item_unit')->nullable();
             $table->decimal('quantity', 10, 2);
+            $table->decimal('quantity_received', 10, 2)->nullable()->default(0)->after('quantity');
 
             $table->text('notes')->nullable();
 
@@ -30,6 +31,7 @@ return new class extends Migration
 
             // One line per request item per transport
             $table->unique(['transport_id', 'request_item_id']);
+
         });
     }
 
