@@ -23,12 +23,14 @@ class RequestResource extends JsonResource
             'emp_role' => $this->emp_role,
             'status' => $this->status,
             'created_at' => $this->created_at,
+            'earliest_needed_at' => $this->earliest_needed_at,
 
             // relationship
             'employee' => $this->whenLoaded('employee', fn () => new EmployeeResource($this->employee)),
             'request_items' => $this->whenLoaded('requestItems', fn () => $this->requestItems),
 
             // relationship count
+            'request_items_count' => $this->whenCounted('requestItems', fn () => $this->request_items_count),
             'total_request_items' => $this->whenCounted('requestItems', fn () => $this->request_items_count),
 
             // dispatch

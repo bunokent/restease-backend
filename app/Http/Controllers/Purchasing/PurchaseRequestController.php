@@ -33,7 +33,11 @@ class PurchaseRequestController extends ApiController
             $status = 'pending';
         }
 
-        $query = Request::with('employee')
+        $query = Request::with([
+            'employee',
+            'requestItems.itemDetail.item',
+            'transports',
+        ])
             ->withCount('requestItems')
             ->withMin('requestItems as earliest_needed_at', 'needed_at');
 
@@ -58,18 +62,26 @@ class PurchaseRequestController extends ApiController
 
         $requests->setPath(config('app.frontend_url').'/'.$role.'/puchase-requests');
 
-        return $this->ok('Purchase Orders fetched successfully.', $requests);
+        $requests->getCollection()->transform(
+            fn ($purchaseRequest) => (new RequestResource($purchaseRequest))->resolve()
+        );
+
+        return $this->ok('Purchase Requests fetched successfully.', $requests);
     }
 
     public function show(string $id): JsonResponse
     {
-        if (Str::isUuid($id)) {
-            $this->badRequest('Invalid ID format');
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid ID format');
         }
 
         $request = Request::with(['employee', 'requestItems', 'requestItems.itemDetail' => function ($builder) {
             $builder->with('item');
         }])->find($id);
+
+        if (! $request) {
+            return $this->notFound('Purchase request not found.');
+        }
 
         return $this->ok('Purchase Order fetched successfully.', new RequestResource($request));
     }
