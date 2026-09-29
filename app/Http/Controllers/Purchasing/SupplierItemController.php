@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\BulkUpdateSupplierItemRequest;
 use App\Http\Requests\Purchasing\CreateSupplierItemRequest;
@@ -10,13 +11,15 @@ use App\Http\Resources\ItemDetailResource;
 use App\Models\Item;
 use App\Models\Supplier;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
 
 class SupplierItemController extends ApiController
 {
-    public function index(string $id): JsonResponse
+    public function index(Request $request, string $id): JsonResponse
     {
         if (! Str::isUuid($id)) {
             return $this->badRequest('Invalid supplier id');
@@ -28,17 +31,38 @@ class SupplierItemController extends ApiController
             return $this->notFound('Supplier not found');
         }
 
-        $supplier->load(['itemDetails' => function ($builder) {
-            $builder->orderBy(
-                Item::select('name')
-                    ->whereColumn('items.id', 'item_details.item_id')
-                    ->limit(1)
-            );
-        }, 'itemDetails.item', 'itemDetails.supplierItems' => function ($builder) use ($supplier) {
-            $builder->where('supplier_id', $supplier->id)->limit(1);
-        }]);
+        $search = trim((string) $request->query('search'));
 
-        return $this->ok('Supplier items fetched successfully', ItemDetailResource::collection($supplier->itemDetails));
+        $itemDetails = $supplier->itemDetails()
+            ->with('item')
+            ->join('items', 'items.id', '=', 'item_details.item_id')
+            ->when($search !== '', function ($q) use ($search) {
+                $q->where('items.name', 'ilike', $search.'%');
+            })
+            ->orderBy('items.name')
+            ->select('item_details.*')
+            ->paginate(8);
+
+        $activeRole = Auth::user()->employee->user->active_role;
+        $role = $activeRole === RoleName::PropertyCustodian->value ? 'pc' : 'admin';
+
+        $itemDetails->setPath(
+            config('app.frontend_url').'/'.$role.'/supplier/items/'.$id
+        );
+
+        return $this->ok('Supplier fetched successfully', [
+            ...$itemDetails->toArray(),
+            'supplier' => [
+                'id' => $supplier->id,
+                'name' => $supplier->name,
+                'email' => $supplier->email,
+                'contact_person' => $supplier->contact_person,
+                'contact_number' => $supplier->contact_number,
+                'address' => $supplier->address,
+                'status' => $supplier->status,
+                'since' => $supplier->since,
+            ],
+        ]);
     }
 
     public function create(CreateSupplierItemRequest $request, string $id): JsonResponse
@@ -133,8 +157,9 @@ class SupplierItemController extends ApiController
                 $supplier->itemDetails()->sync($items);
             });
         } catch (Throwable $throwable) {
-            // for debugging purpose
-            return $this->dump($throwable);
+            \Illuminate\Log\log($throwable->getMessage());
+
+            return $this->internalServerError('Something went wrong.');
         }
 
         $supplier->load(['itemDetails' => function ($builder) {
