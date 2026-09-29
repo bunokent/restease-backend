@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'casket_id',
     'quantity_change',
+    'purchase_order_id',
     'type',
     'note',
 ])]
