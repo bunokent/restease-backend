@@ -30,11 +30,11 @@ class RequestSeeder extends Seeder
             return;
         }
 
-        // Get all item details with their items
-        $itemDetails = ItemDetail::with('item')->get();
+        // Get only item details that have at least one supplier attached
+        $itemDetails = ItemDetail::with('item')->whereHas('suppliers')->get();
 
         if ($itemDetails->isEmpty()) {
-            $this->command->error('No item details found. Please run ItemSeeder first.');
+            $this->command->error('No item details with suppliers found. Please run SupplierSeeder first.');
 
             return;
         }
@@ -97,10 +97,8 @@ class RequestSeeder extends Seeder
                         $this->createStatusUpdates($requestItem, $employee, $itemDetail, $quantity, $itemStatus);
                     }
                 }
-
             }
         });
-
     }
 
     /**
