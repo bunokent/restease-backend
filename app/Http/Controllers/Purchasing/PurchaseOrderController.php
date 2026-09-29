@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\UpdateStock;
 use App\Actions\UpdateRequestStatus;
 use App\Enums\ItemInventoryLogType;
 use App\Enums\RoleName;
@@ -429,37 +430,26 @@ class PurchaseOrderController extends ApiController
             DB::transaction(function () use ($purchaseOrder, $data) {
                 $updateRequestStatus = app(UpdateRequestStatus::class);
 
-                $purchaseOrder->purchaseItems()
-                    ->where('status', 'approved')
-                    ->update(['status' => 'completed']);
-
-                $purchaseOrder->refresh();
-
                 foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
-                    if ($purchaseItem->status !== 'completed') {
-                        continue;
-                    }
-
                     $itemDetail = $purchaseItem->itemDetail;
-                    if (! $itemDetail) {
-                        continue;
-                    }
 
                     foreach ($purchaseItem->requestItems as $requestItem) {
                         $requestItem->update(['status' => 'completed']);
                     }
 
-                    $itemDetail->update([
-                        'stock' => (float) $itemDetail->stock + (float) $purchaseItem->quantity,
-                    ]);
+                    if ($itemDetail) {
+                        $quantity = (float) $purchaseItem->quantity;
 
-                    $itemDetail->itemInventoryLogs()->create([
-                        'item_detail_id' => $itemDetail->id,
-                        'quantity_change' => $purchaseItem->quantity,
-                        'purchase_order_id' => $purchaseOrder->id,
-                        'type' => ItemInventoryLogType::Purchase->value,
-                        'note' => "Received via {$purchaseOrder->po_number}",
-                    ]);
+                        app(UpdateStock::class)->execute(
+                            itemDetail: $itemDetail,
+                            stockChange: $quantity,
+                            logType: ItemInventoryLogType::Purchase->value,
+                            purchaseOrder: $purchaseOrder,
+                            note: "Received via {$purchaseOrder->po_number}",
+                        );
+                    }
+
+                    $purchaseItem->update(['status' => 'completed']);
                 }
 
                 $purchaseOrder->refresh();
