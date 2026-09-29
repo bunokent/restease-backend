@@ -14,6 +14,8 @@ class RequestResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $stockCheck = $this->stockCheck();
+
         return [
             'id' => $this->id,
             'employee_id' => $this->employee_id,
@@ -28,6 +30,11 @@ class RequestResource extends JsonResource
 
             // relationship count
             'total_request_items' => $this->whenCounted('requestItems', fn () => $this->request_items_count),
+
+            // dispatch
+            'dispatchable' => $stockCheck['dispatchable'],   // bool
+            'dispatch_reason' => $stockCheck['reason'],         // ?string — null when dispatchable
+            'stock_check' => $stockCheck['items'],          // array of per-item lines
         ];
     }
 }
