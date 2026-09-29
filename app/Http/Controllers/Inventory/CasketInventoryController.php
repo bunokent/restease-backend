@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Inventory;
 
 use App\Enums\RoleName;
-use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Inventory\AdjustCasketInventoryLogRequest;
 use App\Models\Casket;
@@ -32,7 +31,7 @@ class CasketInventoryController extends ApiController
         $caskets->setPath(config('app.frontend_url').'/'.$role.'/inventory/caskets');
 
         $low = Casket::whereColumn('stock', '<=', 'rop')->count();
-        $out = Casket::where('stock', '=', 0)->count();
+        $out = Casket::where('stock', '<=', 0)->count();
         $healthy = Casket::whereColumn('stock', '>', 'rop')->count();
 
         return $this->ok('Caskets fetched successfully.', [
@@ -65,13 +64,6 @@ class CasketInventoryController extends ApiController
             DB::transaction(function () use ($data, $casket) {
                 $newStock = $casket->stock + $data['quantity_change'];
 
-                if ($newStock < 0) {
-                    throw new CustomValidationException(
-                        'quantity_change',
-                        'The stock cannot be negative.'
-                    );
-                }
-
                 $casket->update([
                     'stock' => $newStock,
                 ]);
@@ -82,12 +74,6 @@ class CasketInventoryController extends ApiController
                     'note' => $data['note'],
                 ]);
             });
-        } catch (CustomValidationException $exception) {
-            return $this->unprocessableEntity([
-                'errors' => [
-                    $exception->getField() => [$exception->getErrorMessage()],
-                ],
-            ]);
         } catch (Throwable $throwable) {
             report($throwable);
 
