@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Purchasing;
 
-use App\Actions\UpdateStock;
 use App\Actions\UpdateRequestStatus;
+use App\Actions\UpdateStock;
 use App\Enums\ItemInventoryLogType;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
