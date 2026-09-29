@@ -40,4 +40,11 @@ class CasketInventoryController extends ApiController
             ],
         ]);
     }
+
+    public function show(string $id): JsonResponse
+    {
+        $casket = Casket::with('casketInventoryLogs')->findOrFail($id);
+
+        return $this->ok('Casket fetched successfully.', $casket);
+    }
 }

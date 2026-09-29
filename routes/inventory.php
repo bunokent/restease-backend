@@ -16,5 +16,6 @@ Route::middleware('auth:sanctum')->prefix('inventory')->group(function () {
 
     Route::prefix('caskets')->group(function () {
         Route::get('/', [CasketInventoryController::class, 'index']);
+        Route::get('/{id}', [CasketInventoryController::class, 'show']);
     });
 });
