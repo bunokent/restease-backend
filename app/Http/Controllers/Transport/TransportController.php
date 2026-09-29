@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Transport;
 
+use App\Actions\UpdateStock;
+use App\Enums\ItemInventoryLogType;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Transport\DispatchRequest;
 use App\Http\Resources\RequestResource;
@@ -60,7 +62,6 @@ class TransportController extends ApiController
                 return $this->notFound('Request not found.');
             }
 
-            // Re-run the stock check server-side (never trust the client)
             $stockCheck = $itemRequest->stockCheck();
 
             if (! $stockCheck['dispatchable']) {
@@ -71,12 +72,10 @@ class TransportController extends ApiController
 
             $validated = $request->validated();
 
-            // auth()->id() gives users.id, but transports.dispatched_by references employees.id
             $dispatcherEmployee = Employee::where('user_id', auth()->id())->first();
             $dispatchedBy = $dispatcherEmployee?->id ?? $itemRequest->employee_id;
 
             $transport = DB::transaction(function () use ($itemRequest, $validated, $dispatchedBy) {
-                // Snapshot recipient info from the requestor's employee record
                 $recipient = $itemRequest->employee;
 
                 $transport = Transport::create([
@@ -94,7 +93,6 @@ class TransportController extends ApiController
                     'notes' => $validated['notes'] ?? null,
                 ]);
 
-                // One line per request item
                 foreach ($itemRequest->requestItems as $requestItem) {
                     TransportDelivery::create([
                         'transport_id' => $transport->id,
@@ -103,9 +101,19 @@ class TransportController extends ApiController
                         'item_unit' => $requestItem->itemDetail?->item?->unit,
                         'quantity' => $requestItem->quantity,
                     ]);
+
+                    // Deduct stock for this request item
+                    if ($requestItem->itemDetail) {
+                        app(UpdateStock::class)->execute(
+                            itemDetail: $requestItem->itemDetail,
+                            stockChange: -(float) $requestItem->quantity,
+                            logType: ItemInventoryLogType::Dispatch->value,
+                            request: $itemRequest,
+                            note: "Dispatched via {$transport->transport_number}",
+                        );
+                    }
                 }
 
-                // Bump the request status
                 $itemRequest->update(['status' => 'approved']);
 
                 return $transport;
@@ -325,7 +333,8 @@ class TransportController extends ApiController
     public function reportFailure(Request $httpRequest, int $id): JsonResponse
     {
         try {
-            $transport = Transport::with(['request', 'rider', 'dispatcher', 'items'])->find($id);
+            $transport = Transport::with(['request', 'rider', 'dispatcher', 'items'])
+                ->find($id);
 
             if (! $transport) {
                 return $this->notFound('Transport not found.');
@@ -341,10 +350,28 @@ class TransportController extends ApiController
                 'failure_reason' => ['required', 'string', 'max:500'],
             ]);
 
-            $transport->update([
-                'status' => 'failed',
-                'failure_reason' => $validated['failure_reason'],
-            ]);
+            DB::transaction(function () use ($transport, $validated) {
+                $transport->update([
+                    'status' => 'failed',
+                    'failure_reason' => $validated['failure_reason'],
+                ]);
+
+                // ✅ Restore stock — items are back in inventory
+                $transport->load('items.requestItem.itemDetail');
+                foreach ($transport->items as $line) {
+                    $itemDetail = $line->requestItem?->itemDetail;
+
+                    if ($itemDetail) {
+                        app(UpdateStock::class)->execute(
+                            itemDetail: $itemDetail,
+                            stockChange: (float) $line->quantity,   // ← positive = restore
+                            logType: ItemInventoryLogType::DispatchReturn->value,
+                            request: $transport->request,
+                            note: "Delivery failed: {$transport->transport_number}",
+                        );
+                    }
+                }
+            });
 
             $transport->refresh()->load(['request', 'rider', 'dispatcher', 'items']);
 
