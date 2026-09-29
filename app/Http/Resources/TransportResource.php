@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class TransportResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'transport_number' => $this->transport_number,
+            'status' => $this->status,
+            'scheduled_at' => $this->scheduled_at,
+            'picked_up_at' => $this->picked_up_at,
+            'delivered_at' => $this->delivered_at,
+            'completed_at' => $this->completed_at,
+            'recipient_name' => $this->recipient_name,
+            'recipient_phone' => $this->recipient_phone,
+            'delivery_address' => $this->delivery_address,
+            'notes' => $this->notes,
+            'rider_notes' => $this->rider_notes,
+            'failure_reason' => $this->failure_reason,
+            'proof_of_delivery_url' => $this->proof_of_delivery_url,
+            'received_by_name' => $this->received_by_name,
+            'created_at' => $this->created_at,
+            'updated_at' => $this->updated_at,
+
+            'rider' => $this->whenLoaded('rider', fn () => [
+                'id' => $this->rider->id,
+                'name' => trim("{$this->rider->f_name} {$this->rider->l_name}"),
+                'contact_number' => $this->rider->contact_number,
+            ]),
+            'dispatcher' => $this->whenLoaded('dispatcher', fn () => [
+                'id' => $this->dispatcher->id,
+                'name' => trim("{$this->dispatcher->f_name} {$this->dispatcher->l_name}"),
+            ]),
+            'request' => new RequestResource($this->whenLoaded('request')),
+            'items' => TransportDeliveryResource::collection($this->whenLoaded('items')),
+        ];
+    }
+}

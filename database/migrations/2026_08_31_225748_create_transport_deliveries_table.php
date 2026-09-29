@@ -15,10 +15,21 @@ return new class extends Migration
                 ->constrained('transports')
                 ->cascadeOnDelete();
 
-            $table->foreignId('request_item_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('request_item_id')
+                ->constrained('request_items')
+                ->cascadeOnDelete();
+
+            // Snapshot of what was dispatched
+            $table->string('item_name');
+            $table->string('item_unit')->nullable();
             $table->decimal('quantity', 10, 2);
 
+            $table->text('notes')->nullable();
+
             $table->timestamps();
+
+            // One line per request item per transport
+            $table->unique(['transport_id', 'request_item_id']);
         });
     }
 

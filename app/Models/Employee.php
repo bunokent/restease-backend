@@ -69,6 +69,11 @@ class Employee extends Model
         return $this->hasMany(PurchaseOrder::class, 'declined_by');
     }
 
+    public function transports(): HasMany
+    {
+        return $this->hasMany(Transport::class, 'rider_id');
+    }
+
     protected function casts(): array
     {
         return [

@@ -11,23 +11,61 @@ return new class extends Migration
         Schema::create('transports', function (Blueprint $table) {
             $table->id();
 
-            $table->foreignId('schedule_id')
-                ->constrained('schedules')
+            // Auto-generated reference, e.g. "TRN-2026-0042"
+            $table->string('transport_number')->unique();
+
+            // Which request is being fulfilled
+            $table->foreignUuid('request_id')
+                ->constrained('requests')
                 ->cascadeOnDelete();
+
+            // The rider (an employee)
+            $table->foreignUuid('rider_id')
+                ->nullable()
+                ->constrained('employees')
+                ->nullOnDelete();
+
+            // The PC who dispatched it
+            $table->foreignUuid('dispatched_by')
+                ->constrained('employees')
+                ->nullOnDelete();
 
             $table->enum('status', [
-                'pending',
-                'scheduled',
-                'in_transit',
-                'completed',
-                'cancelled',
+                'pending',     // created, no rider assigned
+                'assigned',    // rider assigned, awaiting pickup
+                'picked_up',   // rider collected items from PC
+                'in_transit',  // rider en route to requestor
+                'delivered',   // rider handed over, awaiting employee confirmation
+                'completed',   // employee confirmed receipt
+                'failed',      // delivery attempt failed
+                'cancelled',   // cancelled before pickup
             ])->default('pending');
 
-            $table->foreignUuid('created_by')
-                ->constrained('employees')
-                ->cascadeOnDelete();
+            // Timeline
+            $table->timestamp('scheduled_at')->nullable();
+            $table->timestamp('picked_up_at')->nullable();
+            $table->timestamp('delivered_at')->nullable();
+            $table->timestamp('completed_at')->nullable();
+
+            // Snapshot of recipient info at dispatch time
+            $table->string('recipient_name');
+            $table->string('recipient_phone')->nullable();
+            $table->text('delivery_address');
+
+            // Notes
+            $table->text('notes')->nullable();           // PC → rider
+            $table->text('rider_notes')->nullable();     // rider on completion
+            $table->text('failure_reason')->nullable();
+
+            // Proof of delivery
+            $table->string('proof_of_delivery_url')->nullable();
+            $table->string('received_by_name')->nullable();
 
             $table->timestamps();
+
+            $table->index('status');
+            $table->index('scheduled_at');
+            $table->index(['rider_id', 'status']);
         });
     }
 
