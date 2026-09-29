@@ -68,36 +68,44 @@ class EmployeeController extends ApiController
         $allowedMultipleRoles = [RoleName::Carpenter->value, RoleName::Painter->value];
 
         $selectedRoles = Role::with('permissions')->whereIn('id', $employeeData['roles'])->get();
+
+        if ($selectedRoles->count() !== count($employeeData['roles'])) {
+            return $this->badRequest('The selected roles are invalid');
+        }
+
         if (count($employeeData['roles']) > 1) {
             $selectedRoleNames = $selectedRoles->pluck('name')->toArray();
-
             $invalidRoles = array_diff($selectedRoleNames, $allowedMultipleRoles);
+
             if (count($invalidRoles) > 0) {
                 return $this->badRequest('The selected roles are invalid');
             }
-
         }
 
         if (! empty($employeeData['permissions'])) {
-            $rolePermissionIds = $selectedRoles->flatMap(fn ($role) => $role->permissions->pluck('id'))->unique()->toArray();
+            $rolePermissionIds = $selectedRoles
+                ->flatMap(fn ($role) => $role->permissions->pluck('id'))
+                ->unique()
+                ->toArray();
 
             $invalidPermissions = array_diff($employeeData['permissions'], $rolePermissionIds);
 
             if (count($invalidPermissions) > 0) {
                 return $this->badRequest('Invalid permission(s)');
             }
-
         }
 
         try {
             DB::transaction(function () use ($employeeData, &$employee, &$user) {
                 $tmpPass = Str::random(64);
+
                 $user = User::create([
-                    'email' => $employeeData['email'],
+                    'email' => strtolower(trim($employeeData['email'])),
                     'password' => Hash::make($tmpPass),
                 ]);
 
                 $phone = phone($employeeData['contact_number'], 'PH');
+
                 $employee = Employee::create([
                     'user_id' => $user->id,
                     'f_name' => trim($employeeData['f_name']),
@@ -107,28 +115,31 @@ class EmployeeController extends ApiController
                     'dob' => Carbon::parse($employeeData['dob'])->format('Y-m-d'),
                     'civil_status' => trim($employeeData['civil_status']),
                     'contact_number' => $phone->formatNational(),
-                    'address' => trim($employeeData['address']),
+                    'address' => strtolower(trim($employeeData['address'])),
                 ]);
 
                 if (count($employeeData['roles']) > 1) {
                     $roles = [];
-                    for ($i = 0; $i < count($employeeData['roles']); $i++) {
-                        $roles[$employeeData['roles'][$i]] = ['default' => $i === 0 ? true : false];
+                    $first = true;
+
+                    foreach ($employeeData['roles'] as $roleId) {
+                        $roles[$roleId] = ['default' => $first];
+                        $first = false;
                     }
 
                     $user->roles()->attach($roles);
                 } else {
                     $user->roles()->attach($employeeData['roles']);
                 }
-                if (array_key_exists('permissions', $employeeData)) {
+
+                if (! empty($employeeData['permissions'])) {
                     $user->permissions()->attach($employeeData['permissions']);
                 }
             });
         } catch (Throwable $error) {
-            // for debugging purpose
-            \Illuminate\Log\log($error);
+            \Illuminate\Log\log($error->getMessage());
 
-            return $this->internalServerError();
+            return $this->internalServerError('Something went wrong.');
         }
 
         $token = $generateToken->execute($user, TokenType::Setup->value);
@@ -168,55 +179,72 @@ class EmployeeController extends ApiController
     public function update(EditEmployeeRequest $request, string $id)
     {
         $data = $request->validated();
-        $employee = Employee::find($id);
+        $employee = Employee::with('user')->find($id);
 
         if (! $employee) {
             return $this->badRequest();
         }
 
-        if (strtolower(trim($employee->user->email)) !== strtolower(trim($data['email']))) {
-            if (User::where('email', strtolower(trim($data['email'])))->exists()) {
-                return $this->unprocessableEntity([
-                    'errors' => [
-                        'email' => ['Email already exists.'],
-                    ],
-                ]);
-            }
-            try {
-                DB::transaction(function () use ($employee, $data) {
-                    $employee->user()->update([
-                        'email' => $data['email'],
-                        'active_role' => null,
-                        'email_verified_at' => null,
-                    ]);
+        $newEmail = strtolower(trim($data['email']));
+        $currentEmail = strtolower(trim($employee->user->email));
+        $emailChanged = $currentEmail !== $newEmail;
 
-                    $activeToken = $employee->user->userTokens()
-                        ->where('expires_at', '>', now())
-                        ->whereNull('used_at')
-                        ->first();
-
-                    $activeToken?->update([
-                        'expires_at' => now(),
-                    ]);
-                });
-            } catch (Throwable $throwable) {
-                $this->dump($throwable->getMessage());
-            }
+        if ($emailChanged && User::where('email', $newEmail)
+            ->where('id', '!=', $employee->user->id)
+            ->exists()) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    'email' => ['Email already exists.'],
+                ],
+            ]);
         }
 
-        $phone = phone(trim($data['contact_number']), 'PH');
-        $employee->update([
-            'f_name' => trim($data['f_name']),
-            'l_name' => trim($data['l_name']),
-            'm_name' => trim($data['m_name']),
-            'sex' => trim($data['sex']),
-            'dob' => Carbon::parse($data['dob'])->format('Y-m-d'),
-            'civil_status' => trim($data['civil_status']),
-            'employment_status' => trim($data['employment_status']),
-            'contact_number' => $phone->formatNational(),
-            'address' => strtolower(trim($data['address'])),
-        ]);
+        try {
+            DB::transaction(function () use ($employee, $data, $emailChanged, $newEmail) {
+                $user = $employee->user;
 
-        return $this->ok('Employee updated successfully', new EmployeeResource($employee->fresh()->load('user')));
+                if ($emailChanged) {
+                    $user->email = $newEmail;
+                    $user->active_role = null;
+                }
+
+                $shouldUnverify = $emailChanged
+                    || in_array($data['employment_status'], ['resigned', 'terminated'], true);
+
+                if ($shouldUnverify) {
+                    $user->markEmailAsUnverified();
+                }
+
+                if ($emailChanged) {
+                    $user->userTokens()
+                        ->where('expires_at', '>', now())
+                        ->whereNull('used_at')
+                        ->update(['expires_at' => now()]);
+                }
+
+                $phone = phone(trim($data['contact_number']), 'PH');
+
+                $employee->update([
+                    'f_name' => trim($data['f_name']),
+                    'l_name' => trim($data['l_name']),
+                    'm_name' => trim($data['m_name']),
+                    'sex' => trim($data['sex']),
+                    'dob' => Carbon::parse($data['dob'])->format('Y-m-d'),
+                    'civil_status' => trim($data['civil_status']),
+                    'employment_status' => trim($data['employment_status']),
+                    'contact_number' => $phone->formatNational(),
+                    'address' => strtolower(trim($data['address'])),
+                ]);
+            });
+        } catch (Throwable $throwable) {
+            report($throwable);
+
+            return $this->badRequest('Unable to update employee.');
+        }
+
+        return $this->ok(
+            'Employee updated successfully',
+            new EmployeeResource($employee->fresh()->load('user'))
+        );
     }
 }
