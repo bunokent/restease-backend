@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Inventory;
 
 use App\Enums\RoleName;
+use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Inventory\AdjustCasketInventoryLogRequest;
 use App\Models\Casket;
@@ -64,6 +65,13 @@ class CasketInventoryController extends ApiController
             DB::transaction(function () use ($data, $casket) {
                 $newStock = $casket->stock + $data['quantity_change'];
 
+                if ($newStock < 0) {
+                    throw new CustomValidationException(
+                        'quantity_change',
+                        'The quantity change cannot reduce stock below zero.'
+                    );
+                }
+
                 $casket->update([
                     'stock' => $newStock,
                 ]);
@@ -74,6 +82,12 @@ class CasketInventoryController extends ApiController
                     'note' => $data['note'],
                 ]);
             });
+        } catch (CustomValidationException $exception) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $exception->getField() => [$exception->getErrorMessage()],
+                ],
+            ]);
         } catch (Throwable $throwable) {
             report($throwable);
 
