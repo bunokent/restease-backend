@@ -149,6 +149,7 @@ class DeliveryController extends ApiController
                 $purchaseOrder = PurchaseOrder::with([
                     'deliveries.deliveryItems',
                     'purchaseItems.itemDetail.item',
+                    'purchaseItems.deliveryItems',
                 ])->findOrFail($data['purchase_order_id']);
 
                 foreach ($data['delivery_items'] as $index => $item) {
@@ -234,6 +235,20 @@ class DeliveryController extends ApiController
                             ? 'delivered'
                             : 'partially_delivered',
                     ]);
+                }
+
+                $purchaseOrder->load('purchaseItems.deliveryItems');
+                $allDelivered = $purchaseOrder->purchaseItems->every(function ($purchaseItem) {
+                    $netReceived = $purchaseItem->deliveryItems->sum(
+                        fn ($deliveryItem) => (float) $deliveryItem->quantity
+                            - (float) $deliveryItem->quantity_returned
+                    );
+
+                    return $netReceived >= (float) $purchaseItem->quantity;
+                });
+
+                if ($allDelivered) {
+                    $purchaseOrder->update(['status' => 'completed']);
                 }
 
                 return $delivery->load([
@@ -345,19 +360,29 @@ class DeliveryController extends ApiController
                     $purchaseItem = $purchaseOrder->purchaseItems->firstWhere('id', $piId);
 
                     if ($purchaseItem?->itemDetail) {
-                        $net = (float) $line->quantity - (float) $line->quantity_returned;
-
-                        if ($net != 0.0) {
+                        if ((float) $line->quantity != 0.0) {
                             app(UpdateStock::class)->execute(
                                 itemDetail: $purchaseItem->itemDetail,
-                                stockChange: -$net,
+                                stockChange: -(float) $line->quantity,
                                 logType: ItemInventoryLogType::Delivery->value,
                                 delivery: $delivery,
                                 note: "Removed line from {$delivery->delivery_number} (update)",
                             );
                         }
+
+                        if ((float) $line->quantity_returned != 0.0) {
+                            app(UpdateStock::class)->execute(
+                                itemDetail: $purchaseItem->itemDetail,
+                                stockChange: (float) $line->quantity_returned,
+                                logType: ItemInventoryLogType::Return->value,
+                                delivery: $delivery,
+                                note: "Removed return from {$delivery->delivery_number} (update)",
+                            );
+                        }
                     }
 
+                    $affectedPurchaseItemIds[] = $piId;
+                    $line->returnItem?->delete();
                     $line->delete();
                 }
 
@@ -431,21 +456,6 @@ class DeliveryController extends ApiController
                         continue;
                     }
 
-                    // ── Quantity changed → revert old net stock ──
-                    if ($existingLine && $purchaseItem->itemDetail) {
-                        $oldNet = $oldQty - $oldReturnQty;
-
-                        if ($oldNet != 0.0) {
-                            app(UpdateStock::class)->execute(
-                                itemDetail: $purchaseItem->itemDetail,
-                                stockChange: -$oldNet,
-                                logType: ItemInventoryLogType::Delivery->value,
-                                delivery: $delivery,
-                                note: "Reverted previous entry from {$delivery->delivery_number} (update)",
-                            );
-                        }
-                    }
-
                     // ── Update or create the delivery line ──
                     if ($existingLine) {
                         $existingLine->update([
@@ -462,14 +472,27 @@ class DeliveryController extends ApiController
                         ]);
                     }
 
-                    // ── Apply delivery stock (+) ──
-                    if ($newQty > 0 && $purchaseItem->itemDetail) {
+                    // Apply only the delivered quantity delta to stock.
+                    $deliveryDelta = $newQty - $oldQty;
+                    if ($deliveryDelta != 0.0 && $purchaseItem->itemDetail) {
                         app(UpdateStock::class)->execute(
                             itemDetail: $purchaseItem->itemDetail,
-                            stockChange: $newQty,
+                            stockChange: $deliveryDelta,
                             logType: ItemInventoryLogType::Delivery->value,
                             delivery: $delivery,
-                            note: "Updated via {$delivery->delivery_number}",
+                            note: "Updated from delivery {$delivery->delivery_number}",
+                        );
+                    }
+
+                    // Apply only the return quantity delta to stock.
+                    $returnDelta = $newReturnQty - $oldReturnQty;
+                    if ($returnDelta != 0.0 && $purchaseItem->itemDetail) {
+                        app(UpdateStock::class)->execute(
+                            itemDetail: $purchaseItem->itemDetail,
+                            stockChange: -$returnDelta,
+                            logType: ItemInventoryLogType::Return->value,
+                            delivery: $delivery,
+                            note: "Return updated from delivery {$delivery->delivery_number}",
                         );
                     }
 
@@ -487,15 +510,6 @@ class DeliveryController extends ApiController
                             ]
                         );
 
-                        if ($purchaseItem->itemDetail) {
-                            app(UpdateStock::class)->execute(
-                                itemDetail: $purchaseItem->itemDetail,
-                                stockChange: -$newReturnQty,
-                                logType: ItemInventoryLogType::Return->value,
-                                delivery: $delivery,
-                                note: 'Returned via '.$delivery->delivery_number,
-                            );
-                        }
                     } elseif ($deliveryItem->returnItem) {
                         $deliveryItem->returnItem->delete();
                     }
@@ -524,6 +538,23 @@ class DeliveryController extends ApiController
                     }
 
                     $purchaseItem->update(['status' => $status]);
+                }
+
+                $allDelivered = $purchaseOrder->purchaseItems->every(function ($purchaseItem) use ($delivery) {
+                    $netReceived = (float) DeliveryItem::query()
+                        ->join('deliveries', 'deliveries.id', '=', 'delivery_items.delivery_id')
+                        ->where('deliveries.purchase_order_id', $delivery->purchase_order_id)
+                        ->where('delivery_items.purchase_item_id', $purchaseItem->id)
+                        ->selectRaw('COALESCE(SUM(delivery_items.quantity - delivery_items.quantity_returned), 0) as net')
+                        ->value('net');
+
+                    return $netReceived >= (float) $purchaseItem->quantity;
+                });
+
+                if ($allDelivered) {
+                    $purchaseOrder->update(['status' => 'completed']);
+                } elseif ($purchaseOrder->status === 'completed') {
+                    $purchaseOrder->update(['status' => 'approved']);
                 }
 
                 $purchaseOrder->load('purchaseItems.itemDetail');
