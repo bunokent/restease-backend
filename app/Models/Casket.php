@@ -13,6 +13,8 @@ class Casket extends Model
         'type',
         'color',
         'size',
+        'rop',
+        'stock',
         'price',
     ];
 
@@ -21,10 +23,17 @@ class Casket extends Model
         return $this->hasMany(CasketRequest::class);
     }
 
+    public function casketInventoryLogs(): HasMany
+    {
+        return $this->hasMany(CasketInventoryLog::class);
+    }
+
     protected function casts(): array
     {
         return [
             'price' => 'float',
+            'rop' => 'float',
+            'stock' => 'float',
             'created_at' => 'datetime',
         ];
     }

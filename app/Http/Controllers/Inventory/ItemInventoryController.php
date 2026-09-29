@@ -22,7 +22,7 @@ class ItemInventoryController extends ApiController
 {
     public function index(Request $request): JsonResponse
     {
-        $search = $request->query('search');
+        $search = $request->query('search', '');
         $query = ItemDetail::with('item')
             ->join('items', 'item_details.item_id', '=', 'items.id')
             ->select('item_details.*');

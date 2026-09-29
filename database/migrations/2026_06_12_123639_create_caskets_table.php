@@ -14,6 +14,8 @@ return new class extends Migration
             $table->string('color');
             $table->string('size');
             $table->decimal('price', 10, 2);
+            $table->decimal('rop')->default(0);
+            $table->decimal('stock')->default(0);
             $table->timestamps();
         });
     }

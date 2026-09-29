@@ -1,0 +1,50 @@
+<?php
+
+namespace App\Http\Controllers\Inventory;
+
+use App\Enums\RoleName;
+use App\Http\Controllers\ApiController;
+use App\Models\Casket;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+
+class CasketInventoryController extends ApiController
+{
+    public function index(Request $request): JsonResponse
+    {
+        $search = $request->query('search', '');
+
+        $query = Casket::with('casketInventoryLogs');
+
+        if (! empty(trim($search))) {
+            $query->whereRaw('LOWER(caskets.type) LIKE ?', [strtolower(trim($search)).'%']);
+        }
+
+        $caskets = $query->orderBy('type')->paginate(8);
+
+        $activeRole = Auth::user()->employee->user->active_role;
+        $role = $activeRole == RoleName::PropertyCustodian->value ? 'pc' : 'admin';
+        $caskets->setPath(config('app.frontend_url').'/'.$role.'/inventory/caskets');
+
+        $low = Casket::whereColumn('stock', '<=', 'rop')->count();
+        $out = Casket::where('stock', '=', 0)->count();
+        $healthy = Casket::whereColumn('stock', '>', 'rop')->count();
+
+        return $this->ok('Caskets fetched successfully.', [
+            ...$caskets->toArray(),
+            'stats' => [
+                'low' => $low,
+                'out' => $out,
+                'healthy' => $healthy,
+            ],
+        ]);
+    }
+
+    public function show(string $id): JsonResponse
+    {
+        $casket = Casket::with('casketInventoryLogs')->findOrFail($id);
+
+        return $this->ok('Casket fetched successfully.', $casket);
+    }
+}
