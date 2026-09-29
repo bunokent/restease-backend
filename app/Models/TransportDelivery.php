@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'item_unit',
     'quantity',
     'notes',
+    'quantity_received',
 ])]
 class TransportDelivery extends Model
 {

@@ -26,7 +26,7 @@ class Request extends Model
         'assigned',
         'picked_up',
         'in_transit',
-        'delivered',
+        //        'delivered',
     ];
 
     public function employee(): BelongsTo
@@ -60,8 +60,7 @@ class Request extends Model
                 'items' => [],
             ];
         }
-
-        // 2. Active transport check — reuse loaded relation if available
+        // 2. No active transport
         if ($this->relationLoaded('transports')) {
             $hasActiveTransport = $this->transports
                 ->whereIn('status', self::ACTIVE_TRANSPORT_STATUSES)
@@ -80,13 +79,11 @@ class Request extends Model
             ];
         }
 
-        // 3. Fetch request items — reuse loaded relation if available
+        // 3. Load items
         if ($this->relationLoaded('requestItems')) {
             $items = $this->requestItems;
         } else {
-            $items = $this->requestItems()
-                ->with('itemDetail.item')
-                ->get();
+            $items = $this->requestItems()->with('itemDetail.item')->get();
         }
 
         if ($items->isEmpty()) {
@@ -97,29 +94,49 @@ class Request extends Model
             ];
         }
 
-        // 4. Per-item stock comparison
+        // 4. Per-item breakdown
         $lines = $items->map(function (RequestItem $item) {
             $detail = $item->itemDetail;
             $inStock = $detail ? (float) $detail->stock : 0.0;
-            $requested = (float) $item->quantity;
+            $remaining = max(
+                (float) $item->quantity - (float) ($item->quantity_received ?? 0),
+                0
+            );
+
+            // How much can we actually dispatch for this line?
+            $dispatchableQty = min($inStock, $remaining);
 
             return [
                 'request_item_id' => $item->id,
                 'item_name' => $detail?->item?->name ?? 'Unknown item',
                 'item_unit' => $detail?->item?->unit,
-                'requested' => $requested,
+                'requested' => $remaining,           // what's still needed
                 'in_stock' => $inStock,
-                'sufficient' => $inStock >= $requested,
+                'dispatchable_qty' => $dispatchableQty,     // min(stock, remaining)
+                'can_dispatch' => $dispatchableQty > 0, // at least something
+                'fully_covered' => $inStock >= $remaining,
             ];
         })->all();
 
-        $allSufficient = collect($lines)->every(fn ($l) => $l['sufficient']);
+        // 5. Overall dispatchable = at least one line has stock > 0
+        $anyDispatchable = collect($lines)->contains(fn ($l) => $l['can_dispatch']);
+
+        if (! $anyDispatchable) {
+            return [
+                'dispatchable' => false,
+                'reason' => 'No items have enough stock to dispatch. Create a purchase order first.',
+                'items' => $lines,
+            ];
+        }
+
+        // 6. Optional: different reason if only partially covered
+        $fullyCovered = collect($lines)->every(fn ($l) => $l['fully_covered']);
 
         return [
-            'dispatchable' => $allSufficient,
-            'reason' => $allSufficient
+            'dispatchable' => true,
+            'reason' => $fullyCovered
                 ? null
-                : 'Some items do not have enough stock. Create a purchase order first.',
+                : 'Some items have limited stock. Partial dispatch will be created.',
             'items' => $lines,
         ];
     }

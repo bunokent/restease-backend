@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'created_at',
     'image_path',
     'image_url',
+    'quantity_received',
 ])]
 
 #[WithoutTimestamps]

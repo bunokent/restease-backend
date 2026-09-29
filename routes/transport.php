@@ -5,7 +5,6 @@ use App\Http\Controllers\Transport\TransportController;
 Route::prefix('transports')->group(function () {
     Route::get('/dispatch-board', [TransportController::class, 'dispatchBoard']);
     Route::post('/dispatch/{requestId}', [TransportController::class, 'dispatch']);
-    Route::post('/{id}/confirm-receipt', [TransportController::class, 'confirmReceipt']);
     Route::get('riders', [TransportController::class, 'riders']);
 
 });

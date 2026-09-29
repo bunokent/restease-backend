@@ -15,7 +15,6 @@ use App\Models\TransportDelivery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -93,25 +92,56 @@ class TransportController extends ApiController
                     'notes' => $validated['notes'] ?? null,
                 ]);
 
+                $dispatchCount = 0;
+
                 foreach ($itemRequest->requestItems as $requestItem) {
+                    $detail = $requestItem->itemDetail;
+
+                    if (! $detail) {
+                        continue;
+                    }
+
+                    // Compute what's still needed for this line
+                    $remaining = max(
+                        (float) $requestItem->quantity
+                        - (float) ($requestItem->quantity_received ?? 0),
+                        0
+                    );
+
+                    // Compute what's actually available in stock
+                    $inStock = (float) $detail->stock;
+
+                    // Dispatch the smaller of the two
+                    $dispatchQty = min($inStock, $remaining);
+
+                    // Skip items with nothing to send
+                    if ($dispatchQty <= 0) {
+                        continue;
+                    }
+
                     TransportDelivery::create([
                         'transport_id' => $transport->id,
                         'request_item_id' => $requestItem->id,
-                        'item_name' => $requestItem->itemDetail?->item?->name ?? 'Unknown',
-                        'item_unit' => $requestItem->itemDetail?->item?->unit,
-                        'quantity' => $requestItem->quantity,
+                        'item_name' => $detail->item?->name ?? 'Unknown',
+                        'item_unit' => $detail->item?->unit,
+                        'quantity' => $dispatchQty,   // ← partial if stock < remaining
                     ]);
 
-                    // Deduct stock for this request item
-                    if ($requestItem->itemDetail) {
-                        app(UpdateStock::class)->execute(
-                            itemDetail: $requestItem->itemDetail,
-                            stockChange: -(float) $requestItem->quantity,
-                            logType: ItemInventoryLogType::Dispatch->value,
-                            request: $itemRequest,
-                            note: "Dispatched via {$transport->transport_number}",
-                        );
-                    }
+                    app(UpdateStock::class)->execute(
+                        itemDetail: $detail,
+                        stockChange: -$dispatchQty,       // ← deduct only what's dispatched
+                        logType: ItemInventoryLogType::Dispatch->value,
+                        request: $itemRequest,
+                        note: "Dispatched via {$transport->transport_number}",
+                    );
+
+                    $dispatchCount++;
+                }
+
+                if ($dispatchCount === 0) {
+                    throw new \RuntimeException(
+                        'Nothing to dispatch — all items are either fully received or out of stock.'
+                    );
                 }
 
                 $itemRequest->update(['status' => 'approved']);
@@ -238,10 +268,15 @@ class TransportController extends ApiController
      * Rider hands over items to the employee.
      * Status: in_transit → delivered
      */
-    public function handOver(Request $request, int $id): JsonResponse
+    public function handOver(Request $httpRequest, int $id): JsonResponse
     {
         try {
-            $transport = Transport::find($id);
+            $transport = Transport::with([
+                'request.requestItems.itemDetail',
+                'rider',
+                'dispatcher',
+                'items.requestItem',
+            ])->find($id);
 
             if (! $transport) {
                 return $this->notFound('Transport not found.');
@@ -249,81 +284,74 @@ class TransportController extends ApiController
 
             if ($transport->status !== 'in_transit') {
                 return $this->forbidden(
-                    "Cannot hand over a transport with status '{$transport->status}'. Expected 'in_transit'."
+                    "Cannot hand over with status '{$transport->status}'."
                 );
             }
 
-            $validated = $request->validate([
+            $validated = $httpRequest->validate([
                 'received_by_name' => ['required', 'string', 'max:255'],
                 'rider_notes' => ['nullable', 'string', 'max:1000'],
-                'proof_of_delivery' => ['nullable', 'file', 'image', 'max:5120'], // 5MB
             ]);
 
-            $proofUrl = null;
-            if ($request->hasFile('proof_of_delivery')) {
-                $path = $request->file('proof_of_delivery')->store('transport_proofs', 'public');
-                $proofUrl = Storage::disk('public')->url($path);
-            }
+            $status = DB::transaction(function () use ($transport, $validated) {
+                // ── 1. Mark every line as fully received ──
+                foreach ($transport->items as $line) {
+                    $requestItem = $line->requestItem;
+                    if (! $requestItem) {
+                        continue;
+                    }
 
-            $transport->update([
-                'status' => 'delivered',
-                'delivered_at' => now(),
-                'received_by_name' => $validated['received_by_name'],
-                'rider_notes' => $validated['rider_notes'] ?? null,
-                'proof_of_delivery_url' => $proofUrl,
-            ]);
+                    // Full delivery — assume the entire dispatched quantity was handed over
+                    $requestItem->increment('quantity_received', (float) $line->quantity);
+                    $requestItem->refresh();
 
-            $transport->load(['rider', 'dispatcher', 'request', 'items']);
+                    // Mark item completed when fully received
+                    if ((float) $requestItem->quantity_received >= (float) $requestItem->quantity
+                        && $requestItem->status !== 'completed'
+                    ) {
+                        $requestItem->update(['status' => 'completed']);
+                    }
 
-            return $this->ok(
-                'Delivery completed successfully.',
-                new TransportResource($transport)
-            );
-        } catch (Throwable $e) {
-            return $this->dump('Failed to hand over: '.$e->getMessage());
-        }
-    }
+                    // Record what was handed over on this transport line
+                    $line->update(['quantity_received' => $line->quantity]);
+                }
 
-    /**
-     * Employee confirms receipt of the delivery.
-     * Status: delivered → completed
-     * Also marks the parent request as completed.
-     */
-    public function confirmReceipt(int $id): JsonResponse
-    {
-        try {
-            $transport = Transport::with(['request', 'rider', 'dispatcher', 'items'])->find($id);
+                // ── 2. Decide transport status ──
+                $request = $transport->request->fresh('requestItems');
 
-            if (! $transport) {
-                return $this->notFound('Transport not found.');
-            }
-
-            if ($transport->status !== 'delivered') {
-                return $this->forbidden(
-                    "Cannot confirm a transport with status '{$transport->status}'. Expected 'delivered'."
+                $allReceived = $request->requestItems->every(
+                    fn ($item) => (float) ($item->quantity_received ?? 0) >= (float) $item->quantity
                 );
-            }
 
-            DB::transaction(function () use ($transport) {
+                $transportStatus = $allReceived ? 'completed' : 'delivered';
+
                 $transport->update([
-                    'status' => 'completed',
-                    'completed_at' => now(),
+                    'status' => $transportStatus,
+                    'delivered_at' => now(),
+                    'completed_at' => $allReceived ? now() : null,
+                    'received_by_name' => $validated['received_by_name'],
+                    'rider_notes' => $validated['rider_notes'] ?? null,
                 ]);
 
-                if ($transport->request) {
-                    $transport->request->update(['status' => 'completed']);
+                if ($allReceived) {
+                    $request->update(['status' => 'completed']);
                 }
+
+                return $transportStatus;
             });
 
             $transport->refresh()->load(['request', 'rider', 'dispatcher', 'items']);
 
             return $this->ok(
-                'Receipt confirmed. Request completed.',
+                $status === 'completed'
+                    ? 'Delivery completed successfully.'
+                    : 'Partial delivery recorded. Request remains open.',
                 new TransportResource($transport)
             );
         } catch (Throwable $e) {
-            return $this->dump('Failed to confirm receipt: '.$e->getMessage());
+            return $this->dump('Failed to hand over: '.$e->getMessage());
         }
+
     }
 
     /**
@@ -333,8 +361,12 @@ class TransportController extends ApiController
     public function reportFailure(Request $httpRequest, int $id): JsonResponse
     {
         try {
-            $transport = Transport::with(['request', 'rider', 'dispatcher', 'items'])
-                ->find($id);
+            $transport = Transport::with([
+                'request',
+                'rider',
+                'dispatcher',
+                'items.requestItem.itemDetail',
+            ])->find($id);
 
             if (! $transport) {
                 return $this->notFound('Transport not found.');
@@ -356,18 +388,25 @@ class TransportController extends ApiController
                     'failure_reason' => $validated['failure_reason'],
                 ]);
 
-                // ✅ Restore stock — items are back in inventory
-                $transport->load('items.requestItem.itemDetail');
+                // Restore only what wasn't yet handed over
                 foreach ($transport->items as $line) {
                     $itemDetail = $line->requestItem?->itemDetail;
 
-                    if ($itemDetail) {
+                    if (! $itemDetail) {
+                        continue;
+                    }
+
+                    $dispatched = (float) $line->quantity;
+                    $received = (float) ($line->quantity_received ?? 0);
+                    $undelivered = $dispatched - $received;
+
+                    if ($undelivered > 0) {
                         app(UpdateStock::class)->execute(
                             itemDetail: $itemDetail,
-                            stockChange: (float) $line->quantity,   // ← positive = restore
+                            stockChange: $undelivered,   // positive = restore
                             logType: ItemInventoryLogType::DispatchReturn->value,
                             request: $transport->request,
-                            note: "Delivery failed: {$transport->transport_number}",
+                            note: "Returned from failed {$transport->transport_number}",
                         );
                     }
                 }
@@ -379,6 +418,7 @@ class TransportController extends ApiController
                 'Delivery marked as failed.',
                 new TransportResource($transport)
             );
+
         } catch (Throwable $e) {
             return $this->dump('Failed to report failure: '.$e->getMessage());
         }
