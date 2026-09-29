@@ -3,11 +3,15 @@
 namespace App\Http\Controllers\Inventory;
 
 use App\Enums\RoleName;
+use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
+use App\Http\Requests\Inventory\AdjustCasketInventoryLogRequest;
 use App\Models\Casket;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class CasketInventoryController extends ApiController
 {
@@ -46,5 +50,54 @@ class CasketInventoryController extends ApiController
         $casket = Casket::with('casketInventoryLogs')->findOrFail($id);
 
         return $this->ok('Casket fetched successfully.', $casket);
+    }
+
+    public function adjust(AdjustCasketInventoryLogRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $casket = Casket::find($data['casket_id']);
+
+        if (! $casket) {
+            return $this->notFound('Casket not found.');
+        }
+
+        try {
+            DB::transaction(function () use ($data, $casket) {
+                $newStock = $casket->stock + $data['quantity_change'];
+
+                if ($newStock < 0) {
+                    throw new CustomValidationException(
+                        'quantity_change',
+                        'The stock cannot be negative.'
+                    );
+                }
+
+                $casket->update([
+                    'stock' => $newStock,
+                ]);
+
+                $casket->casketInventoryLogs()->create([
+                    'quantity_change' => $data['quantity_change'],
+                    'type' => 'adjustment',
+                    'note' => $data['note'],
+                ]);
+            });
+        } catch (CustomValidationException $exception) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $exception->getField() => [$exception->getErrorMessage()],
+                ],
+            ]);
+        } catch (Throwable $throwable) {
+            report($throwable);
+
+            return $this->internalServerError('Something went wrong. Please try again later.');
+        }
+
+        $casket->load(['casketInventoryLogs' => function ($builder) {
+            $builder->orderByDesc('created_at');
+        }]);
+
+        return $this->ok('Casket inventory updated successfully.', $casket);
     }
 }
