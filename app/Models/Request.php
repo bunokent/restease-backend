@@ -51,7 +51,6 @@ class Request extends Model
             return [
                 'dispatchable' => false,
                 'reason' => match ($this->status) {
-                    //                    'pending' => 'Request is still pending approval.',
                     'declined' => 'Request was declined.',
                     'cancelled' => 'Request was cancelled.',
                     'completed' => 'Request already completed.',
@@ -60,6 +59,7 @@ class Request extends Model
                 'items' => [],
             ];
         }
+
         // 2. No active transport
         if ($this->relationLoaded('transports')) {
             $hasActiveTransport = $this->transports
@@ -94,43 +94,58 @@ class Request extends Model
             ];
         }
 
-        // 4. Per-item breakdown
+        // 4. Per-item breakdown — include ALL lines
         $lines = $items->map(function (RequestItem $item) {
             $detail = $item->itemDetail;
             $inStock = $detail ? (float) $detail->stock : 0.0;
-            $remaining = max(
-                (float) $item->quantity - (float) ($item->quantity_received ?? 0),
-                0
-            );
+            $received = (float) ($item->quantity_received ?? 0);
+            $quantity = (float) $item->quantity;
 
-            // How much can we actually dispatch for this line?
+            $remaining = max($quantity - $received, 0);
+            $isCompleted = $received >= $quantity;   // ✅ new flag
+
             $dispatchableQty = min($inStock, $remaining);
 
             return [
                 'request_item_id' => $item->id,
                 'item_name' => $detail?->item?->name ?? 'Unknown item',
                 'item_unit' => $detail?->item?->unit,
-                'requested' => $remaining,           // what's still needed
+                'quantity' => $quantity,           // ✅ original requested
+                'quantity_received' => $received,           // ✅ how many delivered so far
+                'requested' => $remaining,          // still needed
                 'in_stock' => $inStock,
-                'dispatchable_qty' => $dispatchableQty,     // min(stock, remaining)
-                'can_dispatch' => $dispatchableQty > 0, // at least something
+                'dispatchable_qty' => $dispatchableQty,
+                'can_dispatch' => ! $isCompleted && $dispatchableQty > 0,  // ✅ completed lines can't dispatch
                 'fully_covered' => $inStock >= $remaining,
+                'is_completed' => $isCompleted,        // ✅ new
             ];
         })->all();
 
-        // 5. Overall dispatchable = at least one line has stock > 0
-        $anyDispatchable = collect($lines)->contains(fn ($l) => $l['can_dispatch']);
+        // 5. Check for pending items only
+        $pendingLines = collect($lines)->where('is_completed', false);
+
+        // If all items are completed
+        if ($pendingLines->isEmpty()) {
+            return [
+                'dispatchable' => false,
+                'reason' => 'All items have been received. Request is complete.',
+                'items' => $lines,   // still return everything
+            ];
+        }
+
+        // 6. At least one pending line has stock
+        $anyDispatchable = $pendingLines->contains(fn ($l) => $l['can_dispatch']);
 
         if (! $anyDispatchable) {
             return [
                 'dispatchable' => false,
-                'reason' => 'No items have enough stock to dispatch. Create a purchase order first.',
+                'reason' => 'No pending items have stock. Create a purchase order first.',
                 'items' => $lines,
             ];
         }
 
-        // 6. Optional: different reason if only partially covered
-        $fullyCovered = collect($lines)->every(fn ($l) => $l['fully_covered']);
+        // 7. Partial vs full across pending lines only
+        $fullyCovered = $pendingLines->every(fn ($l) => $l['fully_covered']);
 
         return [
             'dispatchable' => true,

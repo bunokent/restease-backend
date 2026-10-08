@@ -15,8 +15,13 @@ class DispatchRequest extends FormRequest
     {
         return [
             'rider_id' => ['required', 'uuid', 'exists:employees,id'],
-            'scheduled_at' => ['required', 'date', 'after_or_equal:now'],
+            'scheduled_at' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
+
+            // Optional per-item override
+            'items' => ['sometimes', 'array', 'min:1'],
+            'items.*.request_item_id' => ['required_with:items', 'integer', 'exists:request_items,id'],
+            'items.*.quantity' => ['required_with:items', 'numeric', 'min:0'],
         ];
     }
 

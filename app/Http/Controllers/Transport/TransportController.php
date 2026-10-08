@@ -71,10 +71,51 @@ class TransportController extends ApiController
 
             $validated = $request->validated();
 
+            // ✅ Build the per-item override map (if provided)
+            $overrides = collect($validated['items'] ?? [])
+                ->keyBy('request_item_id');
+
+            // ✅ Validate overrides against the stock check
+            foreach ($overrides as $requestItemId => $override) {
+                $line = collect($stockCheck['items'])
+                    ->firstWhere('request_item_id', $requestItemId);
+
+                if (! $line) {
+                    return $this->unprocessableEntity([
+                        'errors' => [
+                            'items' => ["Request item {$requestItemId} does not belong to this request."],
+                        ],
+                    ]);
+                }
+
+                if ($line['is_completed']) {
+                    return $this->unprocessableEntity([
+                        'errors' => [
+                            'items' => ["Item '{$line['item_name']}' is already fully received."],
+                        ],
+                    ]);
+                }
+
+                if ((float) $override['quantity'] > $line['dispatchable_qty']) {
+                    return $this->unprocessableEntity([
+                        'errors' => [
+                            'items' => [
+                                "Item '{$line['item_name']}': requested quantity exceeds available stock ({$line['dispatchable_qty']}).",
+                            ],
+                        ],
+                    ]);
+                }
+            }
+
             $dispatcherEmployee = Employee::where('user_id', auth()->id())->first();
             $dispatchedBy = $dispatcherEmployee?->id ?? $itemRequest->employee_id;
 
-            $transport = DB::transaction(function () use ($itemRequest, $validated, $dispatchedBy) {
+            $transport = DB::transaction(function () use (
+                $itemRequest,
+                $validated,
+                $dispatchedBy,
+                $overrides
+            ) {
                 $recipient = $itemRequest->employee;
 
                 $transport = Transport::create([
@@ -101,35 +142,42 @@ class TransportController extends ApiController
                         continue;
                     }
 
-                    // Compute what's still needed for this line
                     $remaining = max(
                         (float) $requestItem->quantity
                         - (float) ($requestItem->quantity_received ?? 0),
                         0
                     );
 
-                    // Compute what's actually available in stock
                     $inStock = (float) $detail->stock;
+                    $autoQty = min($inStock, $remaining);
 
-                    // Dispatch the smaller of the two
-                    $dispatchQty = min($inStock, $remaining);
+                    // ✅ Use the PC's override if provided, else auto
+                    $override = $overrides->get($requestItem->id);
 
-                    // Skip items with nothing to send
+                    if ($override !== null) {
+                        $dispatchQty = (float) $override['quantity'];
+                    } else {
+                        $dispatchQty = $autoQty;
+                    }
+
                     if ($dispatchQty <= 0) {
                         continue;
                     }
+
+                    // ✅ Final safety: never exceed stock or remaining
+                    $dispatchQty = min($dispatchQty, $inStock, $remaining);
 
                     TransportDelivery::create([
                         'transport_id' => $transport->id,
                         'request_item_id' => $requestItem->id,
                         'item_name' => $detail->item?->name ?? 'Unknown',
                         'item_unit' => $detail->item?->unit,
-                        'quantity' => $dispatchQty,   // ← partial if stock < remaining
+                        'quantity' => $dispatchQty,
                     ]);
 
                     app(UpdateStock::class)->execute(
                         itemDetail: $detail,
-                        stockChange: -$dispatchQty,       // ← deduct only what's dispatched
+                        stockChange: -$dispatchQty,
                         logType: ItemInventoryLogType::Dispatch->value,
                         request: $itemRequest,
                         note: "Dispatched via {$transport->transport_number}",
@@ -140,7 +188,7 @@ class TransportController extends ApiController
 
                 if ($dispatchCount === 0) {
                     throw new \RuntimeException(
-                        'Nothing to dispatch — all items are either fully received or out of stock.'
+                        'Nothing to dispatch — all selected quantities were zero.'
                     );
                 }
 
