@@ -12,6 +12,7 @@ use App\Models\Employee;
 use App\Models\Request as ItemRequest;
 use App\Models\Transport;
 use App\Models\TransportDelivery;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,53 @@ class TransportController extends ApiController
     /**
      * PC's dispatch board — requests that need dispatching.
      */
+    public function index(Request $httpRequest): JsonResponse
+    {
+        try {
+            $query = Transport::with([
+                'rider',
+                'dispatcher',
+                'request.employee',
+                'items',
+            ]);
+
+            if ($httpRequest->filled('status')) {
+                $query->where('status', $httpRequest->status);
+            }
+
+            if ($httpRequest->filled('rider_id')) {
+                $query->where('rider_id', $httpRequest->rider_id);
+            }
+
+            if ($httpRequest->filled('search')) {
+                $search = $httpRequest->search;
+                $query->where(function ($q) use ($search) {
+                    $q->where('transport_number', 'like', "%{$search}%")
+                        ->orWhere('recipient_name', 'like', "%{$search}%");
+                });
+            }
+
+            $query->orderByDesc('created_at')->orderByDesc('id');
+
+            $limit = (int) $httpRequest->input('limit', 15);
+            $paginator = $query->paginate($limit);
+
+            return $this->ok('Transports retrieved successfully.', [
+                'transports' => TransportResource::collection($paginator->items()),
+                'meta' => [
+                    'current_page' => $paginator->currentPage(),
+                    'last_page' => $paginator->lastPage(),
+                    'per_page' => $paginator->perPage(),
+                    'total' => $paginator->total(),
+                    'from' => $paginator->firstItem(),
+                    'to' => $paginator->lastItem(),
+                ],
+            ]);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch transports: '.$e->getMessage());
+        }
+    }
+
     public function dispatchBoard(): JsonResponse
     {
         try {
@@ -500,5 +548,51 @@ class TransportController extends ApiController
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch riders: '.$e->getMessage());
         }
+    }
+
+    public function show(int $id): JsonResponse
+    {
+        try {
+            $transport = Transport::with([
+                'rider',
+                'dispatcher',
+                'request.employee',
+                'items.requestItem.itemDetail.item',
+            ])->find($id);
+
+            if (! $transport) {
+                return $this->notFound('Transport not found.');
+            }
+
+            return $this->ok(
+                'Transport retrieved successfully.',
+                new TransportResource($transport)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch transport: '.$e->getMessage());
+        }
+    }
+
+    public function downloadReceipt(int $id)
+    {
+        $transport = Transport::with([
+            'rider',
+            'dispatcher',
+            'request.employee',
+            'items',
+        ])->find($id);
+
+        if (! $transport) {
+            return $this->notFound('Transport not found.');
+        }
+
+        $pdf = Pdf::loadView('pdfs.transport-receipt', [
+            'transport' => $transport,
+        ]);
+
+        // Paper size + orientation
+        $pdf->setPaper('a4', 'portrait');
+
+        return $pdf->download("{$transport->transport_number}.pdf");
     }
 }
