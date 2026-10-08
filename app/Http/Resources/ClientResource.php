@@ -37,7 +37,7 @@ class ClientResource extends JsonResource
                     return $this->clientPackages->load([
                         'servicePackage.inclusions',
                         'servicePackage.casket',
-                        'clientPackageDetails.beneficiaries',
+                        'clientPackageDetails.beneficiary',
                         'clientPackageDetails.paymentInvoices',
                     ]);
                 })

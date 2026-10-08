@@ -36,11 +36,11 @@ class UpdateClientPackageRequest extends FormRequest
             'payment_start_date' => ['sometimes', 'required', 'date'],
 
             // Beneficiaries
-            'beneficiaries' => ['nullable', 'array'],
-            'beneficiaries.*.id' => ['nullable', 'exists:beneficiaries,id'],
-            'beneficiaries.*.name' => ['required_with:beneficiaries', 'string', 'max:255'],
-            'beneficiaries.*.beneficiary_birthdate' => ['required_with:beneficiaries', 'date', 'before:today'],
-            'beneficiaries.*.beneficiary_relationship' => ['required_with:beneficiaries', 'string', 'max:100'],
+            'beneficiary' => ['nullable', 'array'],
+            'beneficiary.id' => ['nullable', 'exists:beneficiaries,id'],
+            'beneficiary.name' => ['required_with:beneficiary', 'string', 'max:255'],
+            'beneficiary.beneficiary_birthdate' => ['required_with:beneficiary', 'date', 'before:today'],
+            'beneficiary.beneficiary_relationship' => ['required_with:beneficiary', 'string', 'max:100'],
         ];
     }
 
@@ -50,7 +50,7 @@ class UpdateClientPackageRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'beneficiary_birthdate.before' => 'Beneficiary birthdate must be before today.',
+            'beneficiary.beneficiary_birthdate.before' => 'Beneficiary birthdate must be before today.',
             'payment_end_date.after' => 'Payment end date must be after payment start date.',
             'service_end_date.after' => 'Service end date must be after service start date.',
         ];

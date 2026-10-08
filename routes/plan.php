@@ -25,7 +25,4 @@ Route::prefix('plan/client')->group(function () {
     Route::post('/payment-invoices/create', [ClientPlanController::class, 'createPaymentInvoice']);
     Route::get('/payment-invoices/{id}', [ClientPlanController::class, 'getPaymentInvoices']);
     Route::post('/payment-invoices/{id}/process-payment', [ClientPlanController::class, 'processPayment']);
-    Route::get('/payment-invoices/overdue', [ClientPlanController::class, 'getOverdueInvoices']);
-    Route::get('/payment-invoices/summary/{clientId}', [ClientPlanController::class, 'getInvoiceSummary']);
-
 });

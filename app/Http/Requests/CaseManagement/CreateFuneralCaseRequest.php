@@ -100,6 +100,8 @@ class CreateFuneralCaseRequest extends FormRequest
                 'exists:beneficiaries,id',
             ],
 
+            'is_plan_holder' => ['nullable', 'boolean'],
+
             // Funeral Case
             'interment_date' => ['nullable', 'date', 'after_or_equal:today'],
             'interment_time' => ['nullable', 'date_format:H:i'],

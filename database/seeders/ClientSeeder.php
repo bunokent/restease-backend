@@ -19,118 +19,141 @@ use Throwable;
 class ClientSeeder extends Seeder
 {
     /**
+     * Number of clients to generate.
+     * 30 is enough to exercise pagination (10 per page → 3 pages).
+     */
+    private int $count = 30;
+
+    /**
      * @throws Throwable
      */
     public function run(): void
     {
-        DB::transaction(function () {
-            // 1. Get or create a service package
-            $servicePackage = ServicePackage::first();
+        // Look these up once — no need to re-query per client.
+        $servicePackages = ServicePackage::all();
+        $clientRole = Role::where('name', 'client')->first();
 
-            // 2. Generate client data
-            $sex = fake()->randomElement(['male', 'female']);
-            $firstName = fake()->firstName($sex);
-            $lastName = fake()->lastName();
-            $email = 'client@gmail.com'; // fixed for consistency
+        if ($servicePackages->isEmpty()) {
+            $this->command->error('No service packages found. Please run the service package seeder first.');
 
-            // 3. Create User
-            $user = User::create([
-                'id' => Str::uuid(),
-                'email' => $email,
-                'password' => Hash::make('123'),
-                'email_verified_at' => now(),
-                'active_role' => null,
-            ]);
+            return;
+        }
 
-            // 4. Assign client role to the user with default = true
-            $clientRole = Role::where('name', 'client')->first();
+        if (! $clientRole) {
+            $this->command->error('"client" role not found. Please run the role seeder first.');
 
-            if ($clientRole) {
-                // Attach the role with default flag set to true
-                $user->roles()->attach($clientRole->id, ['default' => true]);
+            return;
+        }
 
-            } else {
-                $this->command->error('"client" role not found. Please run the role seeder first.');
-            }
-
-            // 5. Update user's active_role to 'client'
-            $user->update(['active_role' => 'client']);
-
-            // 6. Create Client
-            $client = Client::create([
-                'id' => Str::uuid(),
-                'user_id' => $user->id,
-                'f_name' => $firstName,
-                'l_name' => $lastName,
-                'm_name' => fake()->lastName(),
-                'sex' => $sex,
-                'dob' => fake()->date('Y-m-d', '2005-01-01'), // at least 18 years old
-                'address' => fake()->address(),
-                'contact_number' => '09171234567',
-                'email' => $email,
-                'civil_status' => fake()->randomElement(['single', 'married', 'widowed']),
-            ]);
-
-            // 7. Create ClientPackage
-            $quantity = 1;
-            $totalAmount = $servicePackage->price * $quantity;
-
-            $clientPackage = ClientPackage::create([
-                'client_id' => $client->id,
-                'service_package_id' => $servicePackage->id,
-                'quantity' => $quantity,
-                'status' => 'active',
-            ]);
-
-            // 8. Define payment parameters
-            $paymentFrequency = 'monthly'; // or fake()->randomElement(['monthly','annually','quarterly','one_time_payment'])
-            $installmentTerm = 1; // 1 year
-            $paymentStartDate = now()->toDateString();
-
-            // Calculate amount per installment and payment end date
-            [$amountPerPayment, $paymentEndDate] = $this->calculatePaymentDetails(
-                $totalAmount,
-                $paymentFrequency,
-                $installmentTerm,
-                $paymentStartDate
-            );
-
-            // 9. Create ClientPackageDetail
-            $clientPackageDetail = ClientPackageDetail::create([
-                'client_package_id' => $clientPackage->id,
-                'installment_term' => $installmentTerm,
-                'total_amount' => $totalAmount,
-                'payment_amount' => $amountPerPayment,
-                'payment_frequency' => $paymentFrequency,
-                'payment_status' => 'pending',
-                'service_status' => 'pending',
-                'service_start_date' => $paymentStartDate, // using same for simplicity
-                'service_end_date' => Carbon::parse($paymentStartDate)->addYear()->toDateString(),
-                'payment_start_date' => $paymentStartDate,
-                'payment_end_date' => $paymentEndDate,
-            ]);
-
-            // 10. Create Beneficiaries (at least 1)
-            $beneficiaries = [
-                [
-                    'name' => 'Marcos, Bongbong, Romualdez',
-                    'beneficiary_birthdate' => fake()->date('Y-m-d', '2010-01-01'),
-                    'beneficiary_relationship' => fake()->randomElement(['spouse', 'child', 'parent']),
-                ],
-                [
-                    'name' => 'Duterte, Sarah',
-                    'beneficiary_birthdate' => fake()->date('Y-m-d', '2015-01-01'),
-                    'beneficiary_relationship' => fake()->randomElement(['spouse', 'child', 'parent']),
-                ],
-            ];
-
-            foreach ($beneficiaries as $beneficiaryData) {
-                Beneficiary::create(array_merge(
-                    $beneficiaryData,
-                    ['client_package_detail_id' => $clientPackageDetail->id]
-                ));
+        DB::transaction(function () use ($servicePackages, $clientRole) {
+            for ($i = 0; $i < $this->count; $i++) {
+                $this->createClient($servicePackages, $clientRole);
             }
         });
+
+        $this->command->info("Seeded {$this->count} clients.");
+    }
+
+    /**
+     * @throws Throwable
+     */
+    private function createClient($servicePackages, Role $clientRole): void
+    {
+        // 1. Randomise person data
+        $sex = fake()->randomElement(['male', 'female']);
+        $firstName = fake()->firstName($sex);
+        $lastName = fake()->lastName();
+        $email = strtolower($firstName.'.'.$lastName.'.'.Str::random(4)).'@example.test';
+
+        // 2. Create User
+        $user = User::create([
+            'id' => Str::uuid(),
+            'email' => $email,
+            'password' => Hash::make('123'),
+            'email_verified_at' => now(),
+            'active_role' => null,
+        ]);
+
+        // 3. Assign client role with default = true
+        $user->roles()->attach($clientRole->id, ['default' => true]);
+
+        // 4. Set active_role
+        $user->update(['active_role' => 'client']);
+
+        // 5. Create Client
+        $client = Client::create([
+            'id' => Str::uuid(),
+            'user_id' => $user->id,
+            'f_name' => $firstName,
+            'l_name' => $lastName,
+            'm_name' => fake()->lastName(),
+            'sex' => $sex,
+            'dob' => fake()->dateTimeBetween('-70 years', '-18 years')->format('Y-m-d'),
+            'address' => fake()->address(),
+            'contact_number' => '+639'.fake()->numerify('#########'),
+            'email' => $email,
+            'civil_status' => fake()->randomElement(['single', 'married', 'widowed']),
+            'status' => fake()->randomElement(['active', 'active', 'active', 'inactive', 'deceased']),
+        ]);
+
+        // 6. Pick a random service package
+        $servicePackage = $servicePackages->random();
+        $quantity = fake()->numberBetween(1, 2);
+        $totalAmount = $servicePackage->price * $quantity;
+
+        // 7. Create ClientPackage
+        $clientPackage = ClientPackage::create([
+            'client_id' => $client->id,
+            'service_package_id' => $servicePackage->id,
+            'quantity' => $quantity,
+            'status' => fake()->randomElement([
+                'active',
+                'active',
+                'used',
+                'ready_for_use',
+                'subject_for_approval',
+                'suspended',
+            ]),
+        ]);
+
+        // 8. Payment parameters
+        $paymentFrequency = fake()->randomElement([
+            'monthly', 'quarterly', 'annually', 'one_time_payment',
+        ]);
+        $installmentTerm = fake()->numberBetween(1, 3);
+        $paymentStartDate = fake()->dateTimeBetween('-1 year', 'now')->format('Y-m-d');
+
+        [$amountPerPayment, $paymentEndDate] = $this->calculatePaymentDetails(
+            $totalAmount,
+            $paymentFrequency,
+            $installmentTerm,
+            $paymentStartDate
+        );
+
+        // 9. Create ClientPackageDetail
+        $clientPackageDetail = ClientPackageDetail::create([
+            'client_package_id' => $clientPackage->id,
+            'installment_term' => $installmentTerm,
+            'total_amount' => $totalAmount,
+            'payment_amount' => $amountPerPayment,
+            'payment_frequency' => $paymentFrequency,
+            'payment_status' => fake()->randomElement(['pending', 'partial', 'fully_paid']),
+            'service_status' => fake()->randomElement(['pending', 'ongoing', 'completed']),
+            'service_start_date' => $paymentStartDate,
+            'service_end_date' => Carbon::parse($paymentStartDate)->addYear()->toDateString(),
+            'payment_start_date' => $paymentStartDate,
+            'payment_end_date' => $paymentEndDate,
+        ]);
+
+        // 10. Create a single beneficiary
+        Beneficiary::create([
+            'client_package_detail_id' => $clientPackageDetail->id,
+            'name' => fake()->name(),
+            'beneficiary_birthdate' => fake()->dateTimeBetween('-60 years', '-1 year')->format('Y-m-d'),
+            'beneficiary_relationship' => fake()->randomElement([
+                'spouse', 'child', 'parent', 'sibling',
+            ]),
+        ]);
     }
 
     /**
@@ -147,25 +170,25 @@ class ClientSeeder extends Seeder
         switch ($paymentFrequency) {
             case 'one_time_payment':
                 $amountPerPayment = $totalAmount;
-                $paymentEndDate = $start->toDateString(); // same day or immediate
+                $paymentEndDate = $start->toDateString();
                 break;
 
             case 'monthly':
                 $months = $installmentTerm * 12;
                 $amountPerPayment = $months > 0 ? round($totalAmount / $months, 2) : $totalAmount;
-                $paymentEndDate = $start->addMonths($months)->toDateString();
+                $paymentEndDate = $start->copy()->addMonths($months)->toDateString();
                 break;
 
             case 'quarterly':
                 $quarters = $installmentTerm * 4;
                 $amountPerPayment = $quarters > 0 ? round($totalAmount / $quarters, 2) : $totalAmount;
-                $paymentEndDate = $start->addMonths($quarters * 3)->toDateString();
+                $paymentEndDate = $start->copy()->addMonths($quarters * 3)->toDateString();
                 break;
 
             case 'annually':
                 $years = $installmentTerm;
                 $amountPerPayment = $years > 0 ? round($totalAmount / $years, 2) : $totalAmount;
-                $paymentEndDate = $start->addYears($years)->toDateString();
+                $paymentEndDate = $start->copy()->addYears($years)->toDateString();
                 break;
 
             default:

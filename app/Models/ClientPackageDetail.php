@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'client_package_id',
@@ -30,9 +31,9 @@ class ClientPackageDetail extends Model
         return $this->belongsTo(ClientPackage::class);
     }
 
-    public function beneficiaries(): HasMany
+    public function beneficiary(): HasOne
     {
-        return $this->hasMany(Beneficiary::class);
+        return $this->hasOne(Beneficiary::class);
     }
 
     public function paymentInvoices(): HasMany

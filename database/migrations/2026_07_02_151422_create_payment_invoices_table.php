@@ -20,11 +20,25 @@ return new class extends Migration
             $table->decimal('amount_paid', 10, 2)->default(0);
 
             $table->enum('status', ['pending', 'paid', 'overdue', 'cancelled'])->default('pending');
-            $table->enum('payment_method', ['gcash', 'credit_card', 'cash', 'bank_transfer'])->default('cash');
-            $table->timestamp('paid_at')->nullable();
+            $table->enum('payment_method', ['cash', 'gcash', 'card', 'bank_transfer', 'check'])->default('cash');
 
+            // GCash / Bank Transfer
+            $table->string('account_name')->nullable();
             $table->string('reference_number')->nullable();
+
+            // Bank Transfer / Check
+            $table->string('bank_name')->nullable();
+
+            // Card
+            $table->string('card_type')->nullable();
+
+            // Check
+            $table->string('check_number')->nullable();
+            $table->date('check_date')->nullable();
+
             $table->text('notes')->nullable();
+
+            $table->timestamp('paid_at')->nullable();
             $table->timestamp('created_at')->useCurrent();
         });
     }

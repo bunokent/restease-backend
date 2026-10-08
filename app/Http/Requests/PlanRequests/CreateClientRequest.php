@@ -48,10 +48,10 @@ class CreateClientRequest extends FormRequest
             'service_end_date' => ['nullable', 'date', 'after:service_start_date'],
 
             // Beneficiaries
-            'beneficiaries' => ['nullable', 'array'],
-            'beneficiaries.*.name' => ['required_with:beneficiaries', 'string', 'max:255'],
-            'beneficiaries.*.beneficiary_birthdate' => ['required_with:beneficiaries', 'date', 'before:today'],
-            'beneficiaries.*.beneficiary_relationship' => ['required_with:beneficiaries', 'string', 'max:100'],
+            'beneficiary' => ['nullable', 'array'],
+            'beneficiary.name' => ['required_with:beneficiary', 'string', 'max:255'],
+            'beneficiary.beneficiary_birthdate' => ['required_with:beneficiary', 'date', 'before:today'],
+            'beneficiary.beneficiary_relationship' => ['required_with:beneficiary', 'string', 'max:100'],
         ];
     }
 
@@ -63,7 +63,7 @@ class CreateClientRequest extends FormRequest
         return [
             'email.unique' => 'This email is already registered.',
             'dob.before' => 'Date of birth must be before today.',
-            'beneficiary_birthdate.before' => 'Beneficiary birthdate must be before today.',
+            'beneficiary.beneficiary_birthdate.before' => 'Beneficiary birthdate must be before today.',
 
             'service_end_date.after' => 'Service end date must be after service start date.',
         ];

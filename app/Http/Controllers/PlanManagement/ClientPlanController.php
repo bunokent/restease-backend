@@ -61,15 +61,48 @@ class ClientPlanController extends ApiController
     public function getClients(Request $request): JsonResponse
     {
         try {
-            $clients = Client::with([
-                'clientPackages.servicePackage.inclusions',
-                'clientPackages.clientPackageDetails.beneficiaries',
-                'clientPackages.clientPackageDetails.paymentInvoices',
-            ])->get();
+            $search = $request->query('search', '');
+            $status = $request->query('status', 'all');
 
-            return $this->ok('Clients data successfully fetched',
-                ClientResource::collection($clients)
+            $query = Client::with([
+                'clientPackages.servicePackage.inclusions',
+                'clientPackages.clientPackageDetails.beneficiary',
+                'clientPackages.clientPackageDetails.paymentInvoices',
+            ]);
+
+            // Search (name, email, contact)
+            if (! empty($search)) {
+                $term = strtolower($search).'%';
+                $query->where(function ($q) use ($term) {
+                    $q->whereRaw('LOWER(f_name) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(l_name) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(email) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(contact_number) LIKE ?', [$term]);
+                });
+            }
+
+            // Status filter
+            if ($status !== 'all' && ! empty($status)) {
+                $query->where('status', $status);
+            }
+
+            $query->orderBy('l_name')->orderBy('f_name');
+
+            $clients = $query->paginate(10);
+
+            // Set the path so Laravel's paginator generates correct URLs
+            $activeRole = Auth::user()->employee->user->active_role;
+            $role = $activeRole == RoleName::Admin->value ? 'admin' : 'frontdesk';
+
+            $clients->setPath(
+                config('app.frontend_url').'/'.$role.'/clients'
             );
+
+            $paginator = $clients->toArray();
+            $paginator['data'] = ClientResource::collection($clients->items())->resolve();
+
+            return $this->ok(
+                'Clients data successfully fetched', $paginator);
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch clients: '.$e->getMessage());
         }
@@ -90,7 +123,7 @@ class ClientPlanController extends ApiController
                     $query->latest();
                 },
                 'clientPackages.servicePackage.inclusions',
-                'clientPackages.clientPackageDetails.beneficiaries',
+                'clientPackages.clientPackageDetails.beneficiary',
                 'clientPackages.clientPackageDetails.paymentInvoices',
             ])->where('user_id', $user->id)->first();
 
@@ -116,7 +149,7 @@ class ClientPlanController extends ApiController
                 },
                 'clientPackages.servicePackage.inclusions',
                 'clientPackages.servicePackage.casket',
-                'clientPackages.clientPackageDetails.beneficiaries',
+                'clientPackages.clientPackageDetails.beneficiary',
                 'clientPackages.clientPackageDetails.paymentInvoices',
             ])->find($id);
 
@@ -213,15 +246,13 @@ class ClientPlanController extends ApiController
                 ]);
 
                 // Create beneficiaries if provided
-                if (! empty($data['beneficiaries'])) {
-                    foreach ($data['beneficiaries'] as $beneficiaryData) {
-                        Beneficiary::create([
-                            'client_package_detail_id' => $clientPackageDetail->id,
-                            'name' => $beneficiaryData['name'],
-                            'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
-                            'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
-                        ]);
-                    }
+                if (! empty($data['beneficiary'])) {
+                    Beneficiary::create([
+                        'client_package_detail_id' => $clientPackageDetail->id,
+                        'name' => $data['beneficiary']['name'],
+                        'beneficiary_birthdate' => $data['beneficiary']['beneficiary_birthdate'],
+                        'beneficiary_relationship' => $data['beneficiary']['beneficiary_relationship'],
+                    ]);
                 }
 
                 return $client;
@@ -230,7 +261,7 @@ class ClientPlanController extends ApiController
             // Load relationships after transaction
             $client->load([
                 'clientPackages.servicePackage.inclusions',
-                'clientPackages.clientPackageDetails.beneficiaries',
+                'clientPackages.clientPackageDetails.beneficiary',
                 'clientPackages.clientPackageDetails.paymentInvoices',
             ]);
 
@@ -275,8 +306,6 @@ class ClientPlanController extends ApiController
         // Calculate amount per installment (rounded to 2 decimal places)
         return round($totalAmount / $totalInstallments, 2);
     }
-
-    // Update Client Status
 
     /**
      * Calculate total installments based on payment mode and term
@@ -532,7 +561,7 @@ class ClientPlanController extends ApiController
 
         try {
             $clientPackage = DB::transaction(function () use ($packageId, $packageData) {
-                $clientPackage = ClientPackage::with(['client', 'servicePackage', 'clientPackageDetails.beneficiaries'])
+                $clientPackage = ClientPackage::with(['client', 'servicePackage', 'clientPackageDetails.beneficiary'])
                     ->find($packageId);
 
                 if (! $clientPackage) {
@@ -604,8 +633,8 @@ class ClientPlanController extends ApiController
                     $packageDetail->save();
 
                     // Update beneficiaries if provided
-                    if (isset($packageData['beneficiaries'])) {
-                        $this->updateBeneficiaries($packageDetail, $packageData['beneficiaries']);
+                    if (array_key_exists('beneficiary', $packageData)) {
+                        $this->updateBeneficiary($packageDetail, $packageData['beneficiary']);
                     }
                 }
 
@@ -616,7 +645,7 @@ class ClientPlanController extends ApiController
             $clientPackage->load([
                 'client',
                 'servicePackage.inclusions',
-                'clientPackageDetails.beneficiaries',
+                'clientPackageDetails.beneficiary',
                 'clientPackageDetails.paymentInvoices',
             ]);
 
@@ -633,47 +662,47 @@ class ClientPlanController extends ApiController
 
     // Get Payment Invoices for a Client Package Detail
 
-    private function updateBeneficiaries($packageDetail, array $beneficiariesData): void
+    private function updateBeneficiary($packageDetail, ?array $beneficiaryData): void
     {
-        // Get existing beneficiary IDs
-        $existingBeneficiaryIds = $packageDetail->beneficiaries()
-            ->pluck('id')
-            ->toArray();
+        // Get the existing beneficiary (there can be at most one)
+        $existingBeneficiary = $packageDetail->beneficiary()->first();
 
-        // Track which beneficiaries are being updated
-        $updatedBeneficiaryIds = [];
-
-        foreach ($beneficiariesData as $beneficiaryData) {
-            if (! empty($beneficiaryData['id'])) {
-                // Update existing beneficiary
-                $beneficiary = Beneficiary::find($beneficiaryData['id']);
-                if ($beneficiary && $beneficiary->client_package_detail_id === $packageDetail->id) {
-                    $beneficiary->update([
-                        'name' => $beneficiaryData['name'],
-                        'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
-                        'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
-                    ]);
-                    $updatedBeneficiaryIds[] = $beneficiary->id;
-                }
-            } else {
-                // Create new beneficiary
-                $beneficiary = Beneficiary::create([
-                    'client_package_detail_id' => $packageDetail->id,
-                    'name' => $beneficiaryData['name'],
-                    'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
-                    'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
-                ]);
-                $updatedBeneficiaryIds[] = $beneficiary->id;
+        // Case 1: No beneficiary provided (null or empty) — delete any existing one
+        if (empty($beneficiaryData)) {
+            if ($existingBeneficiary) {
+                $existingBeneficiary->delete();
             }
+
+            return;
         }
 
-        // Delete beneficiaries that were removed
-        $beneficiariesToDelete = array_diff($existingBeneficiaryIds, $updatedBeneficiaryIds);
-        if (! empty($beneficiariesToDelete)) {
-            Beneficiary::whereIn('id', $beneficiariesToDelete)
-                ->where('client_package_detail_id', $packageDetail->id)
-                ->delete();
+        // Case 2: Beneficiary provided — update or create
+        $payload = [
+            'name' => $beneficiaryData['name'],
+            'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
+            'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
+        ];
+
+        // If an 'id' was supplied and it matches the existing one, update in place
+        if (
+            ! empty($beneficiaryData['id']) &&
+            $existingBeneficiary &&
+            $existingBeneficiary->id === $beneficiaryData['id']
+        ) {
+            $existingBeneficiary->update($payload);
+
+            return;
         }
+
+        // Otherwise, replace: delete the old one (if any) and create a new one
+        if ($existingBeneficiary) {
+            $existingBeneficiary->delete();
+        }
+
+        Beneficiary::create([
+            'client_package_detail_id' => $packageDetail->id,
+            ...$payload,
+        ]);
     }
 
     // Get Overdue Invoices
@@ -837,70 +866,6 @@ class ClientPlanController extends ApiController
             );
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch payment invoices: '.$e->getMessage());
-        }
-    }
-
-    public function getOverdueInvoices(Request $request): JsonResponse
-    {
-        try {
-            $invoices = PaymentInvoice::with('clientPackageDetail.clientPackage.client')
-                ->where('status', 'pending')
-                ->where('amount_paid', '<', DB::raw('amount_due'))
-                ->get()
-                ->filter(function ($invoice) {
-                    return $invoice->isOverdue();
-                })
-                ->values();
-
-            return $this->ok('Overdue invoices fetched successfully', [
-                'total_overdue' => $invoices->count(),
-                'invoices' => PaymentInvoiceResource::collection($invoices),
-            ]);
-
-        } catch (Throwable $e) {
-            return $this->dump('Failed to fetch overdue invoices: '.$e->getMessage());
-        }
-    }
-
-    public function getInvoiceSummary(int $clientId): JsonResponse
-    {
-        try {
-            $client = Client::find($clientId);
-            if (! $client) {
-                return $this->notFound('Client not found');
-            }
-
-            $summary = DB::table('payment_invoices')
-                ->join('client_package_details', 'payment_invoices.client_package_detail_id', '=', 'client_package_details.id')
-                ->join('client_packages', 'client_package_details.client_package_id', '=', 'client_packages.id')
-                ->where('client_packages.client_id', $clientId)
-                ->select(
-                    DB::raw('COUNT(*) as total_invoices'),
-                    DB::raw('SUM(amount_due) as total_due'),
-                    DB::raw('SUM(amount_paid) as total_paid'),
-                    DB::raw('SUM(amount_due - amount_paid) as remaining_balance'),
-                    DB::raw('COUNT(CASE WHEN status = "pending" THEN 1 END) as pending_count'),
-                    DB::raw('COUNT(CASE WHEN status = "paid" THEN 1 END) as paid_count'),
-                    DB::raw('COUNT(CASE WHEN status = "overdue" THEN 1 END) as overdue_count'),
-                    DB::raw('COUNT(CASE WHEN status = "cancelled" THEN 1 END) as cancelled_count')
-                )
-                ->first();
-
-            return $this->ok('Invoice summary fetched successfully', [
-                'summary' => [
-                    'total_invoices' => (int) $summary->total_invoices,
-                    'total_due' => number_format($summary->total_due ?? 0, 2),
-                    'total_paid' => number_format($summary->total_paid ?? 0, 2),
-                    'remaining_balance' => number_format($summary->remaining_balance ?? 0, 2),
-                    'pending_count' => (int) $summary->pending_count,
-                    'paid_count' => (int) $summary->paid_count,
-                    'overdue_count' => (int) $summary->overdue_count,
-                    'cancelled_count' => (int) $summary->cancelled_count,
-                ],
-            ]);
-
-        } catch (Throwable $e) {
-            return $this->dump('Failed to fetch invoice summary: '.$e->getMessage());
         }
     }
 }
