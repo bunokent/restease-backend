@@ -8,6 +8,7 @@ use App\Enums\RoleName;
 use App\Enums\TokenType;
 use App\Http\Controllers\ApiController;
 use App\Http\Controllers\PlanManagement\ClientPlanController;
+use App\Http\Requests\CaseManagement\ApproveCasePaymentRequest;
 use App\Http\Requests\CaseManagement\CreateFuneralCaseRequest;
 use App\Http\Resources\FuneralCaseResource;
 use App\Models\Beneficiary;
@@ -20,7 +21,6 @@ use App\Models\Role;
 use App\Models\ServicePackage;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -34,7 +34,7 @@ class FuneralCaseController extends ApiController
             'deceasedProfile.client',
             'clientPackage.servicePackage.inclusions',
             'clientPackage.servicePackage.casket',
-            'clientPackage.clientPackageDetails.beneficiaries',
+            'clientPackage.clientPackageDetails.beneficiary',
             'clientPackage.clientPackageDetails.paymentInvoices',
         ])->get();
 
@@ -49,7 +49,7 @@ class FuneralCaseController extends ApiController
             'deceasedProfile.client',
             'clientPackage.servicePackage.inclusions',
             'clientPackage.servicePackage.casket',
-            'clientPackage.clientPackageDetails.beneficiaries',
+            'clientPackage.clientPackageDetails.beneficiary',
             'clientPackage.clientPackageDetails.paymentInvoices',
         ])->findOrFail($caseId);
 
@@ -146,6 +146,7 @@ class FuneralCaseController extends ApiController
                     $clientPackage->clientPackageDetails()
                         ->update(['service_status' => 'ongoing']);
 
+                    // Case A: a real beneficiary was chosen
                     if (! empty($data['beneficiary_id'])) {
                         $updated = Beneficiary::where('id', $data['beneficiary_id'])
                             ->whereHas('clientPackageDetail', function ($q) use ($clientPackage) {
@@ -156,6 +157,11 @@ class FuneralCaseController extends ApiController
                         if ($updated === 0) {
                             return $this->dump('Beneficiary does not belong to the selected client package.');
                         }
+                    }
+
+                    // Case B: the plan holder themselves is the deceased
+                    if (! empty($data['is_plan_holder'])) {
+                        $client->update(['status' => 'deceased']);
                     }
                 }
 
@@ -176,12 +182,9 @@ class FuneralCaseController extends ApiController
         }
     }
 
-    public function approve(Request $request, FuneralCase $funeralCase): JsonResponse
+    public function approve(ApproveCasePaymentRequest $request, FuneralCase $funeralCase): JsonResponse
     {
-        $data = $request->validate([
-            'payment_method' => ['required', 'string', 'in:cash,gcash,bank_transfer,card,check'],
-            'notes' => ['nullable', 'string', 'max:1000'],
-        ]);
+        $data = $request->validated();
 
         if ($funeralCase->status !== 'pending') {
             return $this->dump('Only pending cases can be approved.');
@@ -234,6 +237,22 @@ class FuneralCaseController extends ApiController
                     'payment_method' => $data['payment_method'],
                     'paid_at' => now(),
                     'notes' => $data['notes'] ?? $invoice->notes,
+
+                    // GCash / Bank Transfer / Check
+                    'account_name' => $data['account_name'] ?? null,
+
+                    // GCash / Bank Transfer / Card
+                    'reference_number' => $data['reference_number'] ?? null,
+
+                    // Bank Transfer / Check
+                    'bank_name' => $data['bank_name'] ?? null,
+
+                    // Card
+                    'card_type' => $data['card_type'] ?? null,
+
+                    // Check
+                    'check_number' => $data['check_number'] ?? null,
+                    'check_date' => $data['check_date'] ?? null,
                 ]);
 
                 /* ----------------------------------------------------------

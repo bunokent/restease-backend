@@ -42,8 +42,10 @@ class ClientPackageDetailResource extends JsonResource
                     return $this->clientPackage->load('servicePackage.inclusions');
                 })
             ),
-            'beneficiaries' => BeneficiaryResource::collection(
-                $this->whenLoaded('beneficiaries')
+            'beneficiary' => new BeneficiaryResource(
+                $this->whenLoaded('beneficiary', function () {
+                    return $this->beneficiary;
+                })
             ),
             'payment_invoices' => PaymentInvoiceResource::collection(
                 $this->whenLoaded('paymentInvoices')

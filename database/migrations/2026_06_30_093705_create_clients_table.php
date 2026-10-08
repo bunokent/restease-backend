@@ -54,7 +54,7 @@ return new class extends Migration
 
         Schema::create('beneficiaries', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('client_package_detail_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('client_package_detail_id')->unique()->constrained()->cascadeOnDelete();
             $table->string('name');
             $table->date('beneficiary_birthdate');
             $table->string('beneficiary_relationship');
