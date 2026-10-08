@@ -88,7 +88,14 @@ class ClientPlanController extends ApiController
 
             $query->orderBy('l_name')->orderBy('f_name');
 
-            $clients = $query->paginate(10);
+            $clients = $query->paginate(8);
+
+            $stats = Client::selectRaw("
+                COUNT(*) as total,
+                SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active,
+                SUM(CASE WHEN status = 'inactive' THEN 1 ELSE 0 END) as inactive,
+                SUM(CASE WHEN status = 'deceased' THEN 1 ELSE 0 END) as deceased
+            ")->first();
 
             // Set the path so Laravel's paginator generates correct URLs
             $activeRole = Auth::user()->employee->user->active_role;
@@ -100,6 +107,12 @@ class ClientPlanController extends ApiController
 
             $paginator = $clients->toArray();
             $paginator['data'] = ClientResource::collection($clients->items())->resolve();
+            $paginator['stats'] = [
+                'total' => (int) $stats->total,
+                'active' => (int) $stats->active,
+                'inactive' => (int) $stats->inactive,
+                'deceased' => (int) $stats->deceased,
+            ];
 
             return $this->ok(
                 'Clients data successfully fetched', $paginator);
