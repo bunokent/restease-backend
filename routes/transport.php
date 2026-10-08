@@ -3,9 +3,12 @@
 use App\Http\Controllers\Transport\TransportController;
 
 Route::prefix('transports')->group(function () {
+    Route::get('/', [TransportController::class, 'index']);
     Route::get('/dispatch-board', [TransportController::class, 'dispatchBoard']);
     Route::post('/dispatch/{requestId}', [TransportController::class, 'dispatch']);
     Route::get('riders', [TransportController::class, 'riders']);
+    Route::get('/{id}/receipt', [TransportController::class, 'downloadReceipt']);
+    Route::get('/{id}', [TransportController::class, 'show']);
 
 });
 
