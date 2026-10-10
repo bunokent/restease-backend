@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'delivery_person',
     'delivery_number',
     'delivered_at',
+    'type',
 ])]
 #[WithoutTimestamps]
 class Delivery extends Model
@@ -43,9 +44,14 @@ class Delivery extends Model
         return $this->hasOne(ItemInventoryLog::class);
     }
 
-    public function replacedReturns(): HasOne
+    public function replacedReturns(): HasMany
     {
-        return $this->hasOne(ReturnItem::class, 'replacement_delivery_id');
+        return $this->hasMany(ReturnItem::class, 'replacement_delivery_id');
+    }
+
+    public function returnSlips(): HasMany
+    {
+        return $this->hasMany(ReturnSlip::class);
     }
 
     protected function serializeDate(DateTimeInterface $date): string

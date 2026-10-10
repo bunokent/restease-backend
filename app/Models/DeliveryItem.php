@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'delivery_id',
@@ -30,8 +30,8 @@ class DeliveryItem extends Model
         return $this->belongsTo(PurchaseItem::class);
     }
 
-    public function returnItem(): HasOne
+    public function returnItems(): HasMany
     {
-        return $this->hasOne(ReturnItem::class);
+        return $this->hasMany(ReturnItem::class);
     }
 }

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'item_detail_id',
     'purchase_order_id',
     'delivery_id',
+    'return_slip_id',
     'request_id',
     'quantity_change',
     'type',
@@ -37,5 +38,10 @@ class ItemInventoryLog extends Model
     public function request(): BelongsTo
     {
         return $this->belongsTo(Request::class);
+    }
+
+    public function returnSlip(): BelongsTo
+    {
+        return $this->belongsTo(ReturnSlip::class);
     }
 }

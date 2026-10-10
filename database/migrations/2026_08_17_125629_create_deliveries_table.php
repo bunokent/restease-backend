@@ -16,6 +16,7 @@ return new class extends Migration
             $table->foreignUuid('received_by')->constrained('employees')->cascadeOnDelete();
             $table->foreignUuid('purchase_order_id')->constrained()->cascadeOnDelete();
 
+            $table->string('type')->default('outbound');
             $table->string('delivery_person');
             $table->string('delivery_number')->unique();
             $table->timestamp('delivered_at');
@@ -30,18 +31,29 @@ return new class extends Migration
             $table->decimal('quantity_returned')->default(0);
         });
 
+        Schema::create('return_slips', function (Blueprint $table) {
+            $table->uuid('id')->primary();
+            $table->foreignUuid('delivery_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('prepared_by_id')->constrained('employees')->cascadeOnDelete();
+
+            $table->string('return_number')->unique();
+            $table->text('note')->nullable();
+            $table->timestamp('returned_at');
+        });
+
         Schema::create('return_items', function (Blueprint $table) {
             $table->uuid('id')->primary();
+            $table->foreignUuid('return_slip_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('delivery_item_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('replacement_delivery_id')->nullable()->constrained('deliveries')->cascadeOnDelete();
 
             $table->decimal('quantity');
             $table->string('reason');
             $table->string('resolution');
+            $table->string('resolution_status');
             $table->string('receipt_number')->nullable();
             $table->decimal('refunded_amount')->nullable();
-
-            $table->timestamp('returned_at');
+            $table->timestamp('refunded_at')->nullable();
         });
     }
 
@@ -51,6 +63,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('return_items');
+        Schema::dropIfExists('return_slips');
         Schema::dropIfExists('delivery_items');
         Schema::dropIfExists('deliveries');
     }

@@ -69,6 +69,7 @@ class ItemInventoryController extends ApiController
             },
             'itemInventoryLogs.request',
             'itemInventoryLogs.delivery',
+            'itemInventoryLogs.returnSlip',
             'itemInventoryLogs.purchaseOrder',
         ])->find($id);
 

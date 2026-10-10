@@ -9,14 +9,16 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
+    'return_slip_id',
     'delivery_item_id',
     'replacement_delivery_id',
     'quantity',
     'reason',
-    'returned_at',
     'resolution',
+    'resolution_status',
     'receipt_number',
     'refunded_amount',
+    'refunded_at',
 ])]
 #[WithoutTimestamps]
 class ReturnItem extends Model
@@ -31,5 +33,10 @@ class ReturnItem extends Model
     public function replacementDelivery(): BelongsTo
     {
         return $this->belongsTo(Delivery::class, 'replacement_delivery_id');
+    }
+
+    public function returnSlip(): BelongsTo
+    {
+        return $this->belongsTo(ReturnSlip::class);
     }
 }
