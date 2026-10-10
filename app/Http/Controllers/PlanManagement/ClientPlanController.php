@@ -13,6 +13,7 @@ use App\Http\Requests\PlanRequests\AddPackageRequest;
 use App\Http\Requests\PlanRequests\CreateClientRequest;
 use App\Http\Requests\PlanRequests\CreatePaymentInvoiceRequest;
 use App\Http\Requests\PlanRequests\ProcessPaymentRequest;
+use App\Http\Requests\PlanRequests\TransferPackageRequest;
 use App\Http\Requests\PlanRequests\UpdateClientPackageRequest;
 use App\Http\Requests\PlanRequests\UpdateClientRequest;
 use App\Http\Resources\ClientResource;
@@ -26,6 +27,7 @@ use App\Models\PaymentInvoice;
 use App\Models\Role;
 use App\Models\ServicePackage;
 use App\Models\User;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -267,6 +269,9 @@ class ClientPlanController extends ApiController
                         'beneficiary_relationship' => $data['beneficiary']['beneficiary_relationship'],
                     ]);
                 }
+
+                // Generate the full payment schedule for this package
+                $this->generateInvoicesForDetail($clientPackageDetail);
 
                 return $client;
             });
@@ -536,8 +541,8 @@ class ClientPlanController extends ApiController
                 ]);
 
                 // Create beneficiaries if provided
-                if (isset($data['beneficiaries']) && is_array($data['beneficiaries'])) {
-                    foreach ($data['beneficiaries'] as $beneficiaryData) {
+                if (isset($data['beneficiary']) && is_array($data['beneficiary'])) {
+                    foreach ($data['beneficiary'] as $beneficiaryData) {
                         Beneficiary::create([
                             'client_package_detail_id' => $clientPackageDetail->id,
                             'name' => $beneficiaryData['name'],
@@ -547,13 +552,16 @@ class ClientPlanController extends ApiController
                     }
                 }
 
+                // Generate the full payment schedule for this package
+                $this->generateInvoicesForDetail($clientPackageDetail);
+
                 return $clientPackage;
             });
 
             // Load relationships after transaction
             $clientPackage->load([
                 'servicePackage.inclusions',
-                'clientPackageDetails.beneficiaries',
+                'clientPackageDetails.beneficiary',
                 'clientPackageDetails.paymentInvoices',
             ]);
 
@@ -720,118 +728,406 @@ class ClientPlanController extends ApiController
 
     // Get Overdue Invoices
 
-    public function createPaymentInvoice(CreatePaymentInvoiceRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-
-        try {
-            $invoice = DB::transaction(function () use ($data) {
-                // Get the client package detail with all needed data
-                $detail = ClientPackageDetail::with(['clientPackage', 'paymentInvoices'])
-                    ->find($data['client_package_detail_id']);
-
-                if (! $detail) {
-                    throw new \Exception('Client package detail not found');
-                }
-
-                // Check if package is already fully paid
-                $totalPaid = $detail->paymentInvoices()->sum('amount_paid');
-                if ($totalPaid >= $detail->total_amount) {
-                    throw new \Exception('This package is already fully paid');
-                }
-
-                // Get amount per installment from the detail
-                $amountPerPayment = $detail->payment_amount;
-
-                // If payment_amount is null (one_time_payment), use total_amount
-                if (is_null($amountPerPayment)) {
-                    $amountPerInstallment = $detail->total_amount;
-                }
-
-                // Calculate remaining balance
-                $remainingBalance = $detail->total_amount - $totalPaid;
-
-                // Determine the amount due for this invoice (min of payment_amount or remaining balance)
-                $amountDue = min($amountPerPayment, $remainingBalance);
-
-                // Auto-calculate installment number (count existing invoices + 1)
-                $installmentNumber = PaymentInvoice::where('client_package_detail_id', $data['client_package_detail_id'])->count() + 1;
-
-                // Generate invoice number
-                $invNumber = sprintf('INV-%s-%04d', now()->format('Ymd'), PaymentInvoice::count() + 1);
-
-                // Create the invoice with amount_due = payment_amount
-                $invoice = PaymentInvoice::create([
-                    'client_package_detail_id' => $data['client_package_detail_id'],
-                    'inv_number' => $invNumber,
-                    'installment_number' => $installmentNumber,
-                    'amount_due' => $amountDue,
-                    'amount_paid' => 0, // Start with 0, payment will be processed separately
-                    'status' => 'pending',
-                    'payment_method' => 'cash',
-                    'reference_number' => $data['reference_number'] ?? null,
-                    'notes' => $data['notes'] ?? null,
-                ]);
-
-                return $invoice;
-            });
-
-            return $this->created('Invoice created successfully. Please process the payment.', [
-                'payment_invoice' => new PaymentInvoiceResource($invoice->load('clientPackageDetail')),
-            ]);
-
-        } catch (Throwable $e) {
-            return $this->dump('Failed to create invoice: '.$e->getMessage());
-        }
-    }
+    //    public function createPaymentInvoice(CreatePaymentInvoiceRequest $request): JsonResponse
+    //    {
+    //        $data = $request->validated();
+    //
+    //        try {
+    //            $invoice = DB::transaction(function () use ($data) {
+    //                // Get the client package detail with all needed data
+    //                $detail = ClientPackageDetail::with(['clientPackage', 'paymentInvoices'])
+    //                    ->find($data['client_package_detail_id']);
+    //
+    //                if (! $detail) {
+    //                    throw new \Exception('Client package detail not found');
+    //                }
+    //
+    //                // Check if package is already fully paid
+    //                $totalPaid = $detail->paymentInvoices()->sum('amount_paid');
+    //                if ($totalPaid >= $detail->total_amount) {
+    //                    throw new \Exception('This package is already fully paid');
+    //                }
+    //
+    //                // Get amount per installment from the detail
+    //                $amountPerPayment = $detail->payment_amount;
+    //
+    //                // If payment_amount is null (one_time_payment), use total_amount
+    //                if (is_null($amountPerPayment)) {
+    //                    $amountPerInstallment = $detail->total_amount;
+    //                }
+    //
+    //                // Calculate remaining balance
+    //                $remainingBalance = $detail->total_amount - $totalPaid;
+    //
+    //                // Determine the amount due for this invoice (min of payment_amount or remaining balance)
+    //                $amountDue = min($amountPerPayment, $remainingBalance);
+    //
+    //                // Auto-calculate installment number (count existing invoices + 1)
+    //                $installmentNumber = PaymentInvoice::where('client_package_detail_id', $data['client_package_detail_id'])->count() + 1;
+    //
+    //                // Generate invoice number
+    //                $invNumber = sprintf('INV-%s-%04d', now()->format('Ymd'), PaymentInvoice::count() + 1);
+    //
+    //                // Create the invoice with amount_due = payment_amount
+    //                $invoice = PaymentInvoice::create([
+    //                    'client_package_detail_id' => $data['client_package_detail_id'],
+    //                    'inv_number' => $invNumber,
+    //                    'installment_number' => $installmentNumber,
+    //                    'amount_due' => $amountDue,
+    //                    'amount_paid' => 0, // Start with 0, payment will be processed separately
+    //                    'status' => 'pending',
+    //                    'payment_method' => 'cash',
+    //                    'reference_number' => $data['reference_number'] ?? null,
+    //                    'notes' => $data['notes'] ?? null,
+    //                ]);
+    //
+    //                return $invoice;
+    //            });
+    //
+    //            return $this->created('Invoice created successfully. Please process the payment.', [
+    //                'payment_invoice' => new PaymentInvoiceResource($invoice->load('clientPackageDetail')),
+    //            ]);
+    //
+    //        } catch (Throwable $e) {
+    //            return $this->dump('Failed to create invoice: '.$e->getMessage());
+    //        }
+    //    }
 
     // Get Invoice Summary for Client
 
     public function processPayment(int $id, ProcessPaymentRequest $request): JsonResponse
     {
         $data = $request->validated();
+        $amountRemaining = (float) $data['amount_paid'];
+
+        if ($amountRemaining <= 0) {
+            return $this->badRequest('Payment amount must be greater than zero.');
+        }
 
         try {
-            $invoice = PaymentInvoice::with('clientPackageDetail')->find($id);
+            $result = DB::transaction(function () use ($id, $data, $amountRemaining) {
+                // Lock the target invoice to prevent concurrent double-pay
+                $invoice = PaymentInvoice::with('clientPackageDetail')
+                    ->lockForUpdate()
+                    ->find($id);
 
-            if (! $invoice) {
-                return $this->notFound('Payment invoice not found');
-            }
-
-            if ($invoice->status === 'paid') {
-                return $this->badRequest('This invoice is already paid');
-            }
-
-            if ($invoice->status === 'cancelled') {
-                return $this->badRequest('This invoice is cancelled');
-            }
-
-            $amountPaid = $data['amount_paid'];
-            $newAmountPaid = $invoice->amount_paid + $amountPaid;
-
-            DB::transaction(function () use ($invoice, $newAmountPaid, $data) {
-                // Update invoice
-                $invoice->amount_paid = $newAmountPaid;
-
-                if ($newAmountPaid >= $invoice->amount_due) {
-                    $invoice->status = 'paid';
+                if (! $invoice) {
+                    throw new \DomainException('Payment invoice not found');
                 }
 
-                $invoice->payment_method = $data['payment_method'];
-                $invoice->reference_number = $data['reference_number'] ?? null;
-                $invoice->notes = $data['notes'] ?? null;
-                $invoice->save();
+                if ($invoice->status === 'paid') {
+                    throw new \DomainException('This invoice is already paid');
+                }
 
-                // Update client package detail payment status
+                if ($invoice->status === 'cancelled') {
+                    throw new \DomainException('This invoice is cancelled');
+                }
+
+                $detailId = $invoice->client_package_detail_id;
+
+                // All unpaid invoices for this detail, in order.
+                // We start from the clicked invoice, then move forward.
+                $invoices = PaymentInvoice::where('client_package_detail_id', $detailId)
+                    ->whereIn('status', ['pending', 'overdue'])
+                    ->orderBy('installment_number')
+                    ->lockForUpdate()
+                    ->get();
+
+                $applied = []; // for response
+
+                foreach ($invoices as $inv) {
+                    if ($amountRemaining <= 0) {
+                        break;
+                    }
+
+                    $stillDue = (float) $inv->amount_due - (float) $inv->amount_paid;
+                    if ($stillDue <= 0) {
+                        continue;
+                    } // safety; shouldn't happen for pending
+
+                    $apply = min($amountRemaining, $stillDue);
+
+                    $inv->amount_paid = (float) $inv->amount_paid + $apply;
+                    $inv->payment_method = $data['payment_method'];
+                    $inv->reference_number = $data['reference_number'] ?? null;
+                    $inv->notes = $data['notes'] ?? $inv->notes;
+
+                    if ($inv->amount_paid >= $inv->amount_due) {
+                        $inv->status = 'paid';
+                        $inv->paid_at = now();
+                    } else {
+                        // partial payment — keep pending (or 'overdue' if the due date passed)
+                        // we'll leave status as-is unless the due date has passed
+                        // (optional: you can compute this from due_date)
+                    }
+
+                    $inv->save();
+                    $applied[] = $inv;
+                    $amountRemaining -= $apply;
+                }
+
+                // If there is still money left over after paying every unpaid invoice
+                // up to and including the last one, we have an overpayment on the detail.
+                // For now we drop it into a note on the detail so nothing is lost.
+                if ($amountRemaining > 0.009) {
+                    $detail = $invoice->clientPackageDetail;
+                    $existing = $detail->notes ?? '';
+                    $detail->notes = trim($existing."\n".
+                        '['.now()->toDateString().'] Overpayment of ₱'.
+                        number_format($amountRemaining, 2).
+                        ' recorded on invoice '.$invoice->inv_number.'.'
+                    );
+                    $detail->save();
+                }
+
+                // Recalculate the detail's overall payment_status
                 $this->updatePaymentStatus($invoice->clientPackageDetail);
+
+                return [
+                    'invoices' => $applied,
+                    'remaining_unapplied' => round($amountRemaining, 2),
+                ];
             });
 
             return $this->ok('Payment processed successfully', [
-                'payment_invoice' => new PaymentInvoiceResource($invoice->fresh()),
+                'invoices' => PaymentInvoiceResource::collection($result['invoices']),
+                'remaining_unapplied' => $result['remaining_unapplied'],
             ]);
 
         } catch (Throwable $e) {
             return $this->dump('Failed to process payment: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * ===== PACKAGE TRANSFER =====
+     */
+
+    /**
+     * Transfer a client package to a beneficiary (moves ownership).
+     */
+    public function transfer(
+        TransferPackageRequest $request,
+        string $clientId,
+        int $packageId
+    ): JsonResponse {
+        $data = $request->validated();
+
+        try {
+            $client = Client::find($clientId);
+            if (! $client) {
+                return $this->notFound('Client not found');
+            }
+
+            $clientPackage = ClientPackage::with(['clientPackageDetails.paymentInvoices'])
+                ->find($packageId);
+
+            if (! $clientPackage) {
+                return $this->notFound('Client package not found');
+            }
+
+            // ---- Guards ----
+            if ($clientPackage->client_id !== $client->id) {
+                return $this->badRequest('This package does not belong to the given client.');
+            }
+
+            if (in_array($clientPackage->status, ['used', 'transferred'], true)) {
+                return $this->badRequest(
+                    'This package has already been '.
+                    ($clientPackage->status === 'used' ? 'used' : 'transferred').'.'
+                );
+            }
+
+            $oldDetail = $clientPackage->clientPackageDetails()->first();
+            if (! $oldDetail) {
+                return $this->badRequest('This package has no details to transfer.');
+            }
+
+            // Beneficiary must belong to one of THIS client's packages
+            $beneficiary = Beneficiary::whereHas(
+                'clientPackageDetail.clientPackage',
+                fn ($q) => $q->where('client_id', $client->id)
+            )->find($data['beneficiary_id']);
+
+            if (! $beneficiary) {
+                return $this->badRequest('The selected beneficiary does not belong to this client.');
+            }
+
+            // ---- Transaction ----
+            [$newPackage, $newClient] = DB::transaction(function () use (
+                $data, $clientPackage, $oldDetail
+            ) {
+                // 1. Create the new client
+                $newClient = Client::create([
+                    'f_name' => $data['new_client']['f_name'],
+                    'l_name' => $data['new_client']['l_name'],
+                    'm_name' => $data['new_client']['m_name'] ?? null,
+                    'sex' => $data['new_client']['sex'],
+                    'dob' => $data['new_client']['dob'],
+                    'address' => $data['new_client']['address'],
+                    'contact_number' => $data['new_client']['contact_number'],
+                    'email' => $data['new_client']['email'] ?? null,
+                    'civil_status' => $data['new_client']['civil_status'],
+                    'status' => 'active',
+                ]);
+
+                // 2. Compute remaining balance
+                $totalPaid = (float) $oldDetail->paymentInvoices()
+                    ->where('status', 'paid')
+                    ->sum('amount_paid');
+                $remaining = max(0, round((float) $oldDetail->total_amount - $totalPaid, 2));
+
+                // 3. Clone the package
+                $newPackage = ClientPackage::create([
+                    'client_id' => $newClient->id,
+                    'service_package_id' => $clientPackage->service_package_id,
+                    'quantity' => $clientPackage->quantity,
+                    'status' => 'active',
+                    'transferred_from_package_id' => $clientPackage->id,
+                    'transferred_at' => now(),
+                ]);
+
+                // 4. Create new detail with only the outstanding balance
+                $newDetail = ClientPackageDetail::create([
+                    'client_package_id' => $newPackage->id,
+                    'installment_term' => $oldDetail->installment_term,
+                    'total_amount' => $oldDetail->total_amount,
+                    'payment_amount' => $this->calculateAmountPerPayment(
+                        $remaining,
+                        $oldDetail->payment_frequency,
+                        $oldDetail->installment_term
+                    ),
+                    'payment_frequency' => $oldDetail->payment_frequency,
+                    'payment_status' => $remaining <= 0 ? 'fully_paid' : 'pending',
+                    'service_status' => 'pending',
+                    'service_start_date' => null,
+                    'service_end_date' => null,
+                    'payment_start_date' => now()->toDateString(),
+                    'payment_end_date' => $oldDetail->payment_end_date,
+                ]);
+
+                // 5. Copy paid invoices (historical)
+                foreach ($oldDetail->paymentInvoices as $inv) {
+                    if ($inv->status === 'paid') {
+                        PaymentInvoice::create([
+                            'client_package_detail_id' => $newDetail->id,
+                            'inv_number' => $this->nextInvoiceNumber(),
+                            'installment_number' => $inv->installment_number,
+                            'amount_due' => 0,          // already settled
+                            'amount_paid' => $inv->amount_paid,
+                            'status' => 'paid',
+                            'is_historical' => true,
+                            'payment_method' => $inv->payment_method,
+                            'account_name' => $inv->account_name,
+                            'reference_number' => $inv->reference_number,
+                            'bank_name' => $inv->bank_name,
+                            'card_type' => $inv->card_type,
+                            'check_number' => $inv->check_number,
+                            'check_date' => $inv->check_date,
+                            'paid_at' => $inv->paid_at,
+                            'notes' => 'Paid by previous plan holder.',
+                        ]);
+                    } else {
+                        // obsolete — the old holder is no longer responsible
+                        $inv->delete();
+                    }
+                }
+
+                // 6. Mark old package as transferred
+                $clientPackage->update([
+                    'status' => 'transferred',
+                    'transferred_to_package_id' => $newPackage->id,
+                    'transferred_at' => now(),
+                ]);
+
+                // 7. Generate invoice schedule for the new detail
+                $this->generateInvoicesForDetail($newDetail);
+
+                return [$newPackage, $newClient];
+            });
+
+            // Reload with relations for the response
+            $newPackage->load([
+                'client',
+                'servicePackage.inclusions',
+                'clientPackageDetails.beneficiary',
+                'clientPackageDetails.paymentInvoices',
+            ]);
+
+            return $this->ok('Package transferred successfully', [
+                'new_package' => $newPackage,
+                'new_client_id' => $newClient->id,
+            ]);
+
+        } catch (Throwable $e) {
+            return $this->dump('Failed to transfer package: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Generate and download the transfer form PDF.
+     */
+    public function downloadTransferForm(
+        string $clientId,
+        int $packageId
+    ) {
+        try {
+            $client = Client::find($clientId);
+            if (! $client) {
+                return $this->notFound('Client not found');
+            }
+
+            $clientPackage = ClientPackage::with([
+                'client',
+                'servicePackage',
+                'clientPackageDetails.beneficiary',
+                'clientPackageDetails.paymentInvoices',
+            ])->find($packageId);
+
+            if (! $clientPackage) {
+                return $this->notFound('Client package not found');
+            }
+
+            if ($clientPackage->client_id !== $client->id) {
+                return $this->badRequest('Package does not belong to this client.');
+            }
+
+            $detail = $clientPackage->clientPackageDetails->first();
+            $beneficiary = $detail?->beneficiary;
+
+            $totalPaid = (float) ($detail?->paymentInvoices
+                ->where('status', 'paid')
+                ->sum('amount_paid') ?? 0);
+            $remaining = max(
+                0,
+                (float) ($detail?->total_amount ?? 0) - $totalPaid
+            );
+
+            $data = [
+                'client' => $client,
+                'package' => $clientPackage,
+                'detail' => $detail,
+                'beneficiary' => $beneficiary,
+                'is_deceased' => $client->status === 'deceased',
+                'remaining_balance' => $remaining,
+                'generated_at' => now(),
+                'reference_no' => strtoupper(Str::random(4))
+                    .'-'.$clientPackage->id.'-'.now()->format('Ymd'),
+            ];
+
+            $pdf = Pdf::loadView('pdfs.transfer-form', $data)
+                ->setPaper('a4', 'portrait')
+                ->setOption('defaultFont', 'DejaVu Sans')
+                ->setOption('isRemoteEnabled', false);
+
+            $filename = 'transfer-form-'
+                .Str::slug($client->f_name.'-'.$client->l_name).'-'
+                .$clientPackage->id.'.pdf';
+
+            return $pdf->download($filename);
+
+        } catch (Throwable $e) {
+            return $this->dump('Failed to generate transfer form: '.$e->getMessage());
         }
     }
 
@@ -880,5 +1176,73 @@ class ClientPlanController extends ApiController
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch payment invoices: '.$e->getMessage());
         }
+    }
+
+    private function generateInvoicesForDetail(ClientPackageDetail $detail): void
+    {
+        $total = (float) $detail->total_amount;
+        $frequency = $detail->payment_frequency;
+        $term = (int) ($detail->installment_term ?? 1);
+        $startDate = Carbon::parse($detail->payment_start_date);
+
+        // One-time payment → single invoice
+        if ($frequency === 'one_time_payment') {
+            PaymentInvoice::create([
+                'client_package_detail_id' => $detail->id,
+                'inv_number' => $this->nextInvoiceNumber(),
+                'installment_number' => 1,
+                'amount_due' => $total,
+                'amount_paid' => 0,
+                'status' => 'pending',
+                'payment_method' => 'cash',
+                'notes' => 'Full payment — one-time.',
+            ]);
+
+            return;
+        }
+
+        $count = $this->calculateTotalInstallments($frequency, $term);
+        if ($count <= 0) {
+            return;
+        }
+
+        // Round per-installment; last one absorbs the remainder for exact totals
+        $base = round($total / $count, 2);
+        $allocated = 0.0;
+
+        for ($i = 1; $i <= $count; $i++) {
+            $isLast = $i === $count;
+            $due = $isLast ? round($total - $allocated, 2) : $base;
+            $allocated += $due;
+
+            // Invoice due date advances per frequency
+            $dueDate = match ($frequency) {
+                'monthly' => $startDate->copy()->addMonths($i - 1),
+                'quarterly' => $startDate->copy()->addMonths(($i - 1) * 3),
+                'annually' => $startDate->copy()->addYears($i - 1),
+                default => $startDate->copy(),
+            };
+
+            PaymentInvoice::create([
+                'client_package_detail_id' => $detail->id,
+                'inv_number' => $this->nextInvoiceNumber(),
+                'installment_number' => $i,
+                'amount_due' => $due,
+                'amount_paid' => 0,
+                'status' => 'pending',
+                'notes' => "Installment {$i} of {$count} — due {$dueDate->toDateString()}",
+            ]);
+        }
+    }
+
+    /**
+     * Generate a unique invoice number for today.
+     */
+    private function nextInvoiceNumber(): string
+    {
+        $prefix = 'INV0-'.now()->format('Ymd').'-';
+        $today = PaymentInvoice::where('inv_number', 'like', $prefix.'%')->count();
+
+        return $prefix.str_pad((string) ($today + 1), 4, '0', STR_PAD_LEFT);
     }
 }

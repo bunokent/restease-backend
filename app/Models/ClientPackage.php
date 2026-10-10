@@ -14,6 +14,10 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'service_package_id',
     'quantity',
     'status',
+    'transferred_to_package_id',
+    'transferred_from_package_id',
+    'transferred_at',
+    'transferred_by_user_id',
 ])]
 #[WithoutTimestamps]
 class ClientPackage extends Model

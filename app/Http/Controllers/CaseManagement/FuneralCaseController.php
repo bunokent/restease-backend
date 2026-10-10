@@ -21,6 +21,8 @@ use App\Models\Role;
 use App\Models\ServicePackage;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -28,19 +30,68 @@ use Throwable;
 
 class FuneralCaseController extends ApiController
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $cases = FuneralCase::with([
-            'deceasedProfile.client',
-            'clientPackage.servicePackage.inclusions',
-            'clientPackage.servicePackage.casket',
-            'clientPackage.clientPackageDetails.beneficiary',
-            'clientPackage.clientPackageDetails.paymentInvoices',
-        ])->get();
+        try {
+            $search = $request->query('search', '');
+            $status = $request->query('status', 'all');
 
-        return $this->ok('Funeral cases fetched successfully.',
-            FuneralCaseResource::collection($cases)
-        );
+            $query = FuneralCase::with([
+                'deceasedProfile.client',
+                'clientPackage.servicePackage.inclusions',
+                'clientPackage.servicePackage.casket',
+                'clientPackage.clientPackageDetails.beneficiary',
+                'clientPackage.clientPackageDetails.paymentInvoices',
+            ]);
+
+            if (! empty($search)) {
+                $term = strtolower($search).'%';
+                $query->where(function ($q) use ($term) {
+                    $q->whereRaw('LOWER(case_number) LIKE ?', [$term])
+                        ->orWhereHas('deceasedProfile', function ($sub) use ($term) {
+                            $sub->whereRaw('LOWER(f_name) LIKE ?', [$term])
+                                ->orWhereRaw('LOWER(l_name) LIKE ?', [$term]);
+                        })
+                        ->orWhereRaw('LOWER(interment_place) LIKE ?', [$term]);
+                });
+            }
+
+            if ($status !== 'all' && ! empty($status)) {
+                $query->where('status', $status);
+            }
+
+            $query->orderByDesc('created_at');
+
+            $cases = $query->paginate(10);
+
+            $activeRole = Auth::user()->employee->user->active_role;
+            $role = $activeRole == RoleName::Admin->value ? 'admin' : 'frontdesk';
+
+            $cases->setPath(config('app.frontend_url').'/'.$role.'/cases');
+
+            // Paginator payload with resources in `data`
+            $paginator = $cases->toArray();
+            $paginator['data'] = FuneralCaseResource::collection($cases->items())->resolve();
+
+            // Optional stats (same pattern as clients)
+            $stats = FuneralCase::selectRaw("
+            COUNT(*) as total,
+            SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed,
+            SUM(CASE WHEN status = 'ongoing'   THEN 1 ELSE 0 END) as ongoing,
+            SUM(CASE WHEN status = 'pending'   THEN 1 ELSE 0 END) as pending
+        ")->first();
+
+            $paginator['stats'] = [
+                'total' => (int) ($stats->total ?? 0),
+                'completed' => (int) ($stats->completed ?? 0),
+                'ongoing' => (int) ($stats->ongoing ?? 0),
+                'pending' => (int) ($stats->pending ?? 0),
+            ];
+
+            return $this->ok('Funeral cases fetched successfully.', $paginator);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch cases: '.$e->getMessage());
+        }
     }
 
     public function get(string $caseId): JsonResponse
