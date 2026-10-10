@@ -32,10 +32,10 @@ class AddPackageRequest extends FormRequest
             'service_start_date' => ['nullable', 'date'],
             'service_end_date' => ['nullable', 'date', 'after_or_equal:service_start_date'],
 
-            'beneficiaries' => ['nullable', 'array'],
-            'beneficiaries.*.name' => ['required_with:beneficiaries', 'string', 'max:255'],
-            'beneficiaries.*.beneficiary_birthdate' => ['required_with:beneficiaries', 'date', 'date_format:Y-m-d'],
-            'beneficiaries.*.beneficiary_relationship' => ['required_with:beneficiaries', 'string', 'max:100'],
+            'beneficiary' => ['nullable', 'array'],
+            'beneficiary.name' => ['required_with:beneficiary', 'string', 'max:255'],
+            'beneficiary.beneficiary_birthdate' => ['required_with:beneficiary', 'date', 'before:today'],
+            'beneficiary.beneficiary_relationship' => ['required_with:beneficiary', 'string', 'max:100'],
         ];
     }
 

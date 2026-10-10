@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'amount_due',
     'amount_paid',
     'status',
+    'is_historical',
     'payment_method',
     'account_name',
     'reference_number',

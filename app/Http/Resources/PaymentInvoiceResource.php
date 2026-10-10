@@ -19,7 +19,7 @@ class PaymentInvoiceResource extends JsonResource
             'id' => $this->id,
             'inv_number' => $this->inv_number,
             'installment_number' => $this->installment_number,
-            'amount_due' => number_format($this->amount_due, 2),
+            'amount_due' => number_format(($this->amount_due - $this->amount_paid), 2),
             'amount_paid' => number_format($this->amount_paid, 2),
             'remaining_balance' => number_format($this->amount_due - $this->amount_paid, 2),
             'status' => $this->status,
@@ -45,7 +45,7 @@ class PaymentInvoiceResource extends JsonResource
         }
 
         $startDate = Carbon::parse($detail->payment_start_date);
-        $mode = $detail->mode_of_payment;
+        $mode = $detail->payment_frequency;
         $installmentNumber = $this->installment_number;
 
         $dueDate = match ($mode) {
