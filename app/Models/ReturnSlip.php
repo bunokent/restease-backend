@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'delivery_id',
@@ -25,6 +26,11 @@ class ReturnSlip extends Model
     public function delivery(): BelongsTo
     {
         return $this->belongsTo(Delivery::class);
+    }
+
+    public function resultingDelivery(): HasOne
+    {
+        return $this->hasOne(Delivery::class, 'return_origin_id');
     }
 
     public function returnItems(): HasMany

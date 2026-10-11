@@ -20,7 +20,7 @@ class CreateDeliveryRequest extends FormRequest
     {
         return [
             'purchase_order_id' => ['required', 'uuid', 'exists:purchase_orders,id'],
-            'type' => ['sometimes', 'in:outbound,replacement'],
+            'type' => ['sometimes', 'in:inbound,return'],
             'delivery_person' => ['required', 'string', 'max:255'],
             'delivery_number' => [
                 'required',

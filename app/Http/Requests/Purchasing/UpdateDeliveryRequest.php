@@ -39,7 +39,7 @@ class UpdateDeliveryRequest extends FormRequest
                 'exists:purchase_items,id',
                 function ($attribute, $value, $fail) {
                     $delivery = Delivery::find($this->route('id'));
-                    if (! $delivery) {
+                    if (! $delivery || $delivery->purchase_order_id === null) {
                         return;
                     }
 

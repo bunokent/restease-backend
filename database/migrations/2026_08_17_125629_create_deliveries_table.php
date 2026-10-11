@@ -15,8 +15,7 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('received_by')->constrained('employees')->cascadeOnDelete();
             $table->foreignUuid('purchase_order_id')->constrained()->cascadeOnDelete();
-
-            $table->string('type')->default('outbound');
+            $table->string('type')->default('inbound');
             $table->string('delivery_person');
             $table->string('delivery_number')->unique();
             $table->timestamp('delivered_at');
@@ -50,7 +49,7 @@ return new class extends Migration
             $table->decimal('quantity');
             $table->string('reason');
             $table->string('resolution');
-            $table->string('resolution_status');
+            $table->string('resolution_status')->default('on_process');
             $table->string('receipt_number')->nullable();
             $table->decimal('refunded_amount')->nullable();
             $table->timestamp('refunded_at')->nullable();

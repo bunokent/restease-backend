@@ -5,14 +5,19 @@ namespace App\Http\Controllers\Purchasing;
 use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
 use App\Enums\ItemInventoryLogType;
+use App\Enums\ReturnResolution;
 use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\CreateDeliveryRequest;
+use App\Http\Requests\Purchasing\CreateReturnDeliveryRequest;
 use App\Http\Requests\Purchasing\UpdateDeliveryRequest;
+use App\Http\Requests\Purchasing\UpdateReturnDeliveryRequest;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
 use App\Models\PurchaseOrder;
+use App\Models\ReturnItem;
+use App\Models\ReturnSlip;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -29,6 +34,7 @@ class DeliveryController extends ApiController
         $query = Delivery::with([
             'deliveryItems.returnItems',
             'purchaseOrder',
+            'originReturnSlip',
         ]);
 
         if (! empty($search)) {
@@ -48,8 +54,8 @@ class DeliveryController extends ApiController
                 $startOfMonth, $endOfMonth,
             ])->count(),
 
-            'total_outbound' => Delivery::where('type', 'outbound')->count(),
-            'total_replacement' => Delivery::where('type', 'replacement')->count(),
+            'total_inbound' => Delivery::where('type', 'inbound')->count(),
+            'total_replacement' => Delivery::where('type', 'return')->count(),
         ];
         // ──────────────────────────────────────────────────────────────────
 
@@ -69,19 +75,27 @@ class DeliveryController extends ApiController
             return $this->badRequest('Invalid ID');
         }
 
-        $delivery = Delivery::with([
-            'deliveryItems.purchaseItem.itemDetail.item',
-            'deliveryItems.returnItems.replacementDelivery',
-            'purchaseOrder.supplier',
-            'purchaseOrder.purchaseItems.itemDetail.item',
-            'returnSlips' => function ($query) {
-                $query->with('preparedBy')->withCount('returnItems');
-            },
-        ])->find($id);
+        $delivery = Delivery::find($id);
 
         if (! $delivery) {
             return $this->notFound('Delivery not found');
         }
+
+        // Both inbound and return deliveries render from the same payload: the
+        // delivery items are always the source of truth, the purchase order
+        // provides the supplier, and any return slips (whether the origin of a
+        // return delivery or slips created from this delivery) are listed too.
+        $delivery->load([
+            'deliveryItems.purchaseItem.itemDetail.item',
+            'deliveryItems.returnItems.replacementDelivery',
+            'purchaseOrder.supplier',
+            'purchaseOrder.purchaseItems.itemDetail.item',
+            'originReturnSlip.preparedBy',
+            'originReturnSlip.delivery.purchaseOrder.supplier',
+            'returnSlips' => function ($query) {
+                $query->with('preparedBy')->withCount('returnItems');
+            },
+        ]);
 
         return $this->ok('Data fetched successfully', $delivery);
     }
@@ -138,7 +152,7 @@ class DeliveryController extends ApiController
             $delivery = DB::transaction(function () use ($data, $employee) {
                 $delivery = Delivery::create([
                     'purchase_order_id' => $data['purchase_order_id'],
-                    'type' => $data['type'] ?? 'outbound',
+                    'type' => $data['type'] ?? 'inbound',
                     'delivery_number' => $data['delivery_number'],
                     'received_by' => $employee->id,
                     'delivered_at' => $data['delivered_at'],
@@ -249,6 +263,61 @@ class DeliveryController extends ApiController
         }
     }
 
+    public function createReturnDelivery(CreateReturnDeliveryRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        $employee = Auth::user()?->employee;
+
+        if (! $employee) {
+            return $this->forbidden('No employee record is attached to your account.');
+        }
+
+        try {
+            $delivery = DB::transaction(function () use ($data, $employee) {
+                $returnSlip = ReturnSlip::with('delivery')->findOrFail($data['return_origin_id']);
+                $purchaseOrderId = $returnSlip->delivery->purchase_order_id ?? null;
+                if ($purchaseOrderId === null) {
+                    throw new \Exception('Unable to determine purchase order for return delivery');
+                }
+                $delivery = Delivery::create([
+                    'purchase_order_id' => $purchaseOrderId,
+                    'return_origin_id' => $data['return_origin_id'],
+                    'type' => 'return',
+                    'delivery_number' => $data['delivery_number'],
+                    'received_by' => $employee->id,
+                    'delivered_at' => $data['delivered_at'],
+                    'delivery_person' => $data['delivery_person'],
+                ]);
+
+                $this->recordReturnDeliveryLines($delivery, $data['delivery_items']);
+
+                return $delivery->load([
+                    'deliveryItems.purchaseItem.itemDetail.item',
+                    'originReturnSlip',
+                ]);
+            });
+
+            return $this->created('Replacement delivery created successfully.', $delivery);
+        } catch (CustomValidationException $exception) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $exception->getField() => [$exception->getErrorMessage()],
+                ],
+            ]);
+        } catch (Throwable $throwable) {
+            Log::error('Failed to create return delivery', [
+                'message' => $throwable->getMessage(),
+                'trace' => $throwable->getTraceAsString(),
+                'payload' => $data,
+            ]);
+
+            return $this->internalServerError(
+                'Something went wrong while creating the replacement delivery.'
+            );
+        }
+    }
+
     public function updateIndex(string $id): JsonResponse
     {
         if (! Str::isUuid($id)) {
@@ -266,7 +335,11 @@ class DeliveryController extends ApiController
             return $this->notFound('Delivery not found');
         }
 
-        $delivery->purchaseOrder->purchaseItems->each(function ($purchaseItem) use ($delivery) {
+        if ($delivery->type === 'return' || $delivery->return_origin_id !== null) {
+            return $this->badRequest('This is not a purchase order delivery.');
+        }
+
+        $delivery->purchaseOrder?->purchaseItems->each(function ($purchaseItem) use ($delivery) {
             // Net contributed by OTHER deliveries (this one will be fully reverted on update)
             $netOther = $purchaseItem->deliveryItems
                 ->where('delivery_id', '!=', $delivery->id)
@@ -286,6 +359,35 @@ class DeliveryController extends ApiController
         ]);
     }
 
+    public function updateReturnDeliveryIndex(string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid id');
+        }
+
+        $delivery = Delivery::with([
+            'deliveryItems.purchaseItem.itemDetail.item',
+            'purchaseOrder.supplier',
+            'originReturnSlip.preparedBy',
+            'originReturnSlip.delivery.purchaseOrder.supplier',
+            'originReturnSlip.returnItems.deliveryItem.purchaseItem.itemDetail.item',
+        ])->find($id);
+
+        if ($delivery === null) {
+            return $this->notFound('Delivery not found');
+        }
+
+        if ($delivery->type !== 'return' && $delivery->return_origin_id === null) {
+            return $this->badRequest('This is not a return slip delivery.');
+        }
+
+        return $this->ok('Data fetched successfully.', [
+            'delivery' => $delivery,
+            'return_slip' => $delivery->originReturnSlip,
+            'purchase_order' => null,
+        ]);
+    }
+
     public function update(UpdateDeliveryRequest $request, string $id): JsonResponse
     {
         if (! Str::isUuid($id)) {
@@ -296,6 +398,10 @@ class DeliveryController extends ApiController
 
         if ($delivery === null) {
             return $this->notFound('Delivery not found');
+        }
+
+        if ($delivery->type === 'return' || $delivery->return_origin_id !== null) {
+            return $this->badRequest('Only purchase order deliveries can be updated.');
         }
 
         $data = $request->validated();
@@ -330,6 +436,16 @@ class DeliveryController extends ApiController
                 foreach ($existing as $piId => $line) {
                     if ($incoming->has($piId)) {
                         continue;
+                    }
+
+                    if ((float) $line->quantity_returned > 0) {
+                        $itemName = $purchaseOrder->purchaseItems
+                            ->firstWhere('id', $piId)?->itemDetail?->item?->name ?? 'Item';
+
+                        throw new CustomValidationException(
+                            'delivery_items',
+                            "{$itemName} cannot be removed because {$line->quantity_returned} unit(s) have already been returned."
+                        );
                     }
 
                     $purchaseItem = $purchaseOrder->purchaseItems->firstWhere('id', $piId);
@@ -391,6 +507,13 @@ class DeliveryController extends ApiController
 
                     $existingLine = $existing->get($purchaseItem->id);
 
+                    if ($existingLine && $newQty < (float) $existingLine->quantity_returned) {
+                        throw new CustomValidationException(
+                            "delivery_items.{$index}.quantity",
+                            'The quantity must not be less than the already returned quantity of '.$existingLine->quantity_returned.'.'
+                        );
+                    }
+
                     $oldQty = $existingLine ? (float) $existingLine->quantity : 0.0;
                     $qtyChanged = $oldQty !== $newQty;
 
@@ -402,7 +525,6 @@ class DeliveryController extends ApiController
                     if ($existingLine) {
                         $existingLine->update([
                             'quantity' => $newQty,
-                            'quantity_returned' => 0,
                         ]);
                         $deliveryItem = $existingLine;
                     } else {
@@ -498,6 +620,300 @@ class DeliveryController extends ApiController
         }
     }
 
+    public function updateReturnDelivery(UpdateReturnDeliveryRequest $request, string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid id');
+        }
+
+        $delivery = Delivery::find($id);
+
+        if ($delivery === null) {
+            return $this->notFound('Delivery not found');
+        }
+
+        if ($delivery->type !== 'return' && $delivery->return_origin_id === null) {
+            return $this->badRequest('This is not a return slip delivery.');
+        }
+
+        $data = $request->validated();
+
+        $employee = Auth::user()?->employee;
+        $updaterName = $employee
+            ? trim($employee->f_name.' '.$employee->l_name)
+            : 'Unknown user';
+
+        try {
+            $updated = DB::transaction(function () use ($data, $delivery, $updaterName) {
+                /** @var ReturnSlip $returnSlip */
+                $returnSlip = ReturnSlip::with([
+                    'returnItems.deliveryItem.purchaseItem.itemDetail.item',
+                ])
+                    ->lockForUpdate()
+                    ->findOrFail($delivery->return_origin_id);
+
+                $returnItems = $returnSlip->returnItems->keyBy('id');
+                $lines = [];
+
+                foreach ($data['delivery_items'] as $index => $line) {
+                    $returnItem = $this->guardReplacementItem(
+                        $returnItems->get($line['return_item_id'] ?? ''),
+                        "delivery_items.{$index}.return_item_id",
+                        $delivery->id,
+                    );
+
+                    $quantity = (float) $line['quantity'];
+                    $itemDetail = $returnItem->deliveryItem?->purchaseItem?->itemDetail;
+
+                    $this->guardReturnQuantity(
+                        $returnItem,
+                        $itemDetail?->item?->unit,
+                        $quantity,
+                        "delivery_items.{$index}.quantity",
+                    );
+
+                    $lines[] = [
+                        'return_item' => $returnItem,
+                        'purchase_item_id' => (int) $returnItem->deliveryItem->purchase_item_id,
+                        'quantity' => $quantity,
+                    ];
+                }
+
+                $delivery->update([
+                    'delivery_person' => $data['delivery_person'],
+                    'delivered_at' => $data['delivered_at'],
+                    'delivery_number' => $data['delivery_number'],
+                ]);
+
+                $this->syncReturnDeliveryLines($delivery, $lines, $returnSlip, $updaterName);
+
+                return $delivery->fresh([
+                    'deliveryItems.purchaseItem.itemDetail.item',
+                    'originReturnSlip',
+                ]);
+            });
+
+            return $this->ok('Replacement delivery updated successfully.', $updated);
+        } catch (CustomValidationException $exception) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $exception->getField() => [$exception->getErrorMessage()],
+                ],
+            ]);
+        } catch (Throwable $throwable) {
+            Log::error('Failed to update return delivery', [
+                'message' => $throwable->getMessage(),
+                'trace' => $throwable->getTraceAsString(),
+                'payload' => $data,
+            ]);
+
+            return $this->internalServerError(
+                'Something went wrong while updating the replacement delivery.'
+            );
+        }
+    }
+
+    /**
+     * Create the delivery lines for a replacement delivery, restock the
+     * returned items and flag them as `replaced`.
+     *
+     * @param  array<int, array<string, mixed>>  $lines
+     *
+     * @throws CustomValidationException
+     */
+    private function recordReturnDeliveryLines(Delivery $delivery, array $lines): void
+    {
+        /** @var ReturnSlip $returnSlip */
+        $returnSlip = ReturnSlip::with([
+            'returnItems.deliveryItem.purchaseItem.itemDetail.item',
+        ])
+            ->lockForUpdate()
+            ->findOrFail($delivery->return_origin_id);
+
+        $returnItems = $returnSlip->returnItems->keyBy('id');
+
+        foreach ($lines as $index => $line) {
+            $returnItem = $this->guardReplacementItem(
+                $returnItems->get($line['return_item_id'] ?? ''),
+                "delivery_items.{$index}.return_item_id",
+            );
+
+            $quantity = (float) $line['quantity'];
+            $itemDetail = $returnItem->deliveryItem?->purchaseItem?->itemDetail;
+
+            $this->guardReturnQuantity(
+                $returnItem,
+                $itemDetail?->item?->unit,
+                $quantity,
+                "delivery_items.{$index}.quantity",
+            );
+
+            DeliveryItem::create([
+                'delivery_id' => $delivery->id,
+                'purchase_item_id' => (int) $returnItem->deliveryItem->purchase_item_id,
+                'quantity' => $quantity,
+                'quantity_returned' => 0,
+            ]);
+
+            if ($itemDetail) {
+                app(UpdateStock::class)->execute(
+                    itemDetail: $itemDetail,
+                    stockChange: $quantity,
+                    logType: ItemInventoryLogType::Delivery->value,
+                    delivery: $delivery,
+                    returnSlip: $returnSlip,
+                    note: "Replacement received via return slip {$returnSlip->return_number}",
+                );
+            }
+
+            $returnItem->update([
+                'replacement_delivery_id' => $delivery->id,
+                'resolution_status' => 'resolved',
+            ]);
+        }
+    }
+
+    /**
+     * Reconcile the delivery lines with the submitted replacement items:
+     * quantities are diffed against what is already stored so stock only
+     * moves by the delta, and the return items stay linked to the delivery.
+     *
+     * @param  array<int, array{return_item: ReturnItem, purchase_item_id: int, quantity: float}>  $lines
+     */
+    private function syncReturnDeliveryLines(
+        Delivery $delivery,
+        array $lines,
+        ReturnSlip $returnSlip,
+        string $updaterName
+    ): void {
+        $existing = DeliveryItem::query()
+            ->where('delivery_id', $delivery->id)
+            ->get()
+            ->keyBy(fn (DeliveryItem $line) => (int) $line->purchase_item_id);
+
+        $incoming = collect($lines)->groupBy('purchase_item_id');
+
+        // Item details are resolved from the slip so lines that were removed
+        // from the payload can still be restocked backwards.
+        $itemDetails = $returnSlip->returnItems->keyBy(
+            fn (ReturnItem $returnItem) => (int) $returnItem->deliveryItem?->purchase_item_id
+        )->map(fn (ReturnItem $returnItem) => $returnItem->deliveryItem?->purchaseItem?->itemDetail);
+
+        foreach ($existing->keys()->merge($incoming->keys())->unique() as $purchaseItemId) {
+            $existingLine = $existing->get($purchaseItemId);
+            $incomingGroup = $incoming->get($purchaseItemId);
+
+            $oldQuantity = $existingLine ? (float) $existingLine->quantity : 0.0;
+            $newQuantity = $incomingGroup
+                ? (float) $incomingGroup->sum(fn (array $line) => $line['quantity'])
+                : 0.0;
+            $delta = $newQuantity - $oldQuantity;
+
+            if ($newQuantity <= 0) {
+                $existingLine?->delete();
+            } elseif ($existingLine) {
+                if ($delta != 0.0) {
+                    $existingLine->update(['quantity' => $newQuantity]);
+                }
+            } else {
+                DeliveryItem::create([
+                    'delivery_id' => $delivery->id,
+                    'purchase_item_id' => $purchaseItemId,
+                    'quantity' => $newQuantity,
+                    'quantity_returned' => 0,
+                ]);
+            }
+
+            $itemDetail = $itemDetails->get($purchaseItemId);
+
+            if ($delta != 0.0 && $itemDetail) {
+                app(UpdateStock::class)->execute(
+                    itemDetail: $itemDetail,
+                    stockChange: $delta,
+                    logType: ItemInventoryLogType::Delivery->value,
+                    delivery: $delivery,
+                    returnSlip: $returnSlip,
+                    note: "Updated return delivery {$delivery->delivery_number} by {$updaterName}",
+                );
+            }
+        }
+
+        $submittedIds = collect($lines)->pluck('return_item.id');
+
+        ReturnItem::query()
+            ->where('replacement_delivery_id', $delivery->id)
+            ->whereNotIn('id', $submittedIds)
+            ->get()
+            ->each(fn (ReturnItem $returnItem) => $returnItem->update([
+                'replacement_delivery_id' => null,
+                'resolution_status' => 'processing',
+            ]));
+
+        foreach ($lines as $line) {
+            $line['return_item']->update([
+                'replacement_delivery_id' => $delivery->id,
+                'resolution_status' => 'resolved',
+            ]);
+        }
+    }
+
+    private function guardReplacementItem(
+        ?ReturnItem $returnItem,
+        string $field,
+        ?string $linkedDeliveryId = null
+    ): ReturnItem {
+        if (! $returnItem) {
+            throw new CustomValidationException(
+                $field,
+                'The selected item does not belong to this return slip.'
+            );
+        }
+
+        if (strtolower((string) $returnItem->resolution) !== ReturnResolution::Replace->value) {
+            throw new CustomValidationException(
+                $field,
+                'Only items resolved for a replacement can be delivered.'
+            );
+        }
+
+        if (
+            $returnItem->replacement_delivery_id !== null
+            && $returnItem->replacement_delivery_id !== $linkedDeliveryId
+        ) {
+            throw new CustomValidationException(
+                $field,
+                'This item already has a replacement delivery.'
+            );
+        }
+
+        return $returnItem;
+    }
+
+    /**
+     * @throws CustomValidationException
+     */
+    private function guardReturnQuantity(
+        ReturnItem $returnItem,
+        ?string $unit,
+        float $quantity,
+        string $field
+    ): void {
+        app(ValidateQuantity::class)->execute(
+            unit: $unit,
+            quantity: $quantity,
+            field: $field,
+        );
+
+        $max = (float) $returnItem->quantity;
+
+        if ($quantity > $max) {
+            throw new CustomValidationException(
+                $field,
+                'The quantity must not exceed the returned quantity '.$max.'.'
+            );
+        }
+    }
+
     public function getDeliveriesId(Request $request): JsonResponse
     {
         $poId = $request->query('purchase-order-id', '');
@@ -514,7 +930,7 @@ class DeliveryController extends ApiController
     public function getPendingDeliveryReturnsCount(): JsonResponse
     {
         $deliveriesCount = Delivery::whereHas('deliveryItems.returnItems', function ($query) {
-            $query->where('resolution_status', 'pending');
+            $query->where('resolution_status', 'processing');
         })->count();
 
         return $this->ok('Deliveries with pending return item fetched successfully', $deliveriesCount);

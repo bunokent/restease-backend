@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'received_by',
     'purchase_order_id',
+    'return_origin_id',
     'delivery_person',
     'delivery_number',
     'delivered_at',
@@ -29,9 +30,14 @@ class Delivery extends Model
         return $this->belongsTo(PurchaseOrder::class);
     }
 
+    public function originReturnSlip(): BelongsTo
+    {
+        return $this->belongsTo(ReturnSlip::class, 'return_origin_id');
+    }
+
     public function employee(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(Employee::class, 'received_by');
     }
 
     public function deliveryItems(): HasMany

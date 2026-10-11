@@ -8,7 +8,9 @@ use App\Enums\ItemInventoryLogType;
 use App\Enums\ReturnResolution;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
+use App\Http\Requests\Purchasing\CreateRefundRequest;
 use App\Http\Requests\Purchasing\CreateReturnSlipRequest;
+use App\Http\Requests\Purchasing\UpdateRefundRequest;
 use App\Http\Requests\Purchasing\UpdateReturnSlipRequest;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
@@ -115,7 +117,7 @@ class ReturnSlipController extends ApiController
                         'quantity' => $item['quantity'],
                         'reason' => $item['reason'],
                         'resolution' => $item['resolution'],
-                        'resolution_status' => $item['resolution'],
+                        'resolution_status' => 'processing',
                     ]);
 
                     $returnItem->setRelation('returnSlip', $slip);
@@ -194,6 +196,13 @@ class ReturnSlipController extends ApiController
                             'The return quantity exceeds the remaining delivered quantity.'
                         );
                     }
+
+                    if ((float) $item['quantity'] < $currentQuantity) {
+                        throw new CustomValidationException(
+                            "return_items.{$index}.quantity",
+                            'The returned quantity must not be less than the already recorded quantity of '.$currentQuantity.'.'
+                        );
+                    }
                 }
 
                 // ── Delete lines that were removed from the payload ──
@@ -229,7 +238,6 @@ class ReturnSlipController extends ApiController
                             'quantity' => $item['quantity'],
                             'reason' => $item['reason'],
                             'resolution' => $item['resolution'],
-                            'resolution_status' => $item['resolution'],
                         ]);
 
                         $existing->setRelation('returnSlip', $slip);
@@ -249,7 +257,7 @@ class ReturnSlipController extends ApiController
                             'quantity' => $item['quantity'],
                             'reason' => $item['reason'],
                             'resolution' => $item['resolution'],
-                            'resolution_status' => $item['resolution'],
+                            'resolution_status' => 'processing',
                         ]);
 
                         $created->setRelation('returnSlip', $slip);
@@ -292,6 +300,131 @@ class ReturnSlipController extends ApiController
         }
     }
 
+    public function createRefund(CreateRefundRequest $request, string $id): JsonResponse
+    {
+        $data = $request->validated();
+        $slip = ReturnSlip::with('returnItems')->find($id);
+
+        if (! $slip) {
+            return $this->notFound('Return slip not found.');
+        }
+
+        try {
+            $refunded = DB::transaction(function () use ($data, $slip) {
+                return $this->applyRefund($slip, $data, isUpdate: false);
+            });
+
+            return $this->ok('Refund recorded successfully.', $refunded);
+        } catch (CustomValidationException $exception) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $exception->getField() => [$exception->getErrorMessage()],
+                ],
+            ]);
+        } catch (Throwable $e) {
+            report($e);
+
+            return $this->internalServerError('Failed to record refund.');
+        }
+    }
+
+    public function updateRefund(UpdateRefundRequest $request, string $id): JsonResponse
+    {
+        $data = $request->validated();
+        $slip = ReturnSlip::with('returnItems')->find($id);
+
+        if (! $slip) {
+            return $this->notFound('Return slip not found.');
+        }
+
+        try {
+            $refunded = DB::transaction(function () use ($data, $slip) {
+                return $this->applyRefund($slip, $data, isUpdate: true);
+            });
+
+            return $this->ok('Refund updated successfully.', $refunded);
+        } catch (CustomValidationException $exception) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $exception->getField() => [$exception->getErrorMessage()],
+                ],
+            ]);
+        } catch (Throwable $e) {
+            report($e);
+
+            return $this->internalServerError('Failed to update refund.');
+        }
+    }
+
+    /**
+     * Validate and persist the refunded items. When creating, each item must
+     * still be pending a refund; when updating, each item must already have
+     * been refunded.
+     *
+     * @param  array{receipt_number: string, refund_items: array<int, array{return_item_id: string, refunded_amount: float|null}>}  $data
+     *
+     * @throws CustomValidationException
+     */
+    private function applyRefund(ReturnSlip $slip, array $data, bool $isUpdate): ReturnSlip
+    {
+        $ids = collect($data['refund_items'])->pluck('return_item_id');
+
+        $items = $slip->returnItems()
+            ->whereIn('id', $ids)
+            ->get()
+            ->keyBy('id');
+
+        if ($items->count() !== $ids->unique()->count()) {
+            throw new CustomValidationException(
+                'refund_items',
+                'One or more selected items do not belong to this return slip.'
+            );
+        }
+
+        foreach ($data['refund_items'] as $item) {
+            /** @var ReturnItem $returnItem */
+            $returnItem = $items->get($item['return_item_id']);
+
+            if (strtolower((string) $returnItem->resolution) !== ReturnResolution::Refund->value) {
+                throw new CustomValidationException(
+                    'refund_items',
+                    'Only items resolved for a refund can be refunded.'
+                );
+            }
+
+            $isRefunded = $returnItem->refunded_at !== null
+                || strtolower((string) $returnItem->resolution_status) === 'resolved';
+
+            if (! $isUpdate && $isRefunded) {
+                throw new CustomValidationException(
+                    'refund_items',
+                    'One or more selected items are already refunded.'
+                );
+            }
+
+            if ($isUpdate && ! $isRefunded) {
+                throw new CustomValidationException(
+                    'refund_items',
+                    'One or more selected items have not been refunded yet.'
+                );
+            }
+
+            $returnItem->update([
+                'refunded_amount' => $item['refunded_amount'],
+                'receipt_number' => $data['receipt_number'],
+                'refunded_at' => $isUpdate ? $returnItem->refunded_at : now(),
+                'resolution_status' => 'resolved',
+            ]);
+        }
+
+        return $slip->fresh([
+            'delivery.purchaseOrder.supplier',
+            'returnItems.deliveryItem.purchaseItem.itemDetail.item',
+            'returnItems.replacementDelivery',
+            'preparedBy',
+        ]);
+    }
+
     public function createIndex(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -300,6 +433,8 @@ class ReturnSlipController extends ApiController
 
         $delivery = Delivery::with([
             'purchaseOrder.supplier',
+            'originReturnSlip.delivery.purchaseOrder.supplier',
+            'originReturnSlip.delivery.originReturnSlip.delivery.purchaseOrder.supplier',
             'deliveryItems.purchaseItem.itemDetail.item',
         ])->where('delivery_number', $validated['delivery_number'])->first();
 
@@ -329,6 +464,8 @@ class ReturnSlipController extends ApiController
 
         $slip = ReturnSlip::with([
             'delivery.purchaseOrder.supplier',
+            'delivery.originReturnSlip.delivery.purchaseOrder.supplier',
+            'delivery.originReturnSlip.delivery.originReturnSlip.delivery.purchaseOrder.supplier',
             'returnItems.deliveryItem.purchaseItem.itemDetail.item',
         ])->find($id);
 
