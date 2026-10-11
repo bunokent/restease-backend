@@ -15,6 +15,7 @@ return new class extends Migration
             $table->id();
             $table->foreignUuid('item_detail_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('purchase_order_id')->nullable()->constrained()->cascadeOnDelete();
+            $table->foreignUuid('return_slip_id')->nullable()->constrained()->cascadeOnDelete();
             $table->foreignUuid('delivery_id')->nullable()->constrained()->cascadeOnDelete();
             $table->foreignUuid('request_id')->nullable()->constrained()->cascadeOnDelete();
 

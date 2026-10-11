@@ -14,9 +14,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'received_by',
     'purchase_order_id',
+    'return_origin_id',
     'delivery_person',
     'delivery_number',
     'delivered_at',
+    'type',
 ])]
 #[WithoutTimestamps]
 class Delivery extends Model
@@ -28,9 +30,14 @@ class Delivery extends Model
         return $this->belongsTo(PurchaseOrder::class);
     }
 
+    public function originReturnSlip(): BelongsTo
+    {
+        return $this->belongsTo(ReturnSlip::class, 'return_origin_id');
+    }
+
     public function employee(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(Employee::class, 'received_by');
     }
 
     public function deliveryItems(): HasMany
@@ -43,9 +50,14 @@ class Delivery extends Model
         return $this->hasOne(ItemInventoryLog::class);
     }
 
-    public function replacedReturns(): HasOne
+    public function replacedReturns(): HasMany
     {
-        return $this->hasOne(ReturnItem::class, 'replacement_delivery_id');
+        return $this->hasMany(ReturnItem::class, 'replacement_delivery_id');
+    }
+
+    public function returnSlips(): HasMany
+    {
+        return $this->hasMany(ReturnSlip::class);
     }
 
     protected function serializeDate(DateTimeInterface $date): string

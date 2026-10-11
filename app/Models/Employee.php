@@ -74,6 +74,11 @@ class Employee extends Model
         return $this->hasMany(Transport::class, 'rider_id');
     }
 
+    public function returnSlips(): HasMany
+    {
+        return $this->hasMany(ReturnSlip::class, 'prepared_by');
+    }
+
     protected function casts(): array
     {
         return [

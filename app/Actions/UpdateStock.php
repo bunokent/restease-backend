@@ -6,6 +6,7 @@ use App\Models\Delivery;
 use App\Models\ItemDetail;
 use App\Models\PurchaseOrder;
 use App\Models\Request;
+use App\Models\ReturnSlip;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -19,6 +20,7 @@ class UpdateStock
         ?Delivery $delivery = null,
         ?Request $request = null,
         ?PurchaseOrder $purchaseOrder = null,
+        ?ReturnSlip $returnSlip = null,
         ?string $note = null
     ): void {
         try {
@@ -29,6 +31,7 @@ class UpdateStock
                 $logType,
                 $request,
                 $delivery,
+                $returnSlip,
                 $note
             ) {
                 $itemDetail->increment('stock', $stockChange);
@@ -37,6 +40,7 @@ class UpdateStock
                     'delivery_id' => $delivery?->id,
                     'request_id' => $request?->id,
                     'purchase_order_id' => $purchaseOrder?->id,
+                    'return_slip_id' => $returnSlip?->id,
                     'item_detail_id' => $itemDetail->id,
                     'type' => $logType,
                     'quantity_change' => $stockChange,

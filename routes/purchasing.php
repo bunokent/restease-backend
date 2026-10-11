@@ -4,6 +4,7 @@ use App\Http\Controllers\Purchasing\DeliveryController;
 use App\Http\Controllers\Purchasing\POCreationController;
 use App\Http\Controllers\Purchasing\PurchaseOrderController;
 use App\Http\Controllers\Purchasing\PurchaseRequestController;
+use App\Http\Controllers\Purchasing\ReturnSlipController;
 use App\Http\Controllers\Purchasing\SupplierController;
 use App\Http\Controllers\Purchasing\SupplierItemController;
 
@@ -62,7 +63,21 @@ Route::middleware('auth:sanctum')->prefix('deliveries')->group(function () {
     Route::get('/pending-returns-count', [DeliveryController::class, 'getPendingDeliveryReturnsCount']);
     Route::get('/create', [DeliveryController::class, 'createIndex']);
     Route::post('/create', [DeliveryController::class, 'create']);
+    Route::post('/return/create', [DeliveryController::class, 'createReturnDelivery']);
     Route::patch('/{id}', [DeliveryController::class, 'update']);
+    Route::patch('/{id}/return/update', [DeliveryController::class, 'updateReturnDelivery']);
     Route::get('/{id}', [DeliveryController::class, 'show']);
     Route::get('/{id}/update', [DeliveryController::class, 'updateIndex']);
+    Route::get('/{id}/return/update', [DeliveryController::class, 'updateReturnDeliveryIndex']);
+});
+
+Route::middleware('auth:sanctum')->prefix('return-slips')->group(function () {
+    Route::get('/', [ReturnSlipController::class, 'index']);
+    Route::post('/create', [ReturnSlipController::class, 'create']);
+    Route::get('/create', [ReturnSlipController::class, 'createIndex']);
+    Route::get('/{id}', [ReturnSlipController::class, 'show']);
+    Route::get('/{id}/update', [ReturnSlipController::class, 'updateIndex']);
+    Route::patch('/{id}', [ReturnSlipController::class, 'update']);
+    Route::post('/{id}/refund/create', [ReturnSlipController::class, 'createRefund']);
+    Route::patch('/{id}/refund/update', [ReturnSlipController::class, 'updateRefund']);
 });
