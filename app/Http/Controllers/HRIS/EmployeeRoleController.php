@@ -116,7 +116,7 @@ class EmployeeRoleController extends ApiController
                     $roles = [];
 
                     for ($i = 0; $i < count($data['roles']); $i++) {
-                        $roles[$data['roles'][$i]] = ['default' => $i === 0 ? true : false];
+                        $roles[$data['roles'][$i]] = ['default' => $i === 0];
                     }
                     $employee->user->roles()->sync($roles);
                 } else {

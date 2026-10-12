@@ -4,7 +4,6 @@ namespace App\Http\Controllers\HRIS;
 
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
-use App\Http\Resources\RoleResource;
 use App\Models\Role;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
@@ -18,7 +17,7 @@ class RoleController extends ApiController
     {
         $roles = Role::all();
 
-        return $this->ok('RoleName retrieved successfully.', RoleResource::collection($roles));
+        return $this->ok('RoleName retrieved successfully.', $roles);
     }
 
     /**
@@ -37,7 +36,7 @@ class RoleController extends ApiController
 
         return $this->ok(
             'RoleName & PermissionName fetched successfully.',
-            RoleResource::collection($roles)
+            $roles
         );
     }
 }
