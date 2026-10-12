@@ -33,6 +33,7 @@ class SupplierResource extends JsonResource
 
             // additional count relationship
             'total_items' => $this->whenCounted('itemDetails', fn () => $this->item_details_count),
+            'total_purchase_orders' => $this->whenCounted('purchaseOrders', fn () => $this->purchase_orders_count),
         ];
     }
 }

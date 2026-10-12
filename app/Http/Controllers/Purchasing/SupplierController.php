@@ -24,7 +24,7 @@ class SupplierController extends ApiController
             $status = 'all';
         }
 
-        $query = Supplier::withCount('itemDetails')->orderBy('name', 'asc');
+        $query = Supplier::withCount(['itemDetails', 'purchaseOrders'])->orderBy('name', 'asc');
 
         if ($status !== 'all') {
             $query->where('status', $status);
@@ -152,6 +152,10 @@ class SupplierController extends ApiController
 
         if (! $supplier) {
             return $this->notFound('Supplier does not exists.');
+        }
+
+        if ($supplier->purchaseOrders()->exists()) {
+            return $this->badRequest('This supplier cannot be deleted because it is linked to one or more purchase orders.');
         }
 
         $supplier->delete();
