@@ -14,7 +14,6 @@ use App\Http\Requests\Authentication\SwitchRoleRequest;
 use App\Http\Requests\Authentication\UpdatePasswordRequest;
 use App\Http\Requests\Authentication\ValidateTokenRequests;
 use App\Http\Requests\Authentication\VerifyEmailRequest;
-use App\Http\Resources\UserResource;
 use App\Mail\ForgotPasswordMail;
 use App\Mail\PostSetupMail;
 use App\Mail\ResetPasswordMail;
@@ -41,9 +40,9 @@ class AuthController extends ApiController
         $user = $request->user();
         $user->load(['employee',  'roles' => function ($query) {
             $query->wherePivot('default', true)->get();
-        }]);
+        }, 'permissions']);
 
-        return $this->ok('User fetched successful.', new UserResource($user));
+        return $this->ok('User fetched successful.', $user);
     }
 
     /**
@@ -79,7 +78,10 @@ class AuthController extends ApiController
             return $this->unauthorized('Invalid credentials.');
         }
 
-        $user->update(['active_role' => $role->name]);
+        $user->update([
+            'active_role' => $role->name,
+            'active_role_display' => $role->display_name,
+        ]);
 
         session()->regenerate();
 
@@ -99,6 +101,10 @@ class AuthController extends ApiController
      */
     public function logoutUser(): JsonResponse
     {
+        Auth::user()->update([
+            'active_role' => null,
+            'active_role_display' => null,
+        ]);
         Auth::guard('web')->logout();
 
         session()->invalidate();
@@ -231,6 +237,7 @@ class AuthController extends ApiController
 
         $user->update([
             'active_role' => $role->name,
+            'active_role_display' => $role->display_name,
         ]);
 
         return $this->ok('Switch role successful');

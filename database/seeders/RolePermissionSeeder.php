@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Enums\PermissionName;
 use App\Enums\RoleName;
 use App\Models\Permission;
 use App\Models\Role;
@@ -17,32 +16,31 @@ class RolePermissionSeeder extends Seeder
      */
     public function run(): void
     {
-        // insert roles
         $roles = array_map(fn ($case) => [
             'name' => $case->value,
-            'created_at' => now(),
+            'display_name' => $case->displayName(),
         ], RoleName::cases());
 
         Role::insert($roles);
 
-        // insert permissions
-        $permissions = array_map(fn ($permission) => [
-            'name' => $permission->value,
+        $map = RolePermissionMap::map();
+        $allPermissionNames = collect($map)->flatten()->unique()->values();
+
+        $permissions = $allPermissionNames->map(fn ($permissionName) => [
+            'name' => $permissionName,
             'created_at' => now(),
-        ], PermissionName::cases());
+        ])->toArray();
 
         Permission::insert($permissions);
 
-        // insert role_permissions
-        $map = RolePermissionMap::map();
         $mapData = [];
-        foreach ($map as $role => $permissions) {
-            $role = Role::where('name', $role)->firstOrFail();
-            foreach ($permissions as $permission) {
-                $perm = Permission::where('name', $permission->value)->firstOrFail();
+        foreach ($map as $role => $permissionValues) {
+            $roleModel = Role::where('name', $role)->firstOrFail();
+            foreach ($permissionValues as $permissionValue) {
+                $permModel = Permission::where('name', $permissionValue)->firstOrFail();
                 $mapData[] = [
-                    'role_id' => $role->id,
-                    'permission_id' => $perm->id,
+                    'role_id' => $roleModel->id,
+                    'permission_id' => $permModel->id,
                 ];
             }
         }

@@ -4,13 +4,13 @@ namespace App\Enums;
 
 enum PermissionName: string
 {
-    # ITEM REQUESTS PERMISSIONS
+    // ITEM REQUESTS PERMISSIONS
     case CAN_REQUEST_ITEM = 'can.request.item';
 
-    # JOB REQUESTS PERMISSIONS
+    // JOB REQUESTS PERMISSIONS
     case CAN_REQUEST_JOB = 'can.request.job';
-    # INVENTORY PERMISSION
+    // INVENTORY PERMISSION
     case CAN_MANAGE_INVENTORY = 'can.manage.inventory';
-    # PURCHASE ORDER PERMISSION
+    // PURCHASE ORDER PERMISSION
     case CAN_MANAGE_PO = 'can.manage.po';
 }
