@@ -541,15 +541,13 @@ class ClientPlanController extends ApiController
                 ]);
 
                 // Create beneficiaries if provided
-                if (isset($data['beneficiary']) && is_array($data['beneficiary'])) {
-                    foreach ($data['beneficiary'] as $beneficiaryData) {
-                        Beneficiary::create([
-                            'client_package_detail_id' => $clientPackageDetail->id,
-                            'name' => $beneficiaryData['name'],
-                            'beneficiary_birthdate' => $beneficiaryData['beneficiary_birthdate'],
-                            'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
-                        ]);
-                    }
+                if (! empty($data['beneficiary'])) {
+                    Beneficiary::create([
+                        'client_package_detail_id' => $clientPackageDetail->id,
+                        'name' => $data['beneficiary']['name'],
+                        'beneficiary_birthdate' => $data['beneficiary']['beneficiary_birthdate'],
+                        'beneficiary_relationship' => $data['beneficiary']['beneficiary_relationship'],
+                    ]);
                 }
 
                 // Generate the full payment schedule for this package
@@ -649,6 +647,12 @@ class ClientPlanController extends ApiController
                         if ($paymentEndDate) {
                             $packageDetail->payment_end_date = $paymentEndDate;
                         }
+
+                        $packageDetail->save();
+
+                        // ★ Regenerate unpaid invoices to match the new terms.
+                        //   Paid + historical invoices are preserved by the helper.
+                        $this->regenerateInvoicesForDetail($packageDetail);
                     }
 
                     $packageDetail->save();
@@ -938,7 +942,8 @@ class ClientPlanController extends ApiController
                 );
             }
 
-            $oldDetail = $clientPackage->clientPackageDetails()->first();
+            // Use the EAGER-LOADED detail so paymentInvoices is available
+            $oldDetail = $clientPackage->clientPackageDetails->first();
             if (! $oldDetail) {
                 return $this->badRequest('This package has no details to transfer.');
             }
@@ -953,11 +958,21 @@ class ClientPlanController extends ApiController
                 return $this->badRequest('The selected beneficiary does not belong to this client.');
             }
 
-            // ---- Transaction ----
             [$newPackage, $newClient] = DB::transaction(function () use (
                 $data, $clientPackage, $oldDetail
             ) {
-                // 1. Create the new client
+                $paidInstallmentsCount = $oldDetail->paymentInvoices
+                    ->where('status', 'paid')
+                    ->count();
+
+                $totalInstallments = $this->calculateTotalInstallments(
+                    $oldDetail->payment_frequency,
+                    (int) ($oldDetail->installment_term ?? 1)
+                );
+
+                $remainingInstallments = max(0, $totalInstallments - $paidInstallmentsCount);
+
+                // 1. New client
                 $newClient = Client::create([
                     'f_name' => $data['new_client']['f_name'],
                     'l_name' => $data['new_client']['l_name'],
@@ -971,13 +986,15 @@ class ClientPlanController extends ApiController
                     'status' => 'active',
                 ]);
 
-                // 2. Compute remaining balance
+                // 2. Compute how much has already been paid (historical)
                 $totalPaid = (float) $oldDetail->paymentInvoices()
                     ->where('status', 'paid')
                     ->sum('amount_paid');
+
+                // The transferred balance is what's left to pay
                 $remaining = max(0, round((float) $oldDetail->total_amount - $totalPaid, 2));
 
-                // 3. Clone the package
+                // 3. Clone package
                 $newPackage = ClientPackage::create([
                     'client_id' => $newClient->id,
                     'service_package_id' => $clientPackage->service_package_id,
@@ -987,16 +1004,13 @@ class ClientPlanController extends ApiController
                     'transferred_at' => now(),
                 ]);
 
-                // 4. Create new detail with only the outstanding balance
+                // 4. Create new detail. total_amount = remaining so invoices
+                //    generated below only cover the unpaid balance.
                 $newDetail = ClientPackageDetail::create([
                     'client_package_id' => $newPackage->id,
                     'installment_term' => $oldDetail->installment_term,
                     'total_amount' => $oldDetail->total_amount,
-                    'payment_amount' => $this->calculateAmountPerPayment(
-                        $remaining,
-                        $oldDetail->payment_frequency,
-                        $oldDetail->installment_term
-                    ),
+                    'payment_amount' => $oldDetail->payment_amount,
                     'payment_frequency' => $oldDetail->payment_frequency,
                     'payment_status' => $remaining <= 0 ? 'fully_paid' : 'pending',
                     'service_status' => 'pending',
@@ -1006,14 +1020,14 @@ class ClientPlanController extends ApiController
                     'payment_end_date' => $oldDetail->payment_end_date,
                 ]);
 
-                // 5. Copy paid invoices (historical)
+                // 5. Copy paid invoices (historical record)
                 foreach ($oldDetail->paymentInvoices as $inv) {
                     if ($inv->status === 'paid') {
                         PaymentInvoice::create([
                             'client_package_detail_id' => $newDetail->id,
                             'inv_number' => $this->nextInvoiceNumber(),
                             'installment_number' => $inv->installment_number,
-                            'amount_due' => 0,          // already settled
+                            'amount_due' => $inv->amount_paid,   // <-- reflect what was paid
                             'amount_paid' => $inv->amount_paid,
                             'status' => 'paid',
                             'is_historical' => true,
@@ -1027,26 +1041,30 @@ class ClientPlanController extends ApiController
                             'paid_at' => $inv->paid_at,
                             'notes' => 'Paid by previous plan holder.',
                         ]);
-                    } else {
-                        // obsolete — the old holder is no longer responsible
-                        $inv->delete();
                     }
                 }
 
-                // 6. Mark old package as transferred
+                // 6. Delete only the OLD UNPAID invoices (pending/overdue).
+                //    Paid invoices are kept as a historical record on the old detail.
+                $oldDetail->paymentInvoices()
+                    ->whereIn('status', ['pending', 'overdue'])
+                    ->delete();
+
+                // 7. Mark old package as transferred
                 $clientPackage->update([
                     'status' => 'transferred',
                     'transferred_to_package_id' => $newPackage->id,
                     'transferred_at' => now(),
                 ]);
 
-                // 7. Generate invoice schedule for the new detail
-                $this->generateInvoicesForDetail($newDetail);
+                // 8. Generate schedule for the REMAINING balance only
+                if ($remaining > 0 && $remainingInstallments > 0) {
+                    $this->regenerateInvoicesForDetail($newDetail);
+                }
 
                 return [$newPackage, $newClient];
             });
 
-            // Reload with relations for the response
             $newPackage->load([
                 'client',
                 'servicePackage.inclusions',
@@ -1178,8 +1196,11 @@ class ClientPlanController extends ApiController
         }
     }
 
-    private function generateInvoicesForDetail(ClientPackageDetail $detail): void
-    {
+    private function generateInvoicesForDetail(
+        ClientPackageDetail $detail,
+        int $paidOffset = 0,
+        ?int $remainingCount = null
+    ): void {
         $total = (float) $detail->total_amount;
         $frequency = $detail->payment_frequency;
         $term = (int) ($detail->installment_term ?? 1);
@@ -1201,21 +1222,40 @@ class ClientPlanController extends ApiController
             return;
         }
 
-        $count = $this->calculateTotalInstallments($frequency, $term);
+        $totalCount = $this->calculateTotalInstallments($frequency, $term);
+        $count = $remainingCount ?? ($totalCount - $paidOffset);
+
         if ($count <= 0) {
             return;
         }
 
-        // Round per-installment; last one absorbs the remainder for exact totals
-        $base = round($total / $count, 2);
+        // Per-period amount = the original payment_amount (e.g. ₱1250).
+        // Fallback to total/totalCount if payment_amount is null.
+        $perInvoice = (float) ($detail->payment_amount
+            ?? round($total / max(1, $totalCount), 2));
+
+        // How much principal is still owed on THIS detail?
+        // = total_amount  −  sum of paid invoices already on this detail
+        //   (for a brand-new detail, paid invoices = 0, so this = total_amount)
+        $alreadyPaid = (float) $detail->paymentInvoices()->sum('amount_paid');
+        $remainingPrincipal = round($total - $alreadyPaid, 2);
+
         $allocated = 0.0;
 
         for ($i = 1; $i <= $count; $i++) {
             $isLast = $i === $count;
-            $due = $isLast ? round($total - $allocated, 2) : $base;
+
+            // Last invoice absorbs rounding so invoices sum exactly to remainingPrincipal
+            $due = $isLast
+                ? round($remainingPrincipal - $allocated, 2)
+                : $perInvoice;
+
             $allocated += $due;
 
-            // Invoice due date advances per frequency
+            // Real installment number continues from where the previous plan left off
+            $installmentNumber = $paidOffset + $i;
+
+            // Due date advances per frequency, relative to the new payment start date
             $dueDate = match ($frequency) {
                 'monthly' => $startDate->copy()->addMonths($i - 1),
                 'quarterly' => $startDate->copy()->addMonths(($i - 1) * 3),
@@ -1226,11 +1266,11 @@ class ClientPlanController extends ApiController
             PaymentInvoice::create([
                 'client_package_detail_id' => $detail->id,
                 'inv_number' => $this->nextInvoiceNumber(),
-                'installment_number' => $i,
+                'installment_number' => $installmentNumber,
                 'amount_due' => $due,
                 'amount_paid' => 0,
                 'status' => 'pending',
-                'notes' => "Installment {$i} of {$count} — due {$dueDate->toDateString()}",
+                'notes' => "Installment {$installmentNumber} of {$totalCount} — due {$dueDate->toDateString()}",
             ]);
         }
     }
@@ -1240,9 +1280,150 @@ class ClientPlanController extends ApiController
      */
     private function nextInvoiceNumber(): string
     {
-        $prefix = 'INV0-'.now()->format('Ymd').'-';
-        $today = PaymentInvoice::where('inv_number', 'like', $prefix.'%')->count();
+        return 'INVO-'.now()->format('Ymd').'-'.strtoupper(Str::random(6));
+    }
 
-        return $prefix.str_pad((string) ($today + 1), 4, '0', STR_PAD_LEFT);
+    /**
+     * Wipe unpaid invoices for a detail and regenerate them from the current
+     * detail terms. Paid and historical invoices are always preserved.
+     *
+     * Use this whenever the plan's money/term terms change (edit, transfer, etc.)
+     */
+    /**
+     * Rebuild the unpaid portion of a detail's invoice schedule.
+     *
+     * Option B semantics:
+     *   - Fully paid invoices (status='paid') are preserved at their original
+     *     amount_due. They represent money already collected.
+     *   - Historical invoices (is_historical=true, from a transfer) are also
+     *     preserved and treated as paid.
+     *   - The first invoice after the paid block is regenerated with:
+     *       amount_due  = spread share
+     *       amount_paid = any partial payment it previously had
+     *   - All other non-paid invoices are deleted and regenerated at the same
+     *     spread share, so the sum of ALL invoices equals total_amount.
+     *   - The last regenerated invoice absorbs rounding.
+     *
+     * The "spread share" = (total_amount − sum(paid amount_paid))
+     *                      / number of remaining installments
+     */
+    private function regenerateInvoicesForDetail(ClientPackageDetail $detail): void
+    {
+        $totalCount = $this->calculateTotalInstallments(
+            $detail->payment_frequency,
+            (int) ($detail->installment_term ?? 1)
+        );
+        $startDate = Carbon::parse($detail->payment_start_date);
+        $frequency = $detail->payment_frequency;
+
+        // -----------------------------------------------------------------
+        // 1. How many installments are already settled?
+        //    Locked = fully paid OR historical.
+        // -----------------------------------------------------------------
+        $lockedInvoices = $detail->paymentInvoices()
+            ->where(function ($q) {
+                $q->where('status', 'paid')
+                    ->orWhere('is_historical', true);
+            })
+            ->orderBy('installment_number')
+            ->get();
+
+        $lockedSum = (float) $lockedInvoices->sum('amount_paid');
+
+        // The next installment number to (re)schedule
+        $nextInstallmentNumber = $lockedInvoices->isEmpty()
+            ? 1
+            : ((int) $lockedInvoices->max('installment_number')) + 1;
+
+        // -----------------------------------------------------------------
+        // 2. Snapshot any partial payment on the first non-locked invoice
+        //    so we don't lose it when we delete + recreate.
+        // -----------------------------------------------------------------
+        $boundary = $detail->paymentInvoices()
+            ->where('installment_number', '>=', $nextInstallmentNumber)
+            ->where('status', '!=', 'paid')
+            ->where('is_historical', false)
+            ->orderBy('installment_number')
+            ->first();
+
+        $carriedPaid = $boundary ? (float) $boundary->amount_paid : 0.0;
+        $carriedMethod = $boundary?->payment_method;
+        $carriedReference = $boundary?->reference_number;
+        $carriedAccountName = $boundary?->account_name;
+        $carriedBankName = $boundary?->bank_name;
+
+        // -----------------------------------------------------------------
+        // 3. Delete every non-locked invoice from the boundary onward.
+        // -----------------------------------------------------------------
+        $detail->paymentInvoices()
+            ->where('installment_number', '>=', $nextInstallmentNumber)
+            ->where('status', '!=', 'paid')
+            ->where('is_historical', false)
+            ->delete();
+
+        // -----------------------------------------------------------------
+        // 4. Figure out how much principal still needs to be scheduled.
+        // -----------------------------------------------------------------
+        $remainingPrincipal = round(
+            (float) $detail->total_amount - $lockedSum - $carriedPaid,
+            2
+        );
+
+        $remainingCount = max(0, $totalCount - $nextInstallmentNumber + 1);
+
+        if ($remainingCount <= 0 || $remainingPrincipal <= 0.009) {
+            $this->updatePaymentStatus($detail);
+
+            return;
+        }
+
+        // -----------------------------------------------------------------
+        // 5. Spread remaining principal evenly. Last invoice absorbs rounding.
+        // -----------------------------------------------------------------
+        $baseShare = round($remainingPrincipal / $remainingCount, 2);
+        $allocated = 0.0;
+
+        for ($i = 0; $i < $remainingCount; $i++) {
+            $isLast = ($i === $remainingCount - 1);
+            $installmentNumber = $nextInstallmentNumber + $i;
+
+            $due = $isLast
+                ? round($remainingPrincipal - $allocated, 2)
+                : $baseShare;
+
+            if ($due <= 0) {
+                break;
+            }
+
+            $allocated += $due;
+
+            // Only the very first recreated invoice carries the prior partial
+            $carried = ($i === 0) ? $carriedPaid : 0.0;
+            $status = $carried >= $due ? 'paid' : 'pending';
+
+            $dueDate = match ($frequency) {
+                'monthly' => $startDate->copy()->addMonths($installmentNumber - 1),
+                'quarterly' => $startDate->copy()->addMonths(($installmentNumber - 1) * 3),
+                'annually' => $startDate->copy()->addYears($installmentNumber - 1),
+                default => $startDate->copy(),
+            };
+
+            PaymentInvoice::create([
+                'client_package_detail_id' => $detail->id,
+                'inv_number' => $this->nextInvoiceNumber(),
+                'installment_number' => $installmentNumber,
+                'amount_due' => $due,
+                'amount_paid' => $carried,
+                'status' => $status,
+                'paid_at' => $status === 'paid' ? now() : null,
+                'payment_method' => ($i === 0) ? $carriedMethod : null,
+                'reference_number' => ($i === 0) ? $carriedReference : null,
+                'account_name' => ($i === 0) ? $carriedAccountName : null,
+                'bank_name' => ($i === 0) ? $carriedBankName : null,
+                'notes' => "Installment {$installmentNumber} of {$totalCount} — due {$dueDate->toDateString()}",
+            ]);
+        }
+
+        $this->updatePaymentStatus($detail);
     }
 }
