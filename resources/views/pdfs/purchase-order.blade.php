@@ -201,11 +201,16 @@
         .signatures td { width: 50%; vertical-align: bottom; text-align: center; padding: 0 32px; }
         .sig-space { height: 34px; }
         .sig-name {
-            border-top: 1px solid #111827;
-            padding-top: 5px;
             font-weight: bold;
             color: #111827;
             font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            padding-bottom: 4px;
+        }
+        .sig-line {
+            border-top: 1px solid #111827;
+            margin: 0 8px 5px 8px;
         }
         .sig-role {
             font-size: 9px;
@@ -356,11 +361,13 @@
         <td>
             <div class="sig-space"></div>
             <div class="sig-name">{{ $fullName($purchaseOrder->preparedBy) }}</div>
+            <div class="sig-line"></div>
             <div class="sig-role">Prepared By</div>
         </td>
         <td>
             <div class="sig-space"></div>
             <div class="sig-name">{{ $fullName($purchaseOrder->approvedBy) }}</div>
+            <div class="sig-line"></div>
             <div class="sig-role">Approved By</div>
         </td>
     </tr>
