@@ -35,6 +35,7 @@ class DeliveryController extends ApiController
             'deliveryItems.returnItems',
             'purchaseOrder',
             'originReturnSlip',
+            'returnSlips',
         ]);
 
         if (! empty($search)) {
