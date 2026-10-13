@@ -37,6 +37,7 @@ class RequestResource extends JsonResource
             'dispatchable' => $stockCheck['dispatchable'],   // bool
             'dispatch_reason' => $stockCheck['reason'],         // ?string — null when dispatchable
             'stock_check' => $stockCheck['items'],          // array of per-item lines
+            'transports' => TransportResource::collection($this->whenLoaded('transports')),
         ];
     }
 }

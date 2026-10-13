@@ -57,6 +57,9 @@ class ItemRequestController extends ApiController
             'requestItems.itemDetail.item',
             'requestItems.requestItemUpdates',
             'requestItems.requestItemUpdates.itemDetail',
+            'transports.rider',
+            'transports.dispatcher',
+            'transports.items',
         ])
             ->where('employee_id', $employeeId)
             ->where('emp_role', $emp_role)
@@ -79,6 +82,9 @@ class ItemRequestController extends ApiController
             'requestItems.itemDetail.item',
             'requestItems.requestItemUpdates',
             'requestItems.requestItemUpdates.itemDetail.item',
+            'transports.rider',
+            'transports.dispatcher',
+            'transports.items',
         ])->find($requestId);
 
         if (! $request) {
