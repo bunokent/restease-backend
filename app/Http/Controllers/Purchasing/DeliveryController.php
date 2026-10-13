@@ -88,7 +88,8 @@ class DeliveryController extends ApiController
         // return delivery or slips created from this delivery) are listed too.
         $delivery->load([
             'deliveryItems.purchaseItem.itemDetail.item',
-            'deliveryItems.returnItems.replacementDelivery',
+            'deliveryItems.returnItems',
+            'deliveryItems.replacementReturns',
             'purchaseOrder.supplier',
             'purchaseOrder.purchaseItems.itemDetail.item',
             'originReturnSlip.preparedBy',
@@ -372,6 +373,7 @@ class DeliveryController extends ApiController
             'originReturnSlip.preparedBy',
             'originReturnSlip.delivery.purchaseOrder.supplier',
             'originReturnSlip.returnItems.deliveryItem.purchaseItem.itemDetail.item',
+            'originReturnSlip.returnItems.deliveryItems',
         ])->find($id);
 
         if ($delivery === null) {
@@ -655,21 +657,25 @@ class DeliveryController extends ApiController
 
                 $returnItems = $returnSlip->returnItems->keyBy('id');
                 $lines = [];
+                $claimed = [];
 
                 foreach ($data['delivery_items'] as $index => $line) {
                     $returnItem = $this->guardReplacementItem(
                         $returnItems->get($line['return_item_id'] ?? ''),
                         "delivery_items.{$index}.return_item_id",
-                        $delivery->id,
                     );
 
                     $quantity = (float) $line['quantity'];
                     $itemDetail = $returnItem->deliveryItem?->purchaseItem?->itemDetail;
 
+                    $alreadyReplaced = $this->replacedQuantity($returnItem, $delivery->id)
+                        + ($claimed[$returnItem->id] ?? 0.0);
+
                     $this->guardReturnQuantity(
                         $returnItem,
                         $itemDetail?->item?->unit,
                         $quantity,
+                        $alreadyReplaced,
                         "delivery_items.{$index}.quantity",
                     );
 
@@ -678,6 +684,8 @@ class DeliveryController extends ApiController
                         'purchase_item_id' => (int) $returnItem->deliveryItem->purchase_item_id,
                         'quantity' => $quantity,
                     ];
+
+                    $claimed[$returnItem->id] = ($claimed[$returnItem->id] ?? 0.0) + $quantity;
                 }
 
                 $delivery->update([
@@ -727,11 +735,13 @@ class DeliveryController extends ApiController
         /** @var ReturnSlip $returnSlip */
         $returnSlip = ReturnSlip::with([
             'returnItems.deliveryItem.purchaseItem.itemDetail.item',
+            'returnItems.deliveryItems',
         ])
             ->lockForUpdate()
             ->findOrFail($delivery->return_origin_id);
 
         $returnItems = $returnSlip->returnItems->keyBy('id');
+        $claimed = [];
 
         foreach ($lines as $index => $line) {
             $returnItem = $this->guardReplacementItem(
@@ -742,19 +752,26 @@ class DeliveryController extends ApiController
             $quantity = (float) $line['quantity'];
             $itemDetail = $returnItem->deliveryItem?->purchaseItem?->itemDetail;
 
+            $alreadyReplaced = $this->replacedQuantity($returnItem)
+                + ($claimed[$returnItem->id] ?? 0.0);
+
             $this->guardReturnQuantity(
                 $returnItem,
                 $itemDetail?->item?->unit,
                 $quantity,
+                $alreadyReplaced,
                 "delivery_items.{$index}.quantity",
             );
 
-            DeliveryItem::create([
+            $deliveryItem = DeliveryItem::create([
                 'delivery_id' => $delivery->id,
                 'purchase_item_id' => (int) $returnItem->deliveryItem->purchase_item_id,
                 'quantity' => $quantity,
                 'quantity_returned' => 0,
             ]);
+
+            $deliveryItem->replacementReturns()->attach($returnItem->id);
+            $claimed[$returnItem->id] = ($claimed[$returnItem->id] ?? 0.0) + $quantity;
 
             if ($itemDetail) {
                 app(UpdateStock::class)->execute(
@@ -766,12 +783,38 @@ class DeliveryController extends ApiController
                     note: "Replacement received via return slip {$returnSlip->return_number}",
                 );
             }
-
-            $returnItem->update([
-                'replacement_delivery_id' => $delivery->id,
-                'resolution_status' => 'resolved',
-            ]);
         }
+
+        foreach (array_keys($claimed) as $returnItemId) {
+            $this->refreshReturnItemStatus($returnItems->get($returnItemId));
+        }
+    }
+
+    /**
+     * Sum the quantities of every replacement delivery line already linked to
+     * the return item, optionally ignoring the delivery currently being edited.
+     */
+    private function replacedQuantity(ReturnItem $returnItem, ?string $excludeDeliveryId = null): float
+    {
+        return (float) $returnItem->deliveryItems()
+            ->when(
+                $excludeDeliveryId !== null,
+                fn ($query) => $query->where('delivery_items.delivery_id', '!=', $excludeDeliveryId),
+            )
+            ->sum('delivery_items.quantity');
+    }
+
+    /**
+     * A return item is only resolved once the replacement deliveries cover the
+     * full returned quantity; otherwise it stays open for further deliveries.
+     */
+    private function refreshReturnItemStatus(ReturnItem $returnItem): void
+    {
+        $resolved = $this->replacedQuantity($returnItem) >= (float) $returnItem->quantity;
+
+        $returnItem->update([
+            'resolution_status' => $resolved ? 'resolved' : 'processing',
+        ]);
     }
 
     /**
@@ -789,10 +832,41 @@ class DeliveryController extends ApiController
     ): void {
         $existing = DeliveryItem::query()
             ->where('delivery_id', $delivery->id)
-            ->get()
-            ->keyBy(fn (DeliveryItem $line) => (int) $line->purchase_item_id);
+            ->with('replacementReturns')
+            ->get();
 
-        $incoming = collect($lines)->groupBy('purchase_item_id');
+        $oldQuantities = $existing
+            ->groupBy(fn (DeliveryItem $line) => (int) $line->purchase_item_id)
+            ->map(fn ($group) => (float) $group->sum(fn (DeliveryItem $line) => (float) $line->quantity));
+
+        $newQuantities = collect($lines)
+            ->groupBy('purchase_item_id')
+            ->map(fn ($group) => (float) $group->sum(fn (array $line) => $line['quantity']));
+
+        $previouslyLinked = $existing
+            ->flatMap(fn (DeliveryItem $line) => $line->replacementReturns->pluck('id'))
+            ->unique();
+
+        // Rebuild this delivery's lines so each one links to the return item(s)
+        // it now fulfills.
+        foreach ($existing as $line) {
+            $line->replacementReturns()->detach();
+            $line->delete();
+        }
+
+        foreach ($lines as $line) {
+            /** @var ReturnItem $returnItem */
+            $returnItem = $line['return_item'];
+
+            $deliveryItem = DeliveryItem::create([
+                'delivery_id' => $delivery->id,
+                'purchase_item_id' => $line['purchase_item_id'],
+                'quantity' => $line['quantity'],
+                'quantity_returned' => 0,
+            ]);
+
+            $deliveryItem->replacementReturns()->attach($returnItem->id);
+        }
 
         // Item details are resolved from the slip so lines that were removed
         // from the payload can still be restocked backwards.
@@ -800,30 +874,10 @@ class DeliveryController extends ApiController
             fn (ReturnItem $returnItem) => (int) $returnItem->deliveryItem?->purchase_item_id
         )->map(fn (ReturnItem $returnItem) => $returnItem->deliveryItem?->purchaseItem?->itemDetail);
 
-        foreach ($existing->keys()->merge($incoming->keys())->unique() as $purchaseItemId) {
-            $existingLine = $existing->get($purchaseItemId);
-            $incomingGroup = $incoming->get($purchaseItemId);
-
-            $oldQuantity = $existingLine ? (float) $existingLine->quantity : 0.0;
-            $newQuantity = $incomingGroup
-                ? (float) $incomingGroup->sum(fn (array $line) => $line['quantity'])
-                : 0.0;
+        foreach ($oldQuantities->keys()->merge($newQuantities->keys())->unique() as $purchaseItemId) {
+            $oldQuantity = $oldQuantities->get($purchaseItemId, 0.0);
+            $newQuantity = $newQuantities->get($purchaseItemId, 0.0);
             $delta = $newQuantity - $oldQuantity;
-
-            if ($newQuantity <= 0) {
-                $existingLine?->delete();
-            } elseif ($existingLine) {
-                if ($delta != 0.0) {
-                    $existingLine->update(['quantity' => $newQuantity]);
-                }
-            } else {
-                DeliveryItem::create([
-                    'delivery_id' => $delivery->id,
-                    'purchase_item_id' => $purchaseItemId,
-                    'quantity' => $newQuantity,
-                    'quantity_returned' => 0,
-                ]);
-            }
 
             $itemDetail = $itemDetails->get($purchaseItemId);
 
@@ -839,30 +893,21 @@ class DeliveryController extends ApiController
             }
         }
 
-        $submittedIds = collect($lines)->pluck('return_item.id');
+        $affectedIds = $previouslyLinked
+            ->merge(collect($lines)->pluck('return_item.id'))
+            ->unique();
 
-        ReturnItem::query()
-            ->where('replacement_delivery_id', $delivery->id)
-            ->whereNotIn('id', $submittedIds)
-            ->get()
-            ->each(fn (ReturnItem $returnItem) => $returnItem->update([
-                'replacement_delivery_id' => null,
-                'resolution_status' => 'processing',
-            ]));
+        foreach ($affectedIds as $returnItemId) {
+            $returnItem = ReturnItem::find($returnItemId);
 
-        foreach ($lines as $line) {
-            $line['return_item']->update([
-                'replacement_delivery_id' => $delivery->id,
-                'resolution_status' => 'resolved',
-            ]);
+            if ($returnItem) {
+                $this->refreshReturnItemStatus($returnItem);
+            }
         }
     }
 
-    private function guardReplacementItem(
-        ?ReturnItem $returnItem,
-        string $field,
-        ?string $linkedDeliveryId = null
-    ): ReturnItem {
+    private function guardReplacementItem(?ReturnItem $returnItem, string $field): ReturnItem
+    {
         if (! $returnItem) {
             throw new CustomValidationException(
                 $field,
@@ -877,16 +922,6 @@ class DeliveryController extends ApiController
             );
         }
 
-        if (
-            $returnItem->replacement_delivery_id !== null
-            && $returnItem->replacement_delivery_id !== $linkedDeliveryId
-        ) {
-            throw new CustomValidationException(
-                $field,
-                'This item already has a replacement delivery.'
-            );
-        }
-
         return $returnItem;
     }
 
@@ -897,6 +932,7 @@ class DeliveryController extends ApiController
         ReturnItem $returnItem,
         ?string $unit,
         float $quantity,
+        float $alreadyReplaced,
         string $field
     ): void {
         app(ValidateQuantity::class)->execute(
@@ -905,12 +941,12 @@ class DeliveryController extends ApiController
             field: $field,
         );
 
-        $max = (float) $returnItem->quantity;
+        $remaining = (float) $returnItem->quantity - $alreadyReplaced;
 
-        if ($quantity > $max) {
+        if ($quantity > $remaining) {
             throw new CustomValidationException(
                 $field,
-                'The quantity must not exceed the returned quantity '.$max.'.'
+                'The quantity must not exceed the remaining returned quantity '.max($remaining, 0).'.'
             );
         }
     }

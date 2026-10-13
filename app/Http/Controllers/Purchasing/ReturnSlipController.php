@@ -28,7 +28,10 @@ class ReturnSlipController extends ApiController
     public function index(Request $request): JsonResponse
     {
         $search = trim((string) $request->query('search', ''));
-        $query = ReturnSlip::with(['delivery.purchaseOrder.supplier', 'returnItems']);
+        $query = ReturnSlip::with([
+            'delivery.purchaseOrder.supplier',
+            'returnItems.deliveryItems.delivery',
+        ]);
 
         if ($search !== '') {
             $query->where('return_number', 'like', $search.'%');
@@ -54,7 +57,7 @@ class ReturnSlipController extends ApiController
             'delivery.purchaseOrder.supplier',
             'delivery.deliveryItems.purchaseItem.itemDetail.item',
             'returnItems.deliveryItem.purchaseItem.itemDetail.item',
-            'returnItems.replacementDelivery',
+            'returnItems.deliveryItems.delivery',
             'preparedBy',
         ])->find($id);
 
@@ -420,7 +423,7 @@ class ReturnSlipController extends ApiController
         return $slip->fresh([
             'delivery.purchaseOrder.supplier',
             'returnItems.deliveryItem.purchaseItem.itemDetail.item',
-            'returnItems.replacementDelivery',
+            'returnItems.deliveryItems.delivery',
             'preparedBy',
         ]);
     }

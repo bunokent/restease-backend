@@ -7,11 +7,11 @@ use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 #[Fillable([
     'return_slip_id',
     'delivery_item_id',
-    'replacement_delivery_id',
     'quantity',
     'reason',
     'resolution',
@@ -30,9 +30,17 @@ class ReturnItem extends Model
         return $this->belongsTo(DeliveryItem::class);
     }
 
-    public function replacementDelivery(): BelongsTo
+    /**
+     * Replacement delivery lines recorded against this return item.
+     */
+    public function deliveryItems(): BelongsToMany
     {
-        return $this->belongsTo(Delivery::class, 'replacement_delivery_id');
+        return $this->belongsToMany(
+            DeliveryItem::class,
+            'delivery_return_item',
+            'return_item_id',
+            'delivery_item_id',
+        );
     }
 
     public function returnSlip(): BelongsTo
