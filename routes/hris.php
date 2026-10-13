@@ -1,13 +1,14 @@
 <?php
 
+use App\Enums\RoleName;
 use App\Http\Controllers\HRIS\EmployeeController;
 use App\Http\Controllers\HRIS\EmployeeRoleController;
 use App\Http\Controllers\HRIS\RoleController;
 
 /**
- * ★─────── HRIS ───────★
+ * ★─────── HRIS (HR Personnel & Admin) ───────★
  */
-Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
+Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.RoleName::Admin->value])->prefix('employees')->group(function () {
     Route::get('/roles', [EmployeeRoleController::class, 'index']);
     Route::get('/{id}/roles', [EmployeeRoleController::class, 'show']);
     Route::patch('/{id}/roles/edit', [EmployeeRoleController::class, 'update']);
@@ -21,6 +22,7 @@ Route::middleware('auth:sanctum')->prefix('employees')->group(function () {
 /**
  * ★─────── METADATA ROUTES ───────★
  */
-Route::get('/meta/roles', [RoleController::class, 'index']);
-Route::get('/meta/role-permissions', [RoleController::class, 'showRoleWithPermissions']);
-
+Route::middleware(['auth:sanctum'])->group(function () {
+    Route::get('/meta/roles', [RoleController::class, 'index']);
+    Route::get('/meta/role-permissions', [RoleController::class, 'showRoleWithPermissions']);
+});
