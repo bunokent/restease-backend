@@ -1,9 +1,4 @@
 @php
-    $logoPath = public_path('st-william-logo.png');
-    $logo = extension_loaded('gd') && file_exists($logoPath)
-        ? base64_encode(file_get_contents($logoPath))
-        : null;
-
     $fullName = function ($employee) {
         if (! $employee) {
             return '—';
@@ -32,38 +27,43 @@
     <meta charset="utf-8">
     <title>Purchase Order — {{ $purchaseOrder->po_number }}</title>
     <style>
-        @page { margin: 32px 40px 46px 40px; }
+        @page { margin: 48px 50px 54px 50px; }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: 'DejaVu Sans', sans-serif;
             font-size: 11px;
             color: #1f2937;
             line-height: 1.45;
+            padding: 36px 40px;
         }
 
         /* ── Header ── */
         .header { width: 100%; border-collapse: collapse; border-bottom: 2px solid #1a1a2e; padding-bottom: 0; }
         .header td { vertical-align: middle; padding-bottom: 12px; }
-        .header .logo { width: 74px; }
-        .header .logo img { width: 62px; height: auto; }
-        .header .logo .logo-fallback {
-            width: 58px;
-            height: 58px;
-            line-height: 58px;
-            text-align: center;
-            border-radius: 50%;
-            background: #1a1a2e;
-            color: #ffffff;
-            font-size: 20px;
-            font-weight: bold;
-            letter-spacing: 1px;
+        .header .logo { width: 74px; vertical-align: middle; }
+        .header .logo table {
+            width: 56px;
+            height: 56px;
+            background-color: #1a1a2e;
+            border-radius: 28px;
+            border-collapse: collapse;
+            margin: auto;
         }
-        .header .company { padding-left: 4px; }
+        .header .logo td {
+            text-align: center;
+            vertical-align: middle;
+            color: #ffffff;
+            font-size: 17px;
+            font-weight: bold;
+            letter-spacing: 0.5px;
+            padding: 8px 0 0 0;
+        }
+        .header .company { padding-left: 4px; vertical-align: middle; }
         .header .company .name {
             font-size: 20px;
             font-weight: bold;
             color: #1a1a2e;
-            letter-spacing: 1.2px;
+            letter-spacing: 0.3px;
             line-height: 1.15;
         }
         .header .company .tagline {
@@ -236,15 +236,15 @@
 <table class="header">
     <tr>
         <td class="logo">
-            @if ($logo)
-                <img src="data:image/png;base64,{{ $logo }}" alt="St. William Funeral Homes">
-            @else
-                <div class="logo-fallback">SW</div>
-            @endif
+            <table>
+                <tr>
+                    <td>SW</td>
+                </tr>
+            </table>
         </td>
         <td class="company">
             <div class="name">ST. WILLIAM FUNERAL HOMES</div>
-            <div class="tagline">Restease Management System</div>
+            <div class="tagline">Restease ERP Management System</div>
             <div class="contact">
                 Osmeña Avenue, Poblacion Dalaguete, Cebu &nbsp;·&nbsp; (032) 420-8689
             </div>
