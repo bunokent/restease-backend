@@ -19,6 +19,7 @@ use App\Models\PurchaseOrder;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\Supplier;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Auth;
@@ -529,6 +530,34 @@ class PurchaseOrderController extends ApiController
         }
 
         return response()->file(Storage::disk('local')->path($path));
+    }
+
+    public function downloadPdf(string $id)
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::with([
+            'purchaseItems.itemDetail.item',
+            'preparedBy',
+            'approvedBy',
+            'supplier',
+        ])->find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        if (! in_array($purchaseOrder->status, ['approved', 'partially_delivered', 'completed'], true)) {
+            return $this->badRequest('Only approved purchase orders can be downloaded.');
+        }
+
+        $pdf = Pdf::loadView('pdfs.purchase-order', [
+            'purchaseOrder' => $purchaseOrder,
+        ])->setPaper('a4', 'portrait');
+
+        return $pdf->download("{$purchaseOrder->po_number}.pdf");
     }
 
     public function bulkCreateIndex(HttpRequest $request): JsonResponse
