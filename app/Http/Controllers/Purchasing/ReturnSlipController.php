@@ -16,6 +16,7 @@ use App\Models\Delivery;
 use App\Models\DeliveryItem;
 use App\Models\ReturnItem;
 use App\Models\ReturnSlip;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,7 +29,10 @@ class ReturnSlipController extends ApiController
     public function index(Request $request): JsonResponse
     {
         $search = trim((string) $request->query('search', ''));
-        $query = ReturnSlip::with(['delivery.purchaseOrder.supplier', 'returnItems']);
+        $query = ReturnSlip::with([
+            'delivery.purchaseOrder.supplier',
+            'returnItems.deliveryItems.delivery',
+        ]);
 
         if ($search !== '') {
             $query->where('return_number', 'like', $search.'%');
@@ -54,13 +58,36 @@ class ReturnSlipController extends ApiController
             'delivery.purchaseOrder.supplier',
             'delivery.deliveryItems.purchaseItem.itemDetail.item',
             'returnItems.deliveryItem.purchaseItem.itemDetail.item',
-            'returnItems.replacementDelivery',
+            'returnItems.deliveryItems.delivery',
             'preparedBy',
         ])->find($id);
 
         return $slip
             ? $this->ok('Return slip fetched successfully.', $slip)
             : $this->notFound('Return slip not found.');
+    }
+
+    public function downloadPdf(string $id)
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid return slip id');
+        }
+
+        $returnSlip = ReturnSlip::with([
+            'delivery.purchaseOrder.supplier',
+            'returnItems.deliveryItem.purchaseItem.itemDetail.item',
+            'preparedBy',
+        ])->find($id);
+
+        if (! $returnSlip) {
+            return $this->notFound('Return slip not found.');
+        }
+
+        $pdf = Pdf::loadView('pdfs.return-slip', [
+            'returnSlip' => $returnSlip,
+        ])->setPaper('a4', 'portrait');
+
+        return $pdf->download("{$returnSlip->return_number}.pdf");
     }
 
     public function create(CreateReturnSlipRequest $request): JsonResponse
@@ -420,7 +447,7 @@ class ReturnSlipController extends ApiController
         return $slip->fresh([
             'delivery.purchaseOrder.supplier',
             'returnItems.deliveryItem.purchaseItem.itemDetail.item',
-            'returnItems.replacementDelivery',
+            'returnItems.deliveryItems.delivery',
             'preparedBy',
         ]);
     }

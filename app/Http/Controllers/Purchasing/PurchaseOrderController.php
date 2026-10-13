@@ -19,6 +19,7 @@ use App\Models\PurchaseOrder;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\Supplier;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Auth;
@@ -160,11 +161,13 @@ class PurchaseOrderController extends ApiController
                 $purchaseOrder->update([
                     'supplier_id' => $data['supplier_id'],
                     'sub_total' => $data['sub_total'],
-                    'total' => $data['total'],
+                    'total' => $data['sub_total'] + $data['tax_amount'] + ($data['shipping_charge'] ?? 0),
                     'tax_percentage' => $data['tax_percentage'],
                     'tax_amount' => $data['tax_amount'],
-                    'mode_of_payment' => $data['mode_of_payment'],
-                    'due_date' => $data['due_date'] ?? null,
+                    'shipping_charge' => $data['shipping_charge'] ?? 0,
+                    'payment_method' => $data['payment_method'],
+                    'payment_terms' => $data['payment_terms'],
+                    'needed_at' => $data['needed_at'] ?? null,
                 ]);
 
                 // ── 1. Removed items ──
@@ -481,6 +484,7 @@ class PurchaseOrderController extends ApiController
 
                 $purchaseOrder->update([
                     'status' => 'completed',
+                    'completed_at' => now(),
                     'receipt_number' => $data['receipt_number'],
                 ]);
             });
@@ -526,6 +530,34 @@ class PurchaseOrderController extends ApiController
         }
 
         return response()->file(Storage::disk('local')->path($path));
+    }
+
+    public function downloadPdf(string $id)
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::with([
+            'purchaseItems.itemDetail.item',
+            'preparedBy',
+            'approvedBy',
+            'supplier',
+        ])->find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        if (! in_array($purchaseOrder->status, ['approved', 'partially_delivered', 'completed'], true)) {
+            return $this->badRequest('Only approved purchase orders can be downloaded.');
+        }
+
+        $pdf = Pdf::loadView('pdfs.purchase-order', [
+            'purchaseOrder' => $purchaseOrder,
+        ])->setPaper('a4', 'portrait');
+
+        return $pdf->download("{$purchaseOrder->po_number}.pdf");
     }
 
     public function bulkCreateIndex(HttpRequest $request): JsonResponse
@@ -612,7 +644,10 @@ class PurchaseOrderController extends ApiController
             return $this->notFound('Purchase Order not found');
         }
 
-        $purchaseOrder->update(['status' => 'pending']);
+        $purchaseOrder->update([
+            'status' => 'pending',
+            'completed_at' => null,
+        ]);
 
         return $this->ok('Purchase order marked as pending successfully.');
     }

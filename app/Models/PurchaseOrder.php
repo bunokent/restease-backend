@@ -19,12 +19,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'total',
     'tax_percentage',
     'tax_amount',
-    'mode_of_payment',
+    'shipping_charge',
+    'payment_method',
+    'payment_terms',
     'status',
+    'completed_at',
     'remarks',
     'declined_reason',
     'receipt_number',
-    'due_date',
+    'needed_at',
     'created_at',
 ])]
 #[WithoutTimestamps]
@@ -66,7 +69,8 @@ class PurchaseOrder extends Model
     protected function casts(): array
     {
         return [
-            'due_date' => 'date',
+            'needed_at' => 'date',
+            'completed_at' => 'datetime',
             'po_date' => 'date',
             'created_at' => 'datetime',
         ];

@@ -30,8 +30,10 @@ class ConvertToPORequest extends FormRequest
             'purchase_orders.*.total' => ['required', 'numeric', 'min:0'],
             'purchase_orders.*.tax_percentage' => ['required', 'numeric', 'min:0', 'max:100'],
             'purchase_orders.*.tax_amount' => ['required', 'numeric', 'min:0'],
-            'purchase_orders.*.mode_of_payment' => ['required', 'in:cash,credit,cod'],
-            'purchase_orders.*.due_date' => ['nullable', 'date', 'date_format:Y-m-d'],
+            'purchase_orders.*.payment_method' => ['required', 'in:cash,cheque'],
+            'purchase_orders.*.payment_terms' => ['required', 'in:cod,credit'],
+            'purchase_orders.*.needed_at' => ['nullable', 'date', 'date_format:Y-m-d'],
+            'purchase_orders.*.shipping_charge' => ['nullable', 'numeric', 'min:0'],
             'purchase_orders.*.status' => ['required', 'in:draft,pending'],
 
             'purchase_orders.*.purchase_items' => ['required', 'array', 'min:1'],
