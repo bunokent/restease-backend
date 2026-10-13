@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\RoleName;
 use App\Http\Controllers\Purchasing\DeliveryController;
 use App\Http\Controllers\Purchasing\POCreationController;
 use App\Http\Controllers\Purchasing\PurchaseOrderController;
@@ -8,10 +9,12 @@ use App\Http\Controllers\Purchasing\ReturnSlipController;
 use App\Http\Controllers\Purchasing\SupplierController;
 use App\Http\Controllers\Purchasing\SupplierItemController;
 
+$pcAdminMiddleware = 'auth:sanctum,role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value;
+
 /**
- * ★─────── Purchasing ───────★
+ * ★─────── Purchasing (Property Custodian & Admin) ───────★
  */
-Route::middleware('auth:sanctum')->prefix('suppliers')->group(function () {
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('suppliers')->group(function () {
     Route::get('/', [SupplierController::class, 'index']);
     Route::post('/create', [SupplierController::class, 'create']);
     Route::get('/{id}', [SupplierController::class, 'show']);
@@ -27,7 +30,7 @@ Route::middleware('auth:sanctum')->prefix('suppliers')->group(function () {
     Route::delete('/{id}/items/{supplier_item_id}', [SupplierItemController::class, 'destroy']);
 });
 
-Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () {
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('purchase-orders')->group(function () {
     Route::get('/', [PurchaseOrderController::class, 'index']);
     Route::get('/create', [PurchaseOrderController::class, 'createIndex']);
     Route::post('/create', [POCreationController::class, 'create']);
@@ -48,7 +51,7 @@ Route::middleware('auth:sanctum')->prefix('purchase-orders')->group(function () 
     Route::patch('/{id}/mark-pending', [PurchaseOrderController::class, 'markAsPending']);
 });
 
-Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function () {
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('purchase-requests')->group(function () {
     Route::get('/', [PurchaseRequestController::class, 'index']);
     Route::get('/pending', [PurchaseRequestController::class, 'getPendingRequests']);
     Route::get('/pending-count', [PurchaseRequestController::class, 'countPendingRequests']);
@@ -57,7 +60,7 @@ Route::middleware('auth:sanctum')->prefix('purchase-requests')->group(function (
     Route::get('/{id}', [PurchaseRequestController::class, 'show']);
 });
 
-Route::middleware('auth:sanctum')->prefix('deliveries')->group(function () {
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('deliveries')->group(function () {
     Route::get('/', [DeliveryController::class, 'index']);
     Route::get('/get-ids', [DeliveryController::class, 'getDeliveriesId']);
     Route::get('/pending-returns-count', [DeliveryController::class, 'getPendingDeliveryReturnsCount']);
@@ -71,7 +74,7 @@ Route::middleware('auth:sanctum')->prefix('deliveries')->group(function () {
     Route::get('/{id}/return/update', [DeliveryController::class, 'updateReturnDeliveryIndex']);
 });
 
-Route::middleware('auth:sanctum')->prefix('return-slips')->group(function () {
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('return-slips')->group(function () {
     Route::get('/', [ReturnSlipController::class, 'index']);
     Route::post('/create', [ReturnSlipController::class, 'create']);
     Route::get('/create', [ReturnSlipController::class, 'createIndex']);

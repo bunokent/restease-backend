@@ -66,7 +66,22 @@ class PurchaseRequestController extends ApiController
             fn ($purchaseRequest) => (new RequestResource($purchaseRequest))->resolve()
         );
 
-        return $this->ok('Purchase Requests fetched successfully.', $requests);
+        // ── Stats ─────────────────────────────────────────────────────────
+        $stats = [
+            'total' => Request::count(),
+            'pending' => Request::where('status', 'pending')->count(),
+            'approved' => Request::where('status', 'approved')->count(),
+            'completed' => Request::where('status', 'completed')->count(),
+            'this_month' => Request::whereBetween('created_at', [
+                now()->startOfMonth(), now()->endOfMonth(),
+            ])->count(),
+        ];
+        // ──────────────────────────────────────────────────────────────────
+
+        return $this->ok('Purchase Requests fetched successfully.', [
+            ...$requests->toArray(),
+            'stats' => $stats,
+        ]);
     }
 
     public function show(string $id): JsonResponse

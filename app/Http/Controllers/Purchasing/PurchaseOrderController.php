@@ -63,7 +63,22 @@ class PurchaseOrderController extends ApiController
 
         $purchaseOrders->setPath(config('app.frontend_url').'/'.$role.'/purchase-orders');
 
-        return $this->ok('Purchase Orders fetched successfully.', $purchaseOrders);
+        // ── Stats ─────────────────────────────────────────────────────────
+        $stats = [
+            'total' => PurchaseOrder::count(),
+            'pending' => PurchaseOrder::where('status', 'pending')->count(),
+            'approved' => PurchaseOrder::where('status', 'approved')->count(),
+            'completed' => PurchaseOrder::where('status', 'completed')->count(),
+            'this_month' => PurchaseOrder::whereBetween('created_at', [
+                now()->startOfMonth(), now()->endOfMonth(),
+            ])->count(),
+        ];
+        // ──────────────────────────────────────────────────────────────────
+
+        return $this->ok('Purchase Orders fetched successfully.', [
+            ...$purchaseOrders->toArray(),
+            'stats' => $stats,
+        ]);
     }
 
     public function show(string $id): JsonResponse

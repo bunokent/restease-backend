@@ -7,16 +7,52 @@ use App\Http\Requests\Purchasing\CreateSupplierRequest;
 use App\Http\Requests\Purchasing\UpdateSupplierRequest;
 use App\Http\Resources\SupplierResource;
 use App\Models\Supplier;
+use App\Models\SupplierItem;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 class SupplierController extends ApiController
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $supplier = Supplier::withCount('itemDetails')->orderBy('name', 'asc')->get();
+        $search = trim((string) $request->query('search', ''));
+        $status = $request->query('status', 'all');
 
-        return $this->ok('Supplier fetched successfully', SupplierResource::collection($supplier));
+        $validStatus = ['all', 'active', 'inactive'];
+        if (! in_array($status, $validStatus)) {
+            $status = 'all';
+        }
+
+        $query = Supplier::withCount(['itemDetails', 'purchaseOrders'])->orderBy('name', 'asc');
+
+        if ($status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        if ($search !== '') {
+            $query->whereRaw('LOWER(name) LIKE ?', [strtolower($search).'%']);
+        }
+
+        $suppliers = $query->paginate(8);
+        $suppliers->setPath(config('app.frontend_url').'/suppliers');
+        $suppliers->getCollection()->transform(
+            fn ($supplier) => (new SupplierResource($supplier))->resolve()
+        );
+
+        // ── Stats ─────────────────────────────────────────────────────────
+        $stats = [
+            'total' => Supplier::count(),
+            'active' => Supplier::where('status', 'active')->count(),
+            'inactive' => Supplier::where('status', 'inactive')->count(),
+            'total_items' => SupplierItem::count(),
+        ];
+        // ──────────────────────────────────────────────────────────────────
+
+        return $this->ok('Supplier fetched successfully', [
+            ...$suppliers->toArray(),
+            'stats' => $stats,
+        ]);
     }
 
     public function show(string $id): JsonResponse
@@ -116,6 +152,10 @@ class SupplierController extends ApiController
 
         if (! $supplier) {
             return $this->notFound('Supplier does not exists.');
+        }
+
+        if ($supplier->purchaseOrders()->exists()) {
+            return $this->badRequest('This supplier cannot be deleted because it is linked to one or more purchase orders.');
         }
 
         $supplier->delete();

@@ -14,4 +14,21 @@ enum RoleName: string
     case Driver = 'driver';
     case Rider = 'rider';
     case Client = 'client';
+
+    public function displayName(): string
+    {
+        return match ($this) {
+            self::Admin => 'Admin',
+            self::HRPersonnel => 'HR Personnel',
+            self::Frontdesk => 'Frontdesk',
+            self::PropertyCustodian => 'Property Custodian',
+            self::Carpenter => 'Carpenter',
+            self::Painter => 'Painter',
+            self::Designer => 'Designer',
+            self::Driver => 'Driver',
+            self::Rider => 'Rider',
+            self::Client => 'Client',
+            default => null,
+        };
+    }
 }

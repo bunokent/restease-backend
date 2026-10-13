@@ -23,10 +23,10 @@ class EditEmployeeRoleRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'roles' => ['required', 'array'],
+            'roles' => ['required', 'array', 'min:1'],
             'roles.*' => ['integer', 'exists:roles,id'],
-            'permissions' => ['array'],
-            'permissions.*' => ['integer', 'exists:permissions,id']
+            'permissions' => ['required', 'array', 'min:1'],
+            'permissions.*' => ['integer', 'exists:permissions,id'],
         ];
     }
 }

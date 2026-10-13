@@ -9,7 +9,10 @@ use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['name', 'created_at'])]
+#[Fillable([
+    'name',
+    'display_name',
+])]
 #[WithoutTimestamps()]
 class Role extends Model
 {

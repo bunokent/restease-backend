@@ -15,6 +15,7 @@ use App\Models\Role;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -26,16 +27,18 @@ class EmployeeController extends ApiController
     /**
      * Get All Employees (Admin & HR)
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         $user = Auth::user();
         if (! $user->hasRoleName(RoleName::Admin->value) && ! $user->hasRoleName(RoleName::HRPersonnel->value)) {
             return $this->unauthorized();
         }
 
-        $query = Employee::with(['user']);
+        $search = trim((string) $request->query('search', ''));
+
+        $base = Employee::query();
         if ($user->hasRoleName(RoleName::HRPersonnel->value)) {
-            $query->whereHas('user', function ($builder) {
+            $base->whereHas('user', function ($builder) {
                 $builder->whereDoesntHave('roles', function ($roleBuilder) {
                     $roleBuilder->whereIn('name', [
                         RoleName::Admin->value,
@@ -45,12 +48,31 @@ class EmployeeController extends ApiController
             });
         }
 
-        $employees = $query->orderBy('l_name')->get();
+        // ── Stats ─────────────────────────────────────────────────────────
+        $stats = [
+            'total' => (clone $base)->count(),
+            'active' => (clone $base)->where('employment_status', 'active')->count(),
+            'resigned' => (clone $base)->where('employment_status', 'resigned')->count(),
+            'terminated' => (clone $base)->where('employment_status', 'terminated')->count(),
+        ];
+        // ──────────────────────────────────────────────────────────────────
 
-        return $this->ok(
-            'Employees data fetched successfully.',
-            EmployeeResource::collection($employees)
+        $query = (clone $base)->with('user')->orderBy('l_name');
+
+        if ($search !== '') {
+            $query->whereRaw('LOWER(f_name) LIKE ?', [strtolower($search).'%']);
+        }
+
+        $employees = $query->paginate(8);
+        $employees->setPath(config('app.frontend_url').'/employees');
+        $employees->getCollection()->transform(
+            fn ($employee) => (new EmployeeResource($employee))->resolve()
         );
+
+        return $this->ok('Employees fetched successfully.', [
+            ...$employees->toArray(),
+            'stats' => $stats,
+        ]);
     }
 
     /**

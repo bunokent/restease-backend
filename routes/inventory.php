@@ -1,9 +1,10 @@
 <?php
 
+use App\Enums\RoleName;
 use App\Http\Controllers\Inventory\CasketInventoryController;
 use App\Http\Controllers\Inventory\ItemInventoryController;
 
-Route::middleware('auth:sanctum')->prefix('inventory')->group(function () {
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('inventory')->group(function () {
     Route::prefix('items')->group(function () {
         Route::get('/', [ItemInventoryController::class, 'index']);
         Route::get('/low-stock-count', [ItemInventoryController::class, 'countLowStockItems']);

@@ -1,0 +1,16 @@
+<?php
+
+namespace App\Enums;
+
+enum PropertyCustodianPermission: string
+{
+    case CAN_MANAGE_SUPPLIERS = 'can.manage.suppliers';
+    case CAN_REVIEW_REQUEST = 'can.review.request';
+    case CAN_MANAGE_TRANSPORTS = 'can.manage.transports';
+    case CAN_REVIEW_PURCHASE_ORDERS = 'can.review.purchase.orders';
+    case CAN_MANAGE_ITEM_INVENTORY = 'can.manage.item.inventory';
+    case CAN_MANAGE_CASKET_INVENTORY = 'can.manage.casket.inventory';
+    case CAN_MANAGE_DELIVERIES = 'can.manage.deliveries';
+    case CAN_MANAGE_RETURNS = 'can.manage.returns';
+    case CAN_VIEW_ANNOUNCEMENTS = 'can.view.announcements';
+}

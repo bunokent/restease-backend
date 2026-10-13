@@ -18,6 +18,7 @@ class UserResource extends JsonResource
             'id' => $this->id,
             'email' => $this->email,
             'active_role' => $this->active_role,
+            'email_verified_at' => $this->email_verified_at,
 
             // relationship
             'employee' => $this->whenLoaded('employee', fn () => new EmployeeResource($this->employee)),

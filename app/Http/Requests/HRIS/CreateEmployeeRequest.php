@@ -33,9 +33,9 @@ class CreateEmployeeRequest extends FormRequest
             'civil_status' => ['required', 'string', Rule::in(['single', 'married', 'widowed', 'separated'])],
             'contact_number' => ['required', 'string', 'phone:PH'],
             'address' => ['required', 'string', 'max:255'],
-            'roles' => ['required', 'array'],
+            'roles' => ['required', 'array', 'min:1'],
             'roles.*' => ['integer', 'exists:roles,id'],
-            'permissions' => ['array'],
+            'permissions' => ['required', 'array', 'min:1'],
             'permissions.*' => ['integer', 'exists:permissions,id'],
         ];
     }
