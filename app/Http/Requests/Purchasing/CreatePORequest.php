@@ -28,9 +28,11 @@ class CreatePORequest extends FormRequest
             'purchase_orders.*.id' => ['nullable', 'exists:purchase_orders,id'],
             'purchase_orders.*.supplier_id' => ['required', 'exists:suppliers,id'],
             'purchase_orders.*.status' => ['nullable', 'in:draft,pending'],
-            'purchase_orders.*.mode_of_payment' => ['required', 'in:cash,credit,cod'],
-            'purchase_orders.*.due_date' => ['nullable', 'date', 'date_format:Y-m-d'],
+            'purchase_orders.*.payment_method' => ['required', 'in:cash,cheque'],
+            'purchase_orders.*.payment_terms' => ['required', 'in:cod,credit'],
+            'purchase_orders.*.needed_at' => ['nullable', 'date', 'date_format:Y-m-d'],
             'purchase_orders.*.tax_percentage' => ['required', 'numeric', 'min:0', 'max:100'],
+            'purchase_orders.*.shipping_charge' => ['nullable', 'numeric', 'min:0'],
             'purchase_orders.*.remarks' => ['nullable', 'string', 'max:500'],
 
             'purchase_orders.*.purchase_items' => ['required', 'array', 'min:1'],

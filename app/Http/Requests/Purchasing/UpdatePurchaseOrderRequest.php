@@ -30,8 +30,10 @@ class UpdatePurchaseOrderRequest extends FormRequest
             'total' => ['required', 'numeric', 'min:0'],
             'tax_percentage' => ['required', 'numeric', 'min:0', 'max:100'],
             'tax_amount' => ['required', 'numeric', 'min:0'],
-            'mode_of_payment' => ['required', Rule::in(['cash', 'credit', 'cod'])],
-            'due_date' => ['nullable', 'date'],
+            'payment_method' => ['required', Rule::in(['cash', 'cheque'])],
+            'payment_terms' => ['required', Rule::in(['cod', 'credit'])],
+            'needed_at' => ['nullable', 'date'],
+            'shipping_charge' => ['nullable', 'numeric', 'min:0'],
 
             // ── Purchase items ──
             'purchase_items' => ['required', 'array', 'min:1'],

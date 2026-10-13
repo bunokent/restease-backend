@@ -44,7 +44,6 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('return_slip_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('delivery_item_id')->constrained()->cascadeOnDelete();
-            $table->foreignUuid('replacement_delivery_id')->nullable()->constrained('deliveries')->cascadeOnDelete();
 
             $table->decimal('quantity');
             $table->string('reason');
@@ -54,6 +53,13 @@ return new class extends Migration
             $table->decimal('refunded_amount')->nullable();
             $table->timestamp('refunded_at')->nullable();
         });
+
+        Schema::create('delivery_return_item', function (Blueprint $table) {
+            $table->foreignUuid('delivery_item_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('return_item_id')->constrained()->cascadeOnDelete();
+
+            $table->primary(['delivery_item_id', 'return_item_id']);
+        });
     }
 
     /**
@@ -61,6 +67,7 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::dropIfExists('delivery_return_item');
         Schema::dropIfExists('return_items');
         Schema::dropIfExists('return_slips');
         Schema::dropIfExists('delivery_items');

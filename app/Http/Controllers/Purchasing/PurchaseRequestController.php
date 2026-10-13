@@ -191,8 +191,10 @@ class PurchaseRequestController extends ApiController
                                 'total' => 0,
                                 'tax_percentage' => $po['tax_percentage'],
                                 'tax_amount' => 0,
-                                'mode_of_payment' => $po['mode_of_payment'],
-                                'due_date' => $po['due_date'] ?? null,
+                                'shipping_charge' => $po['shipping_charge'] ?? 0,
+                                'payment_method' => $po['payment_method'],
+                                'payment_terms' => $po['payment_terms'],
+                                'needed_at' => $po['needed_at'] ?? null,
                                 'status' => $po['status'] ?? 'pending',
                             ]);
                         }
@@ -276,11 +278,12 @@ class PurchaseRequestController extends ApiController
                         $orderSubtotal = (float) $purchaseOrder->purchaseItems()->sum('total');
                         $taxPercentage = (float) $purchaseOrder->tax_percentage;
                         $taxAmount = $orderSubtotal * ($taxPercentage / 100);
+                        $shippingCharge = (float) $purchaseOrder->shipping_charge;
 
                         $purchaseOrder->update([
                             'sub_total' => $orderSubtotal,
                             'tax_amount' => $taxAmount,
-                            'total' => $orderSubtotal + $taxAmount,
+                            'total' => $orderSubtotal + $taxAmount + $shippingCharge,
                         ]);
                     }
                 }

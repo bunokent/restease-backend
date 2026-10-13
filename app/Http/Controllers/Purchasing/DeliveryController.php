@@ -236,7 +236,10 @@ class DeliveryController extends ApiController
                 });
 
                 if ($allDelivered) {
-                    $purchaseOrder->update(['status' => 'completed']);
+                    $purchaseOrder->update([
+                        'status' => 'completed',
+                        'completed_at' => $purchaseOrder->completed_at ?? now(),
+                    ]);
                 }
 
                 return $delivery->load([
@@ -590,9 +593,15 @@ class DeliveryController extends ApiController
                 });
 
                 if ($allDelivered) {
-                    $purchaseOrder->update(['status' => 'completed']);
+                    $purchaseOrder->update([
+                        'status' => 'completed',
+                        'completed_at' => $purchaseOrder->completed_at ?? now(),
+                    ]);
                 } elseif ($purchaseOrder->status === 'completed') {
-                    $purchaseOrder->update(['status' => 'approved']);
+                    $purchaseOrder->update([
+                        'status' => 'approved',
+                        'completed_at' => null,
+                    ]);
                 }
 
                 $purchaseOrder->load('purchaseItems.itemDetail');
