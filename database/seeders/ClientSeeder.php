@@ -6,6 +6,7 @@ use App\Models\Beneficiary;
 use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\ClientPackageDetail;
+use App\Models\PaymentInvoice;
 use App\Models\Role;
 use App\Models\ServicePackage;
 use App\Models\User;
@@ -80,7 +81,7 @@ class ClientSeeder extends Seeder
         // 4. Set active_role
         $user->update(['active_role' => 'client']);
 
-        // 5. Create Client
+        // 5. Create Client — always active
         $client = Client::create([
             'id' => Str::uuid(),
             'user_id' => $user->id,
@@ -93,27 +94,20 @@ class ClientSeeder extends Seeder
             'contact_number' => '+639'.fake()->numerify('#########'),
             'email' => $email,
             'civil_status' => fake()->randomElement(['single', 'married', 'widowed']),
-            'status' => fake()->randomElement(['active', 'active', 'active', 'inactive', 'deceased']),
+            'status' => 'active',
         ]);
 
-        // 6. Pick a random service package
+        // 6. Pick a random service package — quantity is always 1
         $servicePackage = $servicePackages->random();
-        $quantity = fake()->numberBetween(1, 2);
-        $totalAmount = $servicePackage->price * $quantity;
+        $quantity = 1;
+        $totalAmount = $servicePackage->price;
 
         // 7. Create ClientPackage
         $clientPackage = ClientPackage::create([
             'client_id' => $client->id,
             'service_package_id' => $servicePackage->id,
             'quantity' => $quantity,
-            'status' => fake()->randomElement([
-                'active',
-                'active',
-                'used',
-                'ready_for_use',
-                'subject_for_approval',
-                'suspended',
-            ]),
+            'status' => 'active',
         ]);
 
         // 8. Payment parameters
@@ -137,15 +131,19 @@ class ClientSeeder extends Seeder
             'total_amount' => $totalAmount,
             'payment_amount' => $amountPerPayment,
             'payment_frequency' => $paymentFrequency,
-            'payment_status' => fake()->randomElement(['pending', 'partial', 'fully_paid']),
-            'service_status' => fake()->randomElement(['pending', 'ongoing', 'completed']),
+            'payment_status' => 'pending',
+            'service_status' => 'pending',
             'service_start_date' => $paymentStartDate,
             'service_end_date' => Carbon::parse($paymentStartDate)->addYear()->toDateString(),
             'payment_start_date' => $paymentStartDate,
             'payment_end_date' => $paymentEndDate,
         ]);
 
-        // 10. Create a single beneficiary
+        // 10. Generate the full payment schedule for this package
+        //     (mirrors the controller's createClient behaviour)
+        $this->generateInvoicesForDetail($clientPackageDetail);
+
+        // 11. Create a single beneficiary
         Beneficiary::create([
             'client_package_detail_id' => $clientPackageDetail->id,
             'name' => fake()->name(),
@@ -197,5 +195,100 @@ class ClientSeeder extends Seeder
         }
 
         return [$amountPerPayment, $paymentEndDate];
+    }
+
+    private function generateInvoicesForDetail(
+        ClientPackageDetail $detail,
+        int $paidOffset = 0,
+        ?int $remainingCount = null
+    ): void {
+        $total = (float) $detail->total_amount;
+        $frequency = $detail->payment_frequency;
+        $term = (int) ($detail->installment_term ?? 1);
+        $startDate = \Carbon\Carbon::parse($detail->payment_start_date);
+
+        // One-time payment → single invoice
+        if ($frequency === 'one_time_payment') {
+            PaymentInvoice::create([
+                'client_package_detail_id' => $detail->id,
+                'inv_number' => $this->nextInvoiceNumber(),
+                'installment_number' => 1,
+                'amount_due' => $total,
+                'amount_paid' => 0,
+                'status' => 'pending',
+                'payment_method' => 'cash',
+                'notes' => 'Full payment — one-time.',
+            ]);
+
+            return;
+        }
+
+        $totalCount = $this->calculateTotalInstallments($frequency, $term);
+        $count = $remainingCount ?? ($totalCount - $paidOffset);
+
+        if ($count <= 0) {
+            return;
+        }
+
+        // Per-period amount = the original payment_amount (e.g. ₱1250).
+        // Fallback to total/totalCount if payment_amount is null.
+        $perInvoice = (float) ($detail->payment_amount
+            ?? round($total / max(1, $totalCount), 2));
+
+        // How much principal is still owed on THIS detail?
+        // = total_amount  −  sum of paid invoices already on this detail
+        //   (for a brand-new detail, paid invoices = 0, so this = total_amount)
+        $alreadyPaid = (float) $detail->paymentInvoices()->sum('amount_paid');
+        $remainingPrincipal = round($total - $alreadyPaid, 2);
+
+        $allocated = 0.0;
+
+        for ($i = 1; $i <= $count; $i++) {
+            $isLast = $i === $count;
+
+            // Last invoice absorbs rounding so invoices sum exactly to remainingPrincipal
+            $due = $isLast
+                ? round($remainingPrincipal - $allocated, 2)
+                : $perInvoice;
+
+            $allocated += $due;
+
+            // Real installment number continues from where the previous plan left off
+            $installmentNumber = $paidOffset + $i;
+
+            // Due date advances per frequency, relative to the new payment start date
+            $dueDate = match ($frequency) {
+                'monthly' => $startDate->copy()->addMonths($i - 1),
+                'quarterly' => $startDate->copy()->addMonths(($i - 1) * 3),
+                'annually' => $startDate->copy()->addYears($i - 1),
+                default => $startDate->copy(),
+            };
+
+            PaymentInvoice::create([
+                'client_package_detail_id' => $detail->id,
+                'inv_number' => $this->nextInvoiceNumber(),
+                'installment_number' => $installmentNumber,
+                'amount_due' => $due,
+                'amount_paid' => 0,
+                'status' => 'pending',
+                'notes' => "Installment {$installmentNumber} of {$totalCount} — due {$dueDate->toDateString()}",
+            ]);
+        }
+    }
+
+    private function nextInvoiceNumber(): string
+    {
+        return 'INVO-'.now()->format('Ymd').'-'.strtoupper(Str::random(6));
+    }
+
+    private function calculateTotalInstallments(string $modeOfPayment, int $termInYears): int
+    {
+        return match ($modeOfPayment) {
+            'monthly' => $termInYears * 12,
+            'quarterly' => $termInYears * 4,
+            'annually' => $termInYears,
+            'one_time_payment' => 1,
+            default => 1,
+        };
     }
 }
