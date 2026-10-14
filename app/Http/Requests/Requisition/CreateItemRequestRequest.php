@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Requisition;
 
+use App\Models\Item;
+use App\Models\ItemDetail;
 use Illuminate\Foundation\Http\FormRequest;
 
 class CreateItemRequestRequest extends FormRequest
@@ -108,5 +110,74 @@ class CreateItemRequestRequest extends FormRequest
             'items.*.image.mimes' => 'The image must be a file of type: jpg, jpeg, png.',
             'items.*.image.max' => 'The image must not be greater than 5MB.',
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            $items = $this->input('items', []);
+            $seenNames = [];   // ★ track names claimed in this request
+            $seenDescs = [];   // existing
+
+            foreach ($items as $index => $item) {
+                $isNewItem = filter_var($item['is_new_item'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+                // ---- New item name uniqueness ----
+                if ($isNewItem && ! empty($item['item_name'])) {
+                    $name = trim($item['item_name']);
+                    $key = mb_strtolower($name);
+
+                    if (isset($seenNames[$key])) {
+                        $validator->errors()->add(
+                            "items.{$index}.item_name",
+                            'This item name is already used by item #'.($seenNames[$key] + 1).'.'
+                        );
+                    } else {
+                        $seenNames[$key] = $index;
+
+                        $exists = Item::query()
+                            ->whereRaw('LOWER(name) = ?', [$key])
+                            ->exists();
+
+                        if ($exists) {
+                            $validator->errors()->add(
+                                "items.{$index}.item_name",
+                                'This item name already exists.'
+                            );
+                        }
+                    }
+                }
+
+                // ---- Existing description uniqueness check ----
+                $isNewDetail = empty($item['item_detail_id'])
+                    && ! empty($item['item_detail_description']);
+
+                if ($isNewDetail) {
+                    $desc = trim($item['item_detail_description']);
+                    $dkey = mb_strtolower($desc);
+
+                    if (isset($seenDescs[$dkey])) {
+                        $validator->errors()->add(
+                            "items.{$index}.item_detail_description",
+                            'This description is already used by item #'.($seenDescs[$dkey] + 1).'.'
+                        );
+
+                        continue;
+                    }
+                    $seenDescs[$dkey] = $index;
+
+                    $exists = ItemDetail::query()
+                        ->whereRaw('LOWER(description) = ?', [$dkey])
+                        ->exists();
+
+                    if ($exists) {
+                        $validator->errors()->add(
+                            "items.{$index}.item_detail_description",
+                            'This description already exists.'
+                        );
+                    }
+                }
+            }
+        });
     }
 }
