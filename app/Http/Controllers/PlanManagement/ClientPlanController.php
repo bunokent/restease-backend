@@ -11,7 +11,6 @@ use App\Enums\TokenType;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\PlanRequests\AddPackageRequest;
 use App\Http\Requests\PlanRequests\CreateClientRequest;
-use App\Http\Requests\PlanRequests\CreatePaymentInvoiceRequest;
 use App\Http\Requests\PlanRequests\ProcessPaymentRequest;
 use App\Http\Requests\PlanRequests\TransferPackageRequest;
 use App\Http\Requests\PlanRequests\UpdateClientPackageRequest;
@@ -40,9 +39,9 @@ use Throwable;
 class ClientPlanController extends ApiController
 {
     /**
-     * ======== SERVICE PACKAGE MANAGEMENT ========
+     * ======== SERVICE PACKAGE ========
      */
-    public function index(): JsonResponse   // # moved at ServicePackageController
+    public function index(): JsonResponse
     {
         try {
             $servicePackages = ServicePackage::with(['casket', 'inclusions'])->get();
@@ -58,8 +57,6 @@ class ClientPlanController extends ApiController
     /**
      * ===== CLIENT DATA MANAGEMENT =====
      **/
-
-    // Get All Clients
     public function getClients(Request $request): JsonResponse
     {
         try {
@@ -132,7 +129,6 @@ class ClientPlanController extends ApiController
                 return $this->unauthorized('User not authenticated');
             }
 
-            // Find the client associated with this user
             $client = Client::with([
                 'clientPackages' => function ($query) {
                     $query->latest();
@@ -154,7 +150,6 @@ class ClientPlanController extends ApiController
         }
     }
 
-    // Get Client by ID
     public function getClient(string $id, Request $request): JsonResponse
     {
         try {
@@ -303,11 +298,6 @@ class ClientPlanController extends ApiController
         }
     }
 
-    // Update Client Data
-
-    /**
-     * Calculate amount per installment
-     */
     private function calculateAmountPerPayment(float $totalAmount, string $modeOfPayment, ?int $installmentTerm): ?float
     {
         // If one_time_payment, returns $totalAmount
@@ -325,9 +315,6 @@ class ClientPlanController extends ApiController
         return round($totalAmount / $totalInstallments, 2);
     }
 
-    /**
-     * Calculate total installments based on payment mode and term
-     */
     private function calculateTotalInstallments(string $modeOfPayment, int $termInYears): int
     {
         return match ($modeOfPayment) {
@@ -339,9 +326,6 @@ class ClientPlanController extends ApiController
         };
     }
 
-    /**
-     * Calculate payment end date based on payment start date and payment terms
-     */
     private function calculatePaymentEndDate(string $paymentStartDate, string $modeOfPayment, ?int $installmentTerm): string
     {
         $startDate = Carbon::parse($paymentStartDate);
@@ -362,8 +346,6 @@ class ClientPlanController extends ApiController
 
         return $startDate->addMonths($termInMonths)->toDateString();
     }
-
-    // Update client package and beneficiaries
 
     public function updateClient(string $id,
         UpdateClientRequest $request,
@@ -451,8 +433,6 @@ class ClientPlanController extends ApiController
         }
     }
 
-    // Update beneficiaries for a package detail
-
     public function updateClientStatus(string $id, string $status): JsonResponse
     {
         try {
@@ -479,11 +459,6 @@ class ClientPlanController extends ApiController
         }
     }
 
-    /**
-     * ===== PAYMENT INVOICE MANAGEMENT =====
-     **/
-
-    // Create Payment Invoice (Manual by Admin)
     /**
      * ===== CLIENT PACKAGE MANAGEMENT =====
      **/
@@ -571,8 +546,6 @@ class ClientPlanController extends ApiController
             return $this->dump('Failed to add package: '.$e->getMessage());
         }
     }
-
-    // Process Payment for an Invoice
 
     public function updateClientPackage(int $packageId, UpdateClientPackageRequest $request): JsonResponse
     {
@@ -685,8 +658,6 @@ class ClientPlanController extends ApiController
         }
     }
 
-    // Get Payment Invoices for a Client Package Detail
-
     private function updateBeneficiary($packageDetail, ?array $beneficiaryData): void
     {
         // Get the existing beneficiary (there can be at most one)
@@ -729,75 +700,6 @@ class ClientPlanController extends ApiController
             ...$payload,
         ]);
     }
-
-    // Get Overdue Invoices
-
-    //    public function createPaymentInvoice(CreatePaymentInvoiceRequest $request): JsonResponse
-    //    {
-    //        $data = $request->validated();
-    //
-    //        try {
-    //            $invoice = DB::transaction(function () use ($data) {
-    //                // Get the client package detail with all needed data
-    //                $detail = ClientPackageDetail::with(['clientPackage', 'paymentInvoices'])
-    //                    ->find($data['client_package_detail_id']);
-    //
-    //                if (! $detail) {
-    //                    throw new \Exception('Client package detail not found');
-    //                }
-    //
-    //                // Check if package is already fully paid
-    //                $totalPaid = $detail->paymentInvoices()->sum('amount_paid');
-    //                if ($totalPaid >= $detail->total_amount) {
-    //                    throw new \Exception('This package is already fully paid');
-    //                }
-    //
-    //                // Get amount per installment from the detail
-    //                $amountPerPayment = $detail->payment_amount;
-    //
-    //                // If payment_amount is null (one_time_payment), use total_amount
-    //                if (is_null($amountPerPayment)) {
-    //                    $amountPerInstallment = $detail->total_amount;
-    //                }
-    //
-    //                // Calculate remaining balance
-    //                $remainingBalance = $detail->total_amount - $totalPaid;
-    //
-    //                // Determine the amount due for this invoice (min of payment_amount or remaining balance)
-    //                $amountDue = min($amountPerPayment, $remainingBalance);
-    //
-    //                // Auto-calculate installment number (count existing invoices + 1)
-    //                $installmentNumber = PaymentInvoice::where('client_package_detail_id', $data['client_package_detail_id'])->count() + 1;
-    //
-    //                // Generate invoice number
-    //                $invNumber = sprintf('INV-%s-%04d', now()->format('Ymd'), PaymentInvoice::count() + 1);
-    //
-    //                // Create the invoice with amount_due = payment_amount
-    //                $invoice = PaymentInvoice::create([
-    //                    'client_package_detail_id' => $data['client_package_detail_id'],
-    //                    'inv_number' => $invNumber,
-    //                    'installment_number' => $installmentNumber,
-    //                    'amount_due' => $amountDue,
-    //                    'amount_paid' => 0, // Start with 0, payment will be processed separately
-    //                    'status' => 'pending',
-    //                    'payment_method' => 'cash',
-    //                    'reference_number' => $data['reference_number'] ?? null,
-    //                    'notes' => $data['notes'] ?? null,
-    //                ]);
-    //
-    //                return $invoice;
-    //            });
-    //
-    //            return $this->created('Invoice created successfully. Please process the payment.', [
-    //                'payment_invoice' => new PaymentInvoiceResource($invoice->load('clientPackageDetail')),
-    //            ]);
-    //
-    //        } catch (Throwable $e) {
-    //            return $this->dump('Failed to create invoice: '.$e->getMessage());
-    //        }
-    //    }
-
-    // Get Invoice Summary for Client
 
     public function processPayment(int $id, ProcessPaymentRequest $request): JsonResponse
     {
@@ -906,14 +808,12 @@ class ClientPlanController extends ApiController
     /**
      * ===== PACKAGE TRANSFER =====
      */
-
-    /**
-     * Transfer a client package to a beneficiary (moves ownership).
-     */
     public function transfer(
         TransferPackageRequest $request,
         string $clientId,
-        int $packageId
+        int $packageId,
+        GenerateToken $generateToken,
+        SendVerificationEmail $sendVerificationEmail
     ): JsonResponse {
         $data = $request->validated();
 
@@ -942,13 +842,11 @@ class ClientPlanController extends ApiController
                 );
             }
 
-            // Use the EAGER-LOADED detail so paymentInvoices is available
             $oldDetail = $clientPackage->clientPackageDetails->first();
             if (! $oldDetail) {
                 return $this->badRequest('This package has no details to transfer.');
             }
 
-            // Beneficiary must belong to one of THIS client's packages
             $beneficiary = Beneficiary::whereHas(
                 'clientPackageDetail.clientPackage',
                 fn ($q) => $q->where('client_id', $client->id)
@@ -958,7 +856,7 @@ class ClientPlanController extends ApiController
                 return $this->badRequest('The selected beneficiary does not belong to this client.');
             }
 
-            [$newPackage, $newClient] = DB::transaction(function () use (
+            [$newPackage, $newClient, $newUser] = DB::transaction(function () use (
                 $data, $clientPackage, $oldDetail
             ) {
                 $paidInstallmentsCount = $oldDetail->paymentInvoices
@@ -972,8 +870,26 @@ class ClientPlanController extends ApiController
 
                 $remainingInstallments = max(0, $totalInstallments - $paidInstallmentsCount);
 
-                // 1. New client
+                // 1. New user account (if email provided)
+                $newUser = null;
+
+                if (! empty($data['new_client']['email'])) {
+                    $newUser = User::create([
+                        'email' => $data['new_client']['email'],
+                        'password' => Hash::make(Str::random(64)),
+                    ]);
+
+                    $clientRole = Role::where('name', RoleName::Client->value)->first();
+                    if ($clientRole) {
+                        $newUser->roles()->attach($clientRole->id, ['default' => true]);
+                    }
+
+                    $newUser->update(['active_role' => RoleName::Client->value]);
+                }
+
+                // 2. New client
                 $newClient = Client::create([
+                    'user_id' => $newUser?->id,
                     'f_name' => $data['new_client']['f_name'],
                     'l_name' => $data['new_client']['l_name'],
                     'm_name' => $data['new_client']['m_name'] ?? null,
@@ -986,15 +902,14 @@ class ClientPlanController extends ApiController
                     'status' => 'active',
                 ]);
 
-                // 2. Compute how much has already been paid (historical)
+                // 3. Historical payment total
                 $totalPaid = (float) $oldDetail->paymentInvoices()
                     ->where('status', 'paid')
                     ->sum('amount_paid');
 
-                // The transferred balance is what's left to pay
                 $remaining = max(0, round((float) $oldDetail->total_amount - $totalPaid, 2));
 
-                // 3. Clone package
+                // 4. Clone package
                 $newPackage = ClientPackage::create([
                     'client_id' => $newClient->id,
                     'service_package_id' => $clientPackage->service_package_id,
@@ -1004,8 +919,7 @@ class ClientPlanController extends ApiController
                     'transferred_at' => now(),
                 ]);
 
-                // 4. Create new detail. total_amount = remaining so invoices
-                //    generated below only cover the unpaid balance.
+                // 5. New detail
                 $newDetail = ClientPackageDetail::create([
                     'client_package_id' => $newPackage->id,
                     'installment_term' => $oldDetail->installment_term,
@@ -1020,14 +934,14 @@ class ClientPlanController extends ApiController
                     'payment_end_date' => $oldDetail->payment_end_date,
                 ]);
 
-                // 5. Copy paid invoices (historical record)
+                // 6. Copy paid invoices as historical
                 foreach ($oldDetail->paymentInvoices as $inv) {
                     if ($inv->status === 'paid') {
                         PaymentInvoice::create([
                             'client_package_detail_id' => $newDetail->id,
                             'inv_number' => $this->nextInvoiceNumber(),
                             'installment_number' => $inv->installment_number,
-                            'amount_due' => $inv->amount_paid,   // <-- reflect what was paid
+                            'amount_due' => $inv->amount_paid,
                             'amount_paid' => $inv->amount_paid,
                             'status' => 'paid',
                             'is_historical' => true,
@@ -1044,25 +958,24 @@ class ClientPlanController extends ApiController
                     }
                 }
 
-                // 6. Delete only the OLD UNPAID invoices (pending/overdue).
-                //    Paid invoices are kept as a historical record on the old detail.
+                // 7. Remove old unpaid invoices
                 $oldDetail->paymentInvoices()
                     ->whereIn('status', ['pending', 'overdue'])
                     ->delete();
 
-                // 7. Mark old package as transferred
+                // 8. Mark old package as transferred
                 $clientPackage->update([
                     'status' => 'transferred',
                     'transferred_to_package_id' => $newPackage->id,
                     'transferred_at' => now(),
                 ]);
 
-                // 8. Generate schedule for the REMAINING balance only
+                // 9. Schedule remaining balance
                 if ($remaining > 0 && $remainingInstallments > 0) {
                     $this->regenerateInvoicesForDetail($newDetail);
                 }
 
-                return [$newPackage, $newClient];
+                return [$newPackage, $newClient, $newUser];
             });
 
             $newPackage->load([
@@ -1071,6 +984,17 @@ class ClientPlanController extends ApiController
                 'clientPackageDetails.beneficiary',
                 'clientPackageDetails.paymentInvoices',
             ]);
+
+            // Send setup/verification email to the new client
+            if ($newUser) {
+                $token = $generateToken->execute($newUser, TokenType::Setup->value);
+                $sendVerificationEmail->execute(
+                    $newUser,
+                    $token,
+                    [RoleName::Client->value],
+                    $newClient->f_name
+                );
+            }
 
             return $this->ok('Package transferred successfully', [
                 'new_package' => $newPackage,
@@ -1082,9 +1006,6 @@ class ClientPlanController extends ApiController
         }
     }
 
-    /**
-     * Generate and download the transfer form PDF.
-     */
     public function downloadTransferForm(
         string $clientId,
         int $packageId
@@ -1152,10 +1073,6 @@ class ClientPlanController extends ApiController
     /**
      * ===== HELPER METHODS =====
      **/
-
-    /**
-     *  Update payment status based on total paid
-     */
     public static function updatePaymentStatus(ClientPackageDetail $detail): void
     {
         $totalPaid = $detail->paymentInvoices()->sum('amount_paid');
@@ -1280,7 +1197,7 @@ class ClientPlanController extends ApiController
      */
     private function nextInvoiceNumber(): string
     {
-        return 'INVO-'.now()->format('Ymd').'-'.strtoupper(Str::random(6));
+        return 'INV-'.now()->format('Ymd').'-'.strtoupper(Str::random(6));
     }
 
     /**
