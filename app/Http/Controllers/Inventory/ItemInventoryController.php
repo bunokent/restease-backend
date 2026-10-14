@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Inventory;
 
 use App\Enums\ItemInventoryLogType;
+use App\Enums\ItemType;
 use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
@@ -25,7 +26,8 @@ class ItemInventoryController extends ApiController
         $search = $request->query('search', '');
         $query = ItemDetail::with('item')
             ->join('items', 'item_details.item_id', '=', 'items.id')
-            ->select('item_details.*');
+            ->select('item_details.*')
+            ->whereNot('items.type', ItemType::Casket->value);
 
         if (! empty($search)) {
             $query->whereRaw('LOWER(items.name) LIKE ?', [strtolower($search).'%']);
@@ -64,6 +66,7 @@ class ItemInventoryController extends ApiController
 
         $itemDetail = ItemDetail::with([
             'item',
+            'casket',
             'itemInventoryLogs' => function ($builder) {
                 $builder->orderByDesc('created_at')->orderByDesc('id');
             },
@@ -72,6 +75,25 @@ class ItemInventoryController extends ApiController
             'itemInventoryLogs.returnSlip',
             'itemInventoryLogs.purchaseOrder',
         ])->find($id);
+
+        if (! $itemDetail) {
+            return $this->notFound('Item detail does not exist.');
+        }
+
+        if ($itemDetail->item && $itemDetail->item->type === ItemType::Casket->value) {
+            return $this->notFound('Item detail does not exist.');
+        }
+
+        return $this->ok('Item detail fetched successfully.', $itemDetail);
+    }
+
+    public function showItemDetail(string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Item detail id invalid.');
+        }
+
+        $itemDetail = ItemDetail::with(['item', 'casket'])->find($id);
 
         if (! $itemDetail) {
             return $this->notFound('Item detail does not exist.');
@@ -101,6 +123,7 @@ class ItemInventoryController extends ApiController
                     $item->itemDetails()->create([
                         'description' => $reqItem['description'],
                         'rop' => $reqItem['rop'],
+                        'casket_id' => $reqItem['casket_id'] ?? null,
                     ]);
                 }
 
@@ -229,7 +252,9 @@ class ItemInventoryController extends ApiController
 
     public function getItemsName(): JsonResponse
     {
-        $items = Item::orderBy('name')->get();
+        $items = Item::where('type', '!=', ItemType::Casket->value)
+            ->orderBy('name')
+            ->get();
 
         return $this->ok('Item', $items);
     }

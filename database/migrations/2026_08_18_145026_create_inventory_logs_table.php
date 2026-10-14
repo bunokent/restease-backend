@@ -28,7 +28,8 @@ return new class extends Migration
         Schema::create('casket_inventory_logs', function (Blueprint $table) {
             $table->id();
             $table->foreignId('casket_id')->constrained()->cascadeOnDelete();
-            $table->foreignUuid('purchase_order_id')->nullable()->constrained()->cascadeOnDelete();
+            $table->foreignUuid('delivery_id')->nullable()->constrained()->cascadeOnDelete();
+            $table->foreignUuid('return_slip_id')->nullable()->constrained()->cascadeOnDelete();
 
             $table->decimal('quantity_change');
             $table->string('type');

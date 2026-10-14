@@ -23,6 +23,7 @@ class ItemDetailResource extends JsonResource
 
             // relationship
             'item' => $this->whenLoaded('item', fn () => new ItemResource($this->item)),
+            'casket' => $this->whenLoaded('casket', fn () => $this->casket),
             'suppliers' => $this->whenLoaded('suppliers', fn () => SupplierResource::collection($this->suppliers)),
             'supplier_items' => $this->whenLoaded('supplierItems', fn () => SupplierItemResource::collection($this->supplierItems)),
             'item_inventory_logs' => $this->whenLoaded('itemInventoryLogs', fn () => $this->itemInventoryLogs),

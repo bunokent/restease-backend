@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Inventory;
 
+use App\Actions\UpdateCasketStock;
+use App\Enums\CasketInventoryLogType;
 use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
@@ -47,7 +49,14 @@ class CasketInventoryController extends ApiController
 
     public function show(string $id): JsonResponse
     {
-        $casket = Casket::with('casketInventoryLogs')->findOrFail($id);
+        $casket = Casket::with([
+            'itemDetail',
+            'casketInventoryLogs' => function ($builder) {
+                $builder->orderByDesc('created_at')->orderByDesc('id');
+            },
+            'casketInventoryLogs.delivery',
+            'casketInventoryLogs.returnSlip',
+        ])->findOrFail($id);
 
         return $this->ok('Casket fetched successfully.', $casket);
     }
@@ -72,15 +81,12 @@ class CasketInventoryController extends ApiController
                     );
                 }
 
-                $casket->update([
-                    'stock' => $newStock,
-                ]);
-
-                $casket->casketInventoryLogs()->create([
-                    'quantity_change' => $data['quantity_change'],
-                    'type' => 'adjustment',
-                    'note' => $data['note'],
-                ]);
+                app(UpdateCasketStock::class)->execute(
+                    casket: $casket,
+                    stockChange: $data['quantity_change'],
+                    logType: CasketInventoryLogType::Adjustment,
+                    note: $data['note'],
+                );
             });
         } catch (CustomValidationException $exception) {
             return $this->unprocessableEntity([

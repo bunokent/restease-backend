@@ -12,6 +12,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
         Route::post('/create', [ItemInventoryController::class, 'create']);
         Route::patch('/adjust', [ItemInventoryController::class, 'adjust']);
         Route::patch('/update', [ItemInventoryController::class, 'update']);
+        Route::get('/detail/{id}', [ItemInventoryController::class, 'showItemDetail']);
         Route::get('/{id}', [ItemInventoryController::class, 'show']);
     });
 

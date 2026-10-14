@@ -8,15 +8,12 @@ use App\Enums\ItemInventoryLogType;
 use App\Enums\ReturnResolution;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
-use App\Http\Requests\Purchasing\CreateRefundRequest;
 use App\Http\Requests\Purchasing\CreateReturnSlipRequest;
-use App\Http\Requests\Purchasing\UpdateRefundRequest;
 use App\Http\Requests\Purchasing\UpdateReturnSlipRequest;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
 use App\Models\ReturnItem;
 use App\Models\ReturnSlip;
-use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -535,13 +532,23 @@ class ReturnSlipController extends ApiController
                 ? "Updated from return slip {$returnNumber}"
                 : "Return slip {$returnNumber}";
 
-            app(UpdateStock::class)->execute(
-                itemDetail: $itemDetail,
-                stockChange: $change,
-                logType: ItemInventoryLogType::Return->value,
-                returnSlip: $returnItem->returnSlip,
-                note: $note,
-            );
+            if ($itemDetail->item && $itemDetail->item->type === ItemType::Casket->value && $itemDetail->casket) {
+                app(UpdateCasketStock::class)->execute(
+                    casket: $itemDetail->casket,
+                    stockChange: $change,
+                    logType: CasketInventoryLogType::Return,
+                    returnSlip: $returnItem->returnSlip,
+                    note: $note,
+                );
+            } else {
+                app(UpdateStock::class)->execute(
+                    itemDetail: $itemDetail,
+                    stockChange: $change,
+                    logType: ItemInventoryLogType::Return->value,
+                    returnSlip: $returnItem->returnSlip,
+                    note: $note,
+                );
+            }
         }
     }
 }

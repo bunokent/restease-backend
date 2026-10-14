@@ -8,7 +8,6 @@ enum ItemInventoryLogType: string
     case Return = 'return';
     case Delivery = 'delivery';
     case Request = 'request';
-    case Sale = 'sale';
     case Adjustment = 'adjustment';
     case Dispatch = 'dispatch';
     case DispatchReturn = 'dispatch_return';
