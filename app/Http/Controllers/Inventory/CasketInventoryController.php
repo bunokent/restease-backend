@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Inventory;
 
 use App\Actions\UpdateCasketStock;
+use App\Actions\ValidateQuantity;
 use App\Enums\CasketInventoryLogType;
 use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
@@ -72,6 +73,14 @@ class CasketInventoryController extends ApiController
 
         try {
             DB::transaction(function () use ($data, $casket) {
+                // Caskets are counted in pieces — a fractional adjustment is invalid.
+                app(ValidateQuantity::class)->execute(
+                    unit: 'piece',
+                    quantity: (float) $data['quantity_change'],
+                    field: 'quantity_change',
+                    verb: 'adjusted',
+                );
+
                 $newStock = $casket->stock + $data['quantity_change'];
 
                 if ($newStock < 0) {

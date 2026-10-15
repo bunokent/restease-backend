@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Inventory;
 
+use App\Actions\ValidateQuantity;
 use App\Enums\ItemInventoryLogType;
 use App\Enums\ItemType;
 use App\Enums\RoleName;
@@ -108,16 +109,28 @@ class ItemInventoryController extends ApiController
 
         try {
             DB::transaction(function () use ($data, &$items) {
-                foreach ($data['items'] as $reqItem) {
+                foreach ($data['items'] as $index => $reqItem) {
+                    // Items linked to a casket are always a casket measured in pieces.
+                    $isCasketLink = filled($reqItem['casket_id'] ?? null);
+
                     if ($reqItem['item_id'] === null) {
                         $item = Item::create([
                             'name' => $reqItem['item_name'],
-                            'type' => $reqItem['item_type'],
-                            'unit' => $reqItem['item_unit'],
+                            'type' => $isCasketLink ? ItemType::Casket->value : $reqItem['item_type'],
+                            'unit' => $isCasketLink ? 'piece' : $reqItem['item_unit'],
                         ]);
 
                     } else {
                         $item = Item::findOrFail($reqItem['item_id']);
+                    }
+
+                    if ($isCasketLink) {
+                        app(ValidateQuantity::class)->execute(
+                            unit: 'piece',
+                            quantity: (float) $reqItem['rop'],
+                            field: "items.{$index}.rop",
+                            verb: 'entered',
+                        );
                     }
 
                     $item->itemDetails()->create([
@@ -128,6 +141,12 @@ class ItemInventoryController extends ApiController
                 }
 
             });
+        } catch (CustomValidationException $exception) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $exception->getField() => [$exception->getErrorMessage()],
+                ],
+            ]);
         } catch (Throwable $throwable) {
             \Log::error($throwable->getMessage());
 
@@ -153,6 +172,14 @@ class ItemInventoryController extends ApiController
 
         try {
             DB::transaction(function () use ($data, $itemDetail) {
+                // A fractional adjustment is invalid for discrete units (piece, box, ...).
+                app(ValidateQuantity::class)->execute(
+                    unit: $itemDetail->item?->unit,
+                    quantity: (float) $data['quantity_change'],
+                    field: 'quantity_change',
+                    verb: 'adjusted',
+                );
+
                 $stock = $itemDetail->stock + $data['quantity_change'];
 
                 if ($stock < 0) {
@@ -211,6 +238,18 @@ class ItemInventoryController extends ApiController
                     throw new CustomValidationException('description', 'Description already exists.');
                 }
 
+                $isCasketItem = $itemDetail->item->type === ItemType::Casket->value;
+
+                // A fractional reorder point is invalid for discrete units (piece, box, ...).
+                app(ValidateQuantity::class)->execute(
+                    unit: $isCasketItem
+                        ? $itemDetail->item->unit
+                        : ($data['unit'] ?? $itemDetail->item->unit),
+                    quantity: (float) $data['rop'],
+                    field: 'rop',
+                    verb: 'entered',
+                );
+
                 if ($itemDetail->description === $data['description']) {
                     $itemDetail->update([
                         'rop' => $data['rop'],
@@ -222,18 +261,17 @@ class ItemInventoryController extends ApiController
                     ]);
                 }
 
-                if ($itemDetail->item->name === $data['name']) {
-                    $itemDetail->item()->update([
-                        'unit' => $data['unit'],
-                        'type' => $data['type'],
-                    ]);
-                } else {
-                    $itemDetail->item()->update([
-                        'name' => trim($data['name']),
-                        'type' => $data['type'],
-                        'unit' => $data['unit'],
-                    ]);
+                $itemPayload = [
+                    'name' => trim($data['name']),
+                ];
+
+                // Casket-linked items only ever update name, description, and rop.
+                if (! $isCasketItem) {
+                    $itemPayload['type'] = $data['type'] ?? $itemDetail->item->type;
+                    $itemPayload['unit'] = $data['unit'] ?? $itemDetail->item->unit;
                 }
+
+                $itemDetail->item()->update($itemPayload);
             });
         } catch (CustomValidationException $exception) {
             return $this->unprocessableEntity([
