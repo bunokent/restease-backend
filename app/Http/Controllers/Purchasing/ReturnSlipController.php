@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\UpdateCasketStock;
 use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
+use App\Enums\CasketInventoryLogType;
 use App\Enums\ItemInventoryLogType;
+use App\Enums\ItemType;
 use App\Enums\ReturnResolution;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
@@ -14,6 +17,7 @@ use App\Models\Delivery;
 use App\Models\DeliveryItem;
 use App\Models\ReturnItem;
 use App\Models\ReturnSlip;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;

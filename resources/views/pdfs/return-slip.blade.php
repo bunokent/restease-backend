@@ -158,18 +158,14 @@
         .items .num { text-align: right; white-space: nowrap; }
         .items .c { text-align: center; }
         .items .idx { width: 34px; color: #9ca3af; }
-        .badge {
-            display: inline-block;
-            font-size: 8.5px;
+        .resolution {
+            font-size: 9px;
             font-weight: bold;
             letter-spacing: 0.6px;
             text-transform: uppercase;
-            padding: 2px 7px;
-            border-radius: 9px;
-            color: #ffffff;
+            color: #1f2937;
+            white-space: nowrap;
         }
-        .badge-refund { background: #b45309; }
-        .badge-replace { background: #1d4ed8; }
 
         /* ── Summary ── */
         .totals-wrap { width: 100%; margin-top: 16px; }
@@ -325,7 +321,7 @@
                 </td>
                 <td>{{ $returnItem->reason ?: '—' }}</td>
                 <td class="c">
-                    <span class="badge {{ $resolution === 'refund' ? 'badge-refund' : 'badge-replace' }}">
+                    <span class="resolution">
                         {{ $resolution === 'refund' ? 'Refund' : 'Replace' }}
                     </span>
                 </td>
