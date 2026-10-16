@@ -1,5 +1,8 @@
 <?php
 
+use App\Enums\RoleName;
+use App\Http\Controllers\Requisition\CashDisbursementRequestController;
+use App\Http\Controllers\Requisition\CashReimbursementRequestController;
 use App\Http\Controllers\Requisition\ItemRequestController;
 use App\Http\Controllers\Requisition\JobRequestController;
 
@@ -33,4 +36,44 @@ Route::prefix('job-request')->group(function () {
     Route::patch('/cancel/{id}', [JobRequestController::class, 'cancel']);
 
     Route::put('/update/{id}', [JobRequestController::class, 'update']);
+});
+
+/**
+ * ★─────── Cash Disbursement Request Management System  ───────★
+ *
+ * Workflow: pending -> approved | rejected -> disbursed
+ * The requester owns creation/cancellation; reviewers (property custodian,
+ * admin) own approval, rejection and the actual fund release.
+ */
+Route::middleware('auth:sanctum')->prefix('cash-disbursement-request')->group(function () {
+    Route::get('/', [CashDisbursementRequestController::class, 'index']);
+    Route::post('/create', [CashDisbursementRequestController::class, 'store']);
+    Route::get('/{id}', [CashDisbursementRequestController::class, 'show']);
+    Route::patch('/{id}/update', [CashDisbursementRequestController::class, 'update']);
+    Route::patch('/{id}/cancel', [CashDisbursementRequestController::class, 'cancel']);
+
+    Route::middleware('role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value)->group(function () {
+        Route::patch('/{id}/approve', [CashDisbursementRequestController::class, 'approve']);
+        Route::patch('/{id}/reject', [CashDisbursementRequestController::class, 'reject']);
+        Route::patch('/{id}/disburse', [CashDisbursementRequestController::class, 'release']);
+    });
+});
+
+/**
+ * ★─────── Cash Reimbursement Request Management System  ───────★
+ *
+ * Workflow: pending -> approved | rejected -> paid
+ */
+Route::middleware('auth:sanctum')->prefix('cash-reimbursement-request')->group(function () {
+    Route::get('/', [CashReimbursementRequestController::class, 'index']);
+    Route::post('/create', [CashReimbursementRequestController::class, 'store']);
+    Route::get('/{id}', [CashReimbursementRequestController::class, 'show']);
+    Route::patch('/{id}/update', [CashReimbursementRequestController::class, 'update']);
+    Route::patch('/{id}/cancel', [CashReimbursementRequestController::class, 'cancel']);
+
+    Route::middleware('role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value)->group(function () {
+        Route::patch('/{id}/approve', [CashReimbursementRequestController::class, 'approve']);
+        Route::patch('/{id}/reject', [CashReimbursementRequestController::class, 'reject']);
+        Route::patch('/{id}/pay', [CashReimbursementRequestController::class, 'release']);
+    });
 });
