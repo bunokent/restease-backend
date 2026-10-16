@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Inventory;
 
+use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
+use App\Enums\CasketInventoryLogType;
 use App\Enums\ItemInventoryLogType;
 use App\Enums\ItemType;
 use App\Enums\RoleName;
@@ -11,6 +13,7 @@ use App\Http\Controllers\ApiController;
 use App\Http\Requests\Inventory\AdjustItemInventoryLogs;
 use App\Http\Requests\Inventory\CreateItemRequest;
 use App\Http\Requests\Inventory\UpdateItemRequest;
+use App\Models\Casket;
 use App\Models\Item;
 use App\Models\ItemDetail;
 use Illuminate\Http\JsonResponse;
@@ -43,10 +46,16 @@ class ItemInventoryController extends ApiController
 
         $items->setPath(config('app.frontend_url').'/'.$role.'/inventory/items');
 
-        $out = ItemDetail::where('stock', '=', 0)->count();
-        $low = ItemDetail::where('stock', '>', 0)
+        // Stats mirror the list above: casket-type items are excluded, so the
+        // "Restock Low Items" badge only counts non-casket item details.
+        $itemDetailScope = fn () => ItemDetail::whereHas('item', function ($query) {
+            $query->where('type', '!=', ItemType::Casket->value);
+        });
+
+        $out = $itemDetailScope()->where('stock', '=', 0)->count();
+        $low = $itemDetailScope()->where('stock', '>', 0)
             ->whereColumn('stock', '<=', 'item_details.rop')->count();
-        $healthy = ItemDetail::whereColumn('stock', '>', 'item_details.rop')->count();
+        $healthy = $itemDetailScope()->whereColumn('stock', '>', 'item_details.rop')->count();
 
         return $this->ok('Items fetched successfully.', [
             ...$items->toArray(),
@@ -138,6 +147,14 @@ class ItemInventoryController extends ApiController
                         'rop' => $reqItem['rop'],
                         'casket_id' => $reqItem['casket_id'] ?? null,
                     ]);
+
+                    // Linking a casket to an item turns it into a purchased
+                    // casket, which is the only kind that can be restocked.
+                    if ($isCasketLink) {
+                        Casket::whereKey($reqItem['casket_id'])->update([
+                            'is_purchasable' => true,
+                        ]);
+                    }
                 }
 
             });
@@ -186,14 +203,13 @@ class ItemInventoryController extends ApiController
                     throw new CustomValidationException('quantity_change', 'The stock cannot be negative.');
                 }
 
-                $itemDetail->update([
-                    'stock' => $stock,
-                ]);
-                $itemDetail->itemInventoryLogs()->create([
-                    'quantity_change' => $data['quantity_change'],
-                    'type' => ItemInventoryLogType::Adjustment->value,
-                    'note' => $data['note'],
-                ]);
+                app(UpdateStock::class)->execute(
+                    itemDetail: $itemDetail,
+                    stockChange: (float) $data['quantity_change'],
+                    logType: ItemInventoryLogType::Adjustment->value,
+                    casketLogType: CasketInventoryLogType::Adjustment,
+                    note: $data['note'],
+                );
             });
         } catch (CustomValidationException $exception) {
             return $this->unprocessableEntity([

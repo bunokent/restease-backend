@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Inventory;
 
 use App\Actions\UpdateCasketStock;
+use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
 use App\Enums\CasketInventoryLogType;
+use App\Enums\ItemInventoryLogType;
 use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
@@ -22,7 +24,7 @@ class CasketInventoryController extends ApiController
     {
         $search = $request->query('search', '');
 
-        $query = Casket::with('casketInventoryLogs');
+        $query = Casket::with(['casketInventoryLogs', 'itemDetail']);
 
         if (! empty(trim($search))) {
             $query->whereRaw('LOWER(caskets.type) LIKE ?', [strtolower(trim($search)).'%']);
@@ -34,9 +36,42 @@ class CasketInventoryController extends ApiController
         $role = $activeRole == RoleName::PropertyCustodian->value ? 'pc' : 'admin';
         $caskets->setPath(config('app.frontend_url').'/'.$role.'/inventory/caskets');
 
-        $low = Casket::whereColumn('stock', '<=', 'rop')->count();
-        $out = Casket::where('stock', '<=', 0)->count();
-        $healthy = Casket::whereColumn('stock', '>', 'rop')->count();
+        // Out of stock: caskets whose stock has hit zero.
+        $out = Casket::where('stock', 0)->count();
+
+        // Manufactured caskets (is_purchasable = false) are low when stock
+        // falls at or below their manufacturing point.
+        $manufacturedLow = Casket::where('is_purchasable', false)
+            ->whereColumn('stock', '<=', 'mfg_point')
+            ->count();
+
+        // Purchased caskets (is_purchasable = true) are low when the stock of
+        // their linked item falls at or below that item's reorder point.
+        $purchasedLow = Casket::where('is_purchasable', true)
+            ->whereHas('itemDetail', function ($query) {
+                $query->whereColumn('stock', '<=', 'rop');
+            })
+            ->count();
+
+        $low = $manufacturedLow + $purchasedLow;
+
+        $healthy = Casket::where('is_purchasable', false)
+            ->whereColumn('stock', '>', 'mfg_point')
+            ->count()
+            + Casket::where('is_purchasable', true)
+                ->whereHas('itemDetail', function ($query) {
+                    $query->whereColumn('stock', '>', 'rop');
+                })
+                ->count();
+
+        // Only purchased caskets (is_purchasable = true) can be restocked
+        // through a purchase order; manufactured caskets have no supplier.
+        // Filtering is_purchasable directly keeps this query cheap.
+        $restockable = Casket::where('is_purchasable', true)
+            ->whereHas('itemDetail', function ($query) {
+                $query->whereColumn('stock', '<=', 'rop');
+            })
+            ->count();
 
         return $this->ok('Caskets fetched successfully.', [
             ...$caskets->toArray(),
@@ -44,6 +79,7 @@ class CasketInventoryController extends ApiController
                 'low' => $low,
                 'out' => $out,
                 'healthy' => $healthy,
+                'restockable' => $restockable,
             ],
         ]);
     }
@@ -90,12 +126,24 @@ class CasketInventoryController extends ApiController
                     );
                 }
 
-                app(UpdateCasketStock::class)->execute(
-                    casket: $casket,
-                    stockChange: $data['quantity_change'],
-                    logType: CasketInventoryLogType::Adjustment,
-                    note: $data['note'],
-                );
+                // A purchased casket and its linked item are the same stock;
+                // adjusting the casket must move the item detail as well.
+                if ($casket->itemDetail) {
+                    app(UpdateStock::class)->execute(
+                        itemDetail: $casket->itemDetail,
+                        stockChange: (float) $data['quantity_change'],
+                        logType: ItemInventoryLogType::Adjustment->value,
+                        casketLogType: CasketInventoryLogType::Adjustment,
+                        note: $data['note'],
+                    );
+                } else {
+                    app(UpdateCasketStock::class)->execute(
+                        casket: $casket,
+                        stockChange: $data['quantity_change'],
+                        logType: CasketInventoryLogType::Adjustment,
+                        note: $data['note'],
+                    );
+                }
             });
         } catch (CustomValidationException $exception) {
             return $this->unprocessableEntity([

@@ -2,12 +2,10 @@
 
 namespace App\Http\Controllers\Purchasing;
 
-use App\Actions\UpdateCasketStock;
 use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
 use App\Enums\CasketInventoryLogType;
 use App\Enums\ItemInventoryLogType;
-use App\Enums\ItemType;
 use App\Enums\ReturnResolution;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
@@ -536,23 +534,14 @@ class ReturnSlipController extends ApiController
                 ? "Updated from return slip {$returnNumber}"
                 : "Return slip {$returnNumber}";
 
-            if ($itemDetail->item && $itemDetail->item->type === ItemType::Casket->value && $itemDetail->casket) {
-                app(UpdateCasketStock::class)->execute(
-                    casket: $itemDetail->casket,
-                    stockChange: $change,
-                    logType: CasketInventoryLogType::Return,
-                    returnSlip: $returnItem->returnSlip,
-                    note: $note,
-                );
-            } else {
-                app(UpdateStock::class)->execute(
-                    itemDetail: $itemDetail,
-                    stockChange: $change,
-                    logType: ItemInventoryLogType::Return->value,
-                    returnSlip: $returnItem->returnSlip,
-                    note: $note,
-                );
-            }
+            app(UpdateStock::class)->execute(
+                itemDetail: $itemDetail,
+                stockChange: $change,
+                logType: ItemInventoryLogType::Return->value,
+                casketLogType: CasketInventoryLogType::Return,
+                returnSlip: $returnItem->returnSlip,
+                note: $note,
+            );
         }
     }
 }

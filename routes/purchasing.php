@@ -35,6 +35,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::get('/create', [PurchaseOrderController::class, 'createIndex']);
     Route::post('/create', [POCreationController::class, 'create']);
     Route::get('/restock', [PurchaseOrderController::class, 'restockIndex']);
+    Route::get('/casket-restock', [PurchaseOrderController::class, 'casketRestockIndex']);
     Route::get('/bulk-create', [PurchaseOrderController::class, 'bulkCreateIndex']);
     Route::post('/bulk-create', [POCreationController::class, 'bulkCreate']);
     Route::get('/approved', [PurchaseOrderController::class, 'getApprovedPO']);

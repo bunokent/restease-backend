@@ -2,12 +2,10 @@
 
 namespace App\Http\Controllers\Purchasing;
 
-use App\Actions\UpdateCasketStock;
 use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
 use App\Enums\CasketInventoryLogType;
 use App\Enums\ItemInventoryLogType;
-use App\Enums\ItemType;
 use App\Enums\ReturnResolution;
 use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
@@ -205,24 +203,14 @@ class DeliveryController extends ApiController
                     ]);
 
                     if ($received > 0 && $purchaseItem->itemDetail) {
-                        $itemDetail = $purchaseItem->itemDetail;
-                        if ($itemDetail->item && $itemDetail->item->type === ItemType::Casket->value && $itemDetail->casket) {
-                            app(UpdateCasketStock::class)->execute(
-                                casket: $itemDetail->casket,
-                                stockChange: $received,
-                                logType: CasketInventoryLogType::Delivery,
-                                delivery: $delivery,
-                                note: 'Received via delivery',
-                            );
-                        } else {
-                            app(UpdateStock::class)->execute(
-                                itemDetail: $itemDetail,
-                                stockChange: $received,
-                                logType: ItemInventoryLogType::Delivery->value,
-                                delivery: $delivery,
-                                note: 'Received via delivery',
-                            );
-                        }
+                        app(UpdateStock::class)->execute(
+                            itemDetail: $purchaseItem->itemDetail,
+                            stockChange: $received,
+                            logType: ItemInventoryLogType::Delivery->value,
+                            delivery: $delivery,
+                            note: 'Received via delivery',
+                            casketLogType: CasketInventoryLogType::Delivery,
+                        );
                     }
 
                     $netReceivedTotal = $previouslyReceived + $received;
@@ -470,6 +458,7 @@ class DeliveryController extends ApiController
                                 itemDetail: $purchaseItem->itemDetail,
                                 stockChange: -(float) $line->quantity,
                                 logType: ItemInventoryLogType::Delivery->value,
+                                casketLogType: CasketInventoryLogType::Delivery,
                                 delivery: $delivery,
                                 note: "Removed line from {$delivery->delivery_number} by {$updaterName} (update)",
                             );
@@ -553,24 +542,14 @@ class DeliveryController extends ApiController
                     // Apply only the delivered quantity delta to stock.
                     $deliveryDelta = $newQty - $oldQty;
                     if ($deliveryDelta != 0.0 && $purchaseItem->itemDetail) {
-                        $itemDetail = $purchaseItem->itemDetail;
-                        if ($itemDetail->item && $itemDetail->item->type === ItemType::Casket->value && $itemDetail->casket) {
-                            app(UpdateCasketStock::class)->execute(
-                                casket: $itemDetail->casket,
-                                stockChange: $deliveryDelta,
-                                logType: CasketInventoryLogType::Delivery,
-                                delivery: $delivery,
-                                note: "Updated from delivery {$delivery->delivery_number} by {$updaterName}",
-                            );
-                        } else {
-                            app(UpdateStock::class)->execute(
-                                itemDetail: $itemDetail,
-                                stockChange: $deliveryDelta,
-                                logType: ItemInventoryLogType::Delivery->value,
-                                delivery: $delivery,
-                                note: "Updated from delivery {$delivery->delivery_number} by {$updaterName}",
-                            );
-                        }
+                        app(UpdateStock::class)->execute(
+                            itemDetail: $purchaseItem->itemDetail,
+                            stockChange: $deliveryDelta,
+                            logType: ItemInventoryLogType::Delivery->value,
+                            casketLogType: CasketInventoryLogType::Delivery,
+                            delivery: $delivery,
+                            note: "Updated from delivery {$delivery->delivery_number} by {$updaterName}",
+                        );
                     }
 
                 }
@@ -802,25 +781,15 @@ class DeliveryController extends ApiController
             $claimed[$returnItem->id] = ($claimed[$returnItem->id] ?? 0.0) + $quantity;
 
             if ($itemDetail) {
-                if ($itemDetail->item && $itemDetail->item->type === ItemType::Casket->value && $itemDetail->casket) {
-                    app(UpdateCasketStock::class)->execute(
-                        casket: $itemDetail->casket,
-                        stockChange: $quantity,
-                        logType: CasketInventoryLogType::Delivery,
-                        delivery: $delivery,
-                        returnSlip: $returnSlip,
-                        note: "Replacement received via return slip {$returnSlip->return_number}",
-                    );
-                } else {
-                    app(UpdateStock::class)->execute(
-                        itemDetail: $itemDetail,
-                        stockChange: $quantity,
-                        logType: ItemInventoryLogType::Delivery->value,
-                        delivery: $delivery,
-                        returnSlip: $returnSlip,
-                        note: "Replacement received via return slip {$returnSlip->return_number}",
-                    );
-                }
+                app(UpdateStock::class)->execute(
+                    itemDetail: $itemDetail,
+                    stockChange: $quantity,
+                    logType: ItemInventoryLogType::Delivery->value,
+                    casketLogType: CasketInventoryLogType::Delivery,
+                    delivery: $delivery,
+                    returnSlip: $returnSlip,
+                    note: "Replacement received via return slip {$returnSlip->return_number}",
+                );
             }
         }
 
@@ -921,25 +890,15 @@ class DeliveryController extends ApiController
             $itemDetail = $itemDetails->get($purchaseItemId);
 
             if ($delta != 0.0 && $itemDetail) {
-                if ($itemDetail->item && $itemDetail->item->type === ItemType::Casket->value && $itemDetail->casket) {
-                    app(UpdateCasketStock::class)->execute(
-                        casket: $itemDetail->casket,
-                        stockChange: $delta,
-                        logType: CasketInventoryLogType::Delivery,
-                        delivery: $delivery,
-                        returnSlip: $returnSlip,
-                        note: "Updated return delivery {$delivery->delivery_number} by {$updaterName}",
-                    );
-                } else {
-                    app(UpdateStock::class)->execute(
-                        itemDetail: $itemDetail,
-                        stockChange: $delta,
-                        logType: ItemInventoryLogType::Delivery->value,
-                        delivery: $delivery,
-                        returnSlip: $returnSlip,
-                        note: "Updated return delivery {$delivery->delivery_number} by {$updaterName}",
-                    );
-                }
+                app(UpdateStock::class)->execute(
+                    itemDetail: $itemDetail,
+                    stockChange: $delta,
+                    logType: ItemInventoryLogType::Delivery->value,
+                    casketLogType: CasketInventoryLogType::Delivery,
+                    delivery: $delivery,
+                    returnSlip: $returnSlip,
+                    note: "Updated return delivery {$delivery->delivery_number} by {$updaterName}",
+                );
             }
         }
 

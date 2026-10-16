@@ -14,8 +14,9 @@ return new class extends Migration
             $table->string('color');
             $table->string('size');
             $table->decimal('price', 10, 2);
-            $table->decimal('rop')->default(0);
+            $table->unsignedInteger('mfg_point')->default(0);
             $table->decimal('stock')->default(0);
+            $table->boolean('is_purchasable')->default(false);
             $table->timestamps();
         });
     }

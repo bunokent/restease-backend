@@ -14,9 +14,10 @@ class Casket extends Model
         'type',
         'color',
         'size',
-        'rop',
+        'mfg_point',
         'stock',
         'price',
+        'is_purchasable',
     ];
 
     public function casketRequests(): HasMany
@@ -38,8 +39,9 @@ class Casket extends Model
     {
         return [
             'price' => 'float',
-            'rop' => 'float',
+            'mfg_point' => 'integer',
             'stock' => 'float',
+            'is_purchasable' => 'boolean',
             'created_at' => 'datetime',
         ];
     }
