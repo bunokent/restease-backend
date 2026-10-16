@@ -59,9 +59,7 @@ abstract class CashRequestController extends ApiController
 
     protected function isReviewer(): bool
     {
-        $role = Auth::user()?->active_role;
-
-        return in_array($role, [RoleName::Admin->value, RoleName::PropertyCustodian->value], true);
+        return Auth::user()?->active_role === RoleName::Admin->value;
     }
 
     protected function generateNumber(): string
