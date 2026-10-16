@@ -20,8 +20,8 @@ Route::middleware([
     Route::post('/', [BodyRetrievalController::class, 'store']);
 
     Route::get('/{id}', [BodyRetrievalController::class, 'show']);
+    Route::patch('/{id}', [BodyRetrievalController::class, 'update']);
     Route::get('/{id}/certificate', [BodyRetrievalController::class, 'downloadCertificate']);
-    Route::post('/{id}/certificate', [BodyRetrievalController::class, 'uploadCertificate']);
     Route::patch('/{id}/certificate', [BodyRetrievalController::class, 'markCertificateReceived']);
-    Route::patch('/{id}/link-client', [BodyRetrievalController::class, 'linkClient']);
+    Route::post('/{id}/certificate', [BodyRetrievalController::class, 'uploadCertificate']);
 });
