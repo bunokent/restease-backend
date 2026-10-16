@@ -29,10 +29,7 @@ class StoreBodyRetrievalRequest extends FormRequest
             'mother_maid_name' => ['nullable', 'string', 'max:255'],
             'informant_name' => ['nullable', 'string', 'max:255'],
             'relationship' => ['nullable', 'string', 'max:100'],
-            'phone_number' => ['nullable', 'string', 'max:20'],
-
-            /* ---------- Optional client link ---------- */
-            'client_id' => ['nullable', 'uuid', 'exists:clients,id'],
+            'phone_number' => ['nullable', 'string', 'phone:PH'],
 
             /* ---------- Retrieval details ---------- */
             'hospital_or_morgue' => ['required', 'string', 'max:255'],
@@ -56,7 +53,6 @@ class StoreBodyRetrievalRequest extends FormRequest
             'sex.required' => 'The sex is required.',
             'sex.in' => 'The sex must be either male or female.',
             'dob.before' => 'The date of birth must be a date before today.',
-            'client_id.exists' => 'The selected client does not exist.',
             'driver_id.exists' => 'The selected driver does not exist.',
             'hospital_or_morgue.required' => 'The hospital or morgue is required.',
             'driver_id.required' => 'Please assign a driver.',
@@ -65,6 +61,7 @@ class StoreBodyRetrievalRequest extends FormRequest
             'death_certificate.mimes' => 'The death certificate must be a PDF, JPG, JPEG, or PNG file.',
             'death_certificate.max' => 'The death certificate must not be larger than 2 MB.',
             'death_certificate.file' => 'The death certificate could not be uploaded. Please try again.',
+            'phone_number.phone' => 'Enter a valid Philippine phone number.',
         ];
     }
 }

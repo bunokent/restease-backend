@@ -7,6 +7,7 @@ namespace App\Http\Controllers\CaseManagement;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\CaseManagement\StoreBodyRetrievalRequest;
+use App\Http\Requests\CaseManagement\UpdateBodyRetrievalRequest;
 use App\Http\Resources\BodyRetrievalResource;
 use App\Models\BodyRetrievalRecord;
 use App\Models\DeceasedProfile;
@@ -30,7 +31,7 @@ class BodyRetrievalController extends ApiController
             $search = trim((string) $request->query('search', ''));
 
             $query = BodyRetrievalRecord::with([
-                'deceasedProfile.client',
+                'deceasedProfile',
                 'driver',
                 'createdBy',
             ]);
@@ -51,11 +52,6 @@ class BodyRetrievalController extends ApiController
 
             $stats = [
                 'total' => BodyRetrievalRecord::count(),
-                'certificate_received' => BodyRetrievalRecord::where('death_certificate_received', true)->count(),
-                'unlinked' => BodyRetrievalRecord::whereHas(
-                    'deceasedProfile',
-                    fn ($q) => $q->whereNull('client_id')
-                )->count(),
             ];
 
             $paginator = $records->toArray();
@@ -138,7 +134,7 @@ class BodyRetrievalController extends ApiController
     {
         try {
             $record = BodyRetrievalRecord::with([
-                'deceasedProfile.client',
+                'deceasedProfile',
                 'driver',
                 'createdBy',
             ])->find($id);
@@ -167,7 +163,6 @@ class BodyRetrievalController extends ApiController
         try {
             $record = DB::transaction(function () use ($data, $request) {
                 $profile = DeceasedProfile::create([
-                    'client_id' => $data['client_id'] ?? null,
                     'f_name' => $data['f_name'],
                     'l_name' => $data['l_name'],
                     'm_name' => $data['m_name'] ?? null,
@@ -206,7 +201,7 @@ class BodyRetrievalController extends ApiController
                     'notes' => $data['notes'] ?? null,
                 ]);
 
-                $record->load(['deceasedProfile.client', 'driver', 'createdBy']);
+                $record->load(['deceasedProfile', 'driver', 'createdBy']);
 
                 return $record;
             });
@@ -217,6 +212,70 @@ class BodyRetrievalController extends ApiController
             );
         } catch (Throwable $e) {
             return $this->dump($e->getMessage());
+        }
+    }
+
+    /**
+     * Update an existing retrieval: edits both the deceased profile and the
+     * body retrieval details. Client linking is deliberately not supported
+     * here — link client logic has been removed from body retrieval.
+     */
+    public function update(UpdateBodyRetrievalRequest $request, string $id): JsonResponse
+    {
+        $data = $request->validated();
+
+        try {
+            $record = BodyRetrievalRecord::with('deceasedProfile')->find($id);
+
+            if (! $record || ! $record->deceasedProfile) {
+                return $this->notFound('Body retrieval record not found.');
+            }
+
+            DB::transaction(function () use ($record, $data) {
+                /* ---------- Deceased profile ---------- */
+                $record->deceasedProfile->update([
+                    'f_name' => $data['f_name'],
+                    'l_name' => $data['l_name'],
+                    'm_name' => $data['m_name'] ?? null,
+                    'sex' => $data['sex'],
+                    'dob' => $data['dob'] ?? null,
+                    'place_of_death' => $data['place_of_death'] ?? null,
+                    'civil_status' => $data['civil_status'] ?? null,
+                    'religion' => $data['religion'] ?? null,
+                    'nationality' => $data['nationality'] ?? null,
+                    'occupation' => $data['occupation'] ?? null,
+                    'name_of_father' => $data['name_of_father'] ?? null,
+                    'mother_maid_name' => $data['mother_maid_name'] ?? null,
+                    'informant_name' => $data['informant_name'] ?? null,
+                    'relationship' => $data['relationship'] ?? null,
+                    'phone_number' => $data['phone_number'] ?? null,
+                ]);
+
+                /* ---------- Retrieval details ---------- */
+                $received = (bool) ($data['death_certificate_received']
+                    ?? $record->death_certificate_received);
+
+                $record->update([
+                    'hospital_or_morgue' => $data['hospital_or_morgue'],
+                    'driver_id' => $data['driver_id'],
+                    'retrieved_at' => $data['retrieved_at'],
+                    'arrived_at' => $data['arrived_at'],
+                    'notes' => $data['notes'] ?? null,
+                    'death_certificate_received' => $received,
+                    'death_certificate_received_at' => $received
+                        ? ($record->death_certificate_received_at ?? now())
+                        : null,
+                ]);
+            });
+
+            $record->load(['deceasedProfile', 'driver', 'createdBy']);
+
+            return $this->ok(
+                'Body retrieval updated successfully.',
+                new BodyRetrievalResource($record)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to update body retrieval record: '.$e->getMessage());
         }
     }
 
@@ -255,7 +314,7 @@ class BodyRetrievalController extends ApiController
                 'death_certificate_received_at' => now(),
             ]);
 
-            $record->load(['deceasedProfile.client', 'driver', 'createdBy']);
+            $record->load(['deceasedProfile', 'driver', 'createdBy']);
 
             return $this->ok(
                 'Death certificate marked as received.',
@@ -306,7 +365,7 @@ class BodyRetrievalController extends ApiController
                 'death_certificate_received_at' => now(),
             ]);
 
-            $record->load(['deceasedProfile.client', 'driver', 'createdBy']);
+            $record->load(['deceasedProfile', 'driver', 'createdBy']);
 
             return $this->ok(
                 'Death certificate uploaded successfully.',
@@ -314,35 +373,6 @@ class BodyRetrievalController extends ApiController
             );
         } catch (Throwable $e) {
             return $this->dump('Failed to upload death certificate: '.$e->getMessage());
-        }
-    }
-
-    /**
-     * Link (or re-link) the deceased profile to an existing client.
-     */
-    public function linkClient(Request $request, string $id): JsonResponse
-    {
-        $data = $request->validate([
-            'client_id' => ['required', 'uuid', 'exists:clients,id'],
-        ]);
-
-        try {
-            $record = BodyRetrievalRecord::with('deceasedProfile')->find($id);
-
-            if (! $record) {
-                return $this->notFound('Body retrieval record not found.');
-            }
-
-            $record->deceasedProfile->update(['client_id' => $data['client_id']]);
-
-            $record->load(['deceasedProfile.client', 'driver', 'createdBy']);
-
-            return $this->ok(
-                'Deceased profile linked to client successfully.',
-                new BodyRetrievalResource($record)
-            );
-        } catch (Throwable $e) {
-            return $this->dump('Failed to link client: '.$e->getMessage());
         }
     }
 }
