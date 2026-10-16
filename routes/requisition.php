@@ -42,8 +42,8 @@ Route::prefix('job-request')->group(function () {
  * ★─────── Cash Disbursement Request Management System  ───────★
  *
  * Workflow: pending -> approved | rejected -> disbursed
- * The requester owns creation/cancellation; reviewers (property custodian,
- * admin) own approval, rejection and the actual fund release.
+ * The requester owns creation/cancellation; processing (approval, rejection
+ * and the actual fund release) is restricted to the admin role.
  */
 Route::middleware('auth:sanctum')->prefix('cash-disbursement-request')->group(function () {
     Route::get('/', [CashDisbursementRequestController::class, 'index']);
@@ -52,7 +52,7 @@ Route::middleware('auth:sanctum')->prefix('cash-disbursement-request')->group(fu
     Route::patch('/{id}/update', [CashDisbursementRequestController::class, 'update']);
     Route::patch('/{id}/cancel', [CashDisbursementRequestController::class, 'cancel']);
 
-    Route::middleware('role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value)->group(function () {
+    Route::middleware('role:'.RoleName::Admin->value)->group(function () {
         Route::patch('/{id}/approve', [CashDisbursementRequestController::class, 'approve']);
         Route::patch('/{id}/reject', [CashDisbursementRequestController::class, 'reject']);
         Route::patch('/{id}/disburse', [CashDisbursementRequestController::class, 'release']);
@@ -63,6 +63,7 @@ Route::middleware('auth:sanctum')->prefix('cash-disbursement-request')->group(fu
  * ★─────── Cash Reimbursement Request Management System  ───────★
  *
  * Workflow: pending -> approved | rejected -> paid
+ * Processing (approval, rejection and payment) is restricted to the admin role.
  */
 Route::middleware('auth:sanctum')->prefix('cash-reimbursement-request')->group(function () {
     Route::get('/', [CashReimbursementRequestController::class, 'index']);
@@ -71,7 +72,7 @@ Route::middleware('auth:sanctum')->prefix('cash-reimbursement-request')->group(f
     Route::patch('/{id}/update', [CashReimbursementRequestController::class, 'update']);
     Route::patch('/{id}/cancel', [CashReimbursementRequestController::class, 'cancel']);
 
-    Route::middleware('role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value)->group(function () {
+    Route::middleware('role:'.RoleName::Admin->value)->group(function () {
         Route::patch('/{id}/approve', [CashReimbursementRequestController::class, 'approve']);
         Route::patch('/{id}/reject', [CashReimbursementRequestController::class, 'reject']);
         Route::patch('/{id}/pay', [CashReimbursementRequestController::class, 'release']);
