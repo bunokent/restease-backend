@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Purchasing;
 
 use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
+use App\Enums\CasketInventoryLogType;
 use App\Enums\ItemInventoryLogType;
 use App\Enums\ReturnResolution;
 use App\Enums\RoleName;
@@ -44,7 +45,6 @@ class DeliveryController extends ApiController
 
         $deliveries = $query->orderByDesc('delivered_at')->paginate(8);
 
-        // ── Stats ─────────────────────────────────────────────────────────
         $startOfMonth = now()->startOfMonth();
         $endOfMonth = now()->endOfMonth();
 
@@ -58,7 +58,6 @@ class DeliveryController extends ApiController
             'total_inbound' => Delivery::where('type', 'inbound')->count(),
             'total_replacement' => Delivery::where('type', 'return')->count(),
         ];
-        // ──────────────────────────────────────────────────────────────────
 
         $activeRole = Auth::user()->employee->user->active_role;
         $role = $activeRole == RoleName::PropertyCustodian->value ? 'pc' : 'admin';
@@ -82,10 +81,6 @@ class DeliveryController extends ApiController
             return $this->notFound('Delivery not found');
         }
 
-        // Both inbound and return deliveries render from the same payload: the
-        // delivery items are always the source of truth, the purchase order
-        // provides the supplier, and any return slips (whether the origin of a
-        // return delivery or slips created from this delivery) are listed too.
         $delivery->load([
             'deliveryItems.purchaseItem.itemDetail.item',
             'deliveryItems.returnItems',
@@ -214,6 +209,7 @@ class DeliveryController extends ApiController
                             logType: ItemInventoryLogType::Delivery->value,
                             delivery: $delivery,
                             note: 'Received via delivery',
+                            casketLogType: CasketInventoryLogType::Delivery,
                         );
                     }
 
@@ -462,6 +458,7 @@ class DeliveryController extends ApiController
                                 itemDetail: $purchaseItem->itemDetail,
                                 stockChange: -(float) $line->quantity,
                                 logType: ItemInventoryLogType::Delivery->value,
+                                casketLogType: CasketInventoryLogType::Delivery,
                                 delivery: $delivery,
                                 note: "Removed line from {$delivery->delivery_number} by {$updaterName} (update)",
                             );
@@ -549,6 +546,7 @@ class DeliveryController extends ApiController
                             itemDetail: $purchaseItem->itemDetail,
                             stockChange: $deliveryDelta,
                             logType: ItemInventoryLogType::Delivery->value,
+                            casketLogType: CasketInventoryLogType::Delivery,
                             delivery: $delivery,
                             note: "Updated from delivery {$delivery->delivery_number} by {$updaterName}",
                         );
@@ -787,6 +785,7 @@ class DeliveryController extends ApiController
                     itemDetail: $itemDetail,
                     stockChange: $quantity,
                     logType: ItemInventoryLogType::Delivery->value,
+                    casketLogType: CasketInventoryLogType::Delivery,
                     delivery: $delivery,
                     returnSlip: $returnSlip,
                     note: "Replacement received via return slip {$returnSlip->return_number}",
@@ -895,6 +894,7 @@ class DeliveryController extends ApiController
                     itemDetail: $itemDetail,
                     stockChange: $delta,
                     logType: ItemInventoryLogType::Delivery->value,
+                    casketLogType: CasketInventoryLogType::Delivery,
                     delivery: $delivery,
                     returnSlip: $returnSlip,
                     note: "Updated return delivery {$delivery->delivery_number} by {$updaterName}",

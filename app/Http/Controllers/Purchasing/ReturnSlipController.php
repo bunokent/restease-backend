@@ -4,13 +4,12 @@ namespace App\Http\Controllers\Purchasing;
 
 use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
+use App\Enums\CasketInventoryLogType;
 use App\Enums\ItemInventoryLogType;
 use App\Enums\ReturnResolution;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
-use App\Http\Requests\Purchasing\CreateRefundRequest;
 use App\Http\Requests\Purchasing\CreateReturnSlipRequest;
-use App\Http\Requests\Purchasing\UpdateRefundRequest;
 use App\Http\Requests\Purchasing\UpdateReturnSlipRequest;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
@@ -539,6 +538,7 @@ class ReturnSlipController extends ApiController
                 itemDetail: $itemDetail,
                 stockChange: $change,
                 logType: ItemInventoryLogType::Return->value,
+                casketLogType: CasketInventoryLogType::Return,
                 returnSlip: $returnItem->returnSlip,
                 note: $note,
             );

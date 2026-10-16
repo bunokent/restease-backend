@@ -10,7 +10,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'casket_id',
     'quantity_change',
-    'purchase_order_id',
+    'delivery_id',
+    'return_slip_id',
     'type',
     'note',
 ])]
@@ -20,5 +21,15 @@ class CasketInventoryLog extends Model
     public function casket(): BelongsTo
     {
         return $this->belongsTo(Casket::class);
+    }
+
+    public function delivery(): BelongsTo
+    {
+        return $this->belongsTo(Delivery::class);
+    }
+
+    public function returnSlip(): BelongsTo
+    {
+        return $this->belongsTo(ReturnSlip::class);
     }
 }

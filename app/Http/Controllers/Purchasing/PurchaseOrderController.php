@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Purchasing;
 use App\Actions\UpdateRequestStatus;
 use App\Actions\UpdateStock;
 use App\Enums\ItemInventoryLogType;
+use App\Enums\ItemType;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\ApprovePORequest;
@@ -618,12 +619,39 @@ class PurchaseOrderController extends ApiController
 
     public function restockIndex(): JsonResponse
     {
-        $items = Item::whereHas('itemDetails', function ($query) {
-            $query->whereColumn('stock', '<=', 'rop');
-        })
+        // Regular inventory restocking never includes casket-type items;
+        // those are handled by the dedicated casket restock endpoint.
+        $items = Item::where('type', '!=', ItemType::Casket->value)
+            ->whereHas('itemDetails', function ($query) {
+                $query->whereColumn('stock', '<=', 'rop');
+            })
             ->with([
                 'itemDetails' => function ($query) {
                     $query->whereColumn('stock', '<=', 'rop');
+                },
+                'itemDetails.suppliers',
+            ])
+            ->get();
+
+        return $this->ok('Create PO data loaded.', $items);
+    }
+
+    public function casketRestockIndex(): JsonResponse
+    {
+        // Only casket-type items (created by linking a casket) are restocked here.
+        // Restricting to is_purchasable caskets keeps the query cheap and excludes
+        // manufactured caskets, which have no supplier.
+        $items = Item::where('type', ItemType::Casket->value)
+            ->whereHas('itemDetails', function ($query) {
+                $query->whereColumn('stock', '<=', 'rop')
+                    ->whereNotNull('casket_id')
+                    ->whereHas('casket', function ($casketQuery) {
+                        $casketQuery->where('is_purchasable', true);
+                    });
+            })
+            ->with([
+                'itemDetails' => function ($query) {
+                    $query->whereColumn('stock', '<=', 'rop')->whereNotNull('casket_id');
                 },
                 'itemDetails.suppliers',
             ])

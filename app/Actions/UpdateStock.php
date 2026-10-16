@@ -2,6 +2,7 @@
 
 namespace App\Actions;
 
+use App\Enums\CasketInventoryLogType;
 use App\Models\Delivery;
 use App\Models\ItemDetail;
 use App\Models\PurchaseOrder;
@@ -21,7 +22,8 @@ class UpdateStock
         ?Request $request = null,
         ?PurchaseOrder $purchaseOrder = null,
         ?ReturnSlip $returnSlip = null,
-        ?string $note = null
+        ?string $note = null,
+        ?CasketInventoryLogType $casketLogType = null
     ): void {
         try {
             DB::transaction(function () use (
@@ -32,7 +34,8 @@ class UpdateStock
                 $request,
                 $delivery,
                 $returnSlip,
-                $note
+                $note,
+                $casketLogType
             ) {
                 $itemDetail->increment('stock', $stockChange);
 
@@ -46,6 +49,20 @@ class UpdateStock
                     'quantity_change' => $stockChange,
                     'note' => $note,
                 ]);
+
+                // A casket-type item and its casket are the same physical
+                // stock, so mirror the change onto the linked casket whenever
+                // the caller declares a casket log type.
+                if ($casketLogType !== null && $itemDetail->casket) {
+                    app(UpdateCasketStock::class)->execute(
+                        casket: $itemDetail->casket,
+                        stockChange: $stockChange,
+                        logType: $casketLogType,
+                        delivery: $delivery,
+                        returnSlip: $returnSlip,
+                        note: $note,
+                    );
+                }
             });
         } catch (Throwable $throwable) {
             Log::error('Failed to update stock', [

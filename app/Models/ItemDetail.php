@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'item_id',
+    'casket_id',
     'description',
     'stock',
     'quantity_change',
@@ -27,6 +28,11 @@ class ItemDetail extends Model
     public function item(): BelongsTo
     {
         return $this->belongsTo(Item::class);
+    }
+
+    public function casket(): BelongsTo
+    {
+        return $this->belongsTo(Casket::class);
     }
 
     public function requestItems(): HasMany

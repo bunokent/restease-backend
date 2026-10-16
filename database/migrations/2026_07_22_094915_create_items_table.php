@@ -24,6 +24,7 @@ return new class extends Migration
         Schema::create('item_details', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignUuid('item_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('casket_id')->nullable()->constrained('caskets')->cascadeOnDelete();
 
             $table->string('description')->unique();
             $table->decimal('rop')->default(0);

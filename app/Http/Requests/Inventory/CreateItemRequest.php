@@ -32,6 +32,7 @@ class CreateItemRequest extends FormRequest
             'items.*.item_type' => ['required', 'string', Rule::enum(ItemType::class)],
             'items.*.rop' => ['required', 'numeric', 'decimal:0,2', 'min:0'],
             'items.*.item_unit' => ['required', 'string', 'max:255'],
+            'items.*.casket_id' => ['nullable', 'exists:caskets,id'],
         ];
     }
 
