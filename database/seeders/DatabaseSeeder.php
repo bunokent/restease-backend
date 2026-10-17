@@ -23,6 +23,8 @@ class DatabaseSeeder extends Seeder
         $this->call(CasketSeeder::class);
         $this->call(ServicePackageSeeder::class);
         $this->call(ClientSeeder::class);
+        $this->call(ManufacturedCasketSeeder::class);
+        $this->call(BodyRetrievalRecordSeeder::class);
         $this->call(AnnouncementSeeder::class);
     }
 }
