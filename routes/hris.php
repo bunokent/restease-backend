@@ -3,6 +3,8 @@
 use App\Enums\RoleName;
 use App\Http\Controllers\HRIS\EmployeeController;
 use App\Http\Controllers\HRIS\EmployeeRoleController;
+use App\Http\Controllers\HRIS\PayRateController;
+use App\Http\Controllers\HRIS\PayrollController;
 use App\Http\Controllers\HRIS\RoleController;
 
 /**
@@ -17,6 +19,29 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
     Route::post('/create', [EmployeeController::class, 'create']);
     Route::get('/{id}', [EmployeeController::class, 'show']);
     Route::patch('/{id}/edit', [EmployeeController::class, 'update']);
+});
+
+/**
+ * ★─────── PAY RATES (Task-based Payroll) ───────★
+ */
+Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.RoleName::Admin->value])->prefix('pay-rates')->group(function () {
+    Route::get('/', [PayRateController::class, 'index']);
+    Route::post('/create', [PayRateController::class, 'create']);
+    Route::patch('/{id}/edit', [PayRateController::class, 'update']);
+});
+
+/**
+ * ★─────── WEEKLY PAYROLL (Task-based Payroll) ───────★
+ */
+Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.RoleName::Admin->value])->prefix('payrolls')->group(function () {
+    Route::get('/', [PayrollController::class, 'index']);
+    Route::get('/{id}', [PayrollController::class, 'show']);
+    Route::post('/generate', [PayrollController::class, 'generate']);
+    Route::post('/refresh', [PayrollController::class, 'refresh']);
+    Route::patch('/{id}/deductions', [PayrollController::class, 'updateDeductions']);
+    Route::patch('/{id}/bonuses', [PayrollController::class, 'updateBonuses']);
+    Route::patch('/{id}/finalize', [PayrollController::class, 'finalize']);
+    Route::post('/{id}/payments', [PayrollController::class, 'storePayment']);
 });
 
 /**

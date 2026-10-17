@@ -31,4 +31,19 @@ enum RoleName: string
             default => null,
         };
     }
+
+    /**
+     * Roles that are paid through task-based payroll and can have pay rates.
+     *
+     * @return array<int, string>
+     */
+    public static function payrollRoles(): array
+    {
+        return [
+            self::Driver->value,
+            self::Carpenter->value,
+            self::Painter->value,
+            self::Designer->value,
+        ];
+    }
 }
