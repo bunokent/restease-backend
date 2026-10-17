@@ -41,7 +41,7 @@ class Payroll extends Model
         return $this->belongsTo(Role::class);
     }
 
-    public function items(): HasMany
+    public function payrollItems(): HasMany
     {
         return $this->hasMany(PayrollItem::class);
     }

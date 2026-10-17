@@ -107,7 +107,7 @@ class PayrollController extends ApiController
             'payrollPeriod',
             'deductions',
             'bonuses',
-            'items' => fn ($query) => $query->with('source')->orderBy('created_at'),
+            'payrollItems' => fn ($query) => $query->with('source')->orderBy('created_at'),
             'payments' => fn ($query) => $query->with('createdBy')->orderBy('paid_at'),
         ])->find($id);
 
@@ -731,7 +731,7 @@ class PayrollController extends ApiController
      */
     private function recalculateTotals(Payroll $payroll): void
     {
-        $items = $payroll->items()->get();
+        $items = $payroll->payrollItems()->get();
 
         $payroll->task_count = $items->count();
         $payroll->gross_amount = round((float) $items->sum('amount'), 2);
