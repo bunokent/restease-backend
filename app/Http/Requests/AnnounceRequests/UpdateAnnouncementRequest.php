@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\AnnounceRequests;
 
+use App\Models\Announcement;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -13,6 +14,27 @@ class UpdateAnnouncementRequest extends FormRequest
     public function authorize(): bool
     {
         return true; // Adjust based on your auth logic
+    }
+
+    /**
+     * Seed the stored publish date on partial updates so the
+     * "after_or_equal:publish_date" rule on expiry_date can be evaluated.
+     */
+    protected function prepareForValidation(): void
+    {
+        if ($this->filled('publish_date') || ! $id = $this->route('id')) {
+            return;
+        }
+
+        $publishDate = Announcement::whereKey($id)->value('publish_date');
+
+        if ($publishDate) {
+            $this->merge([
+                'publish_date' => $publishDate instanceof \DateTimeInterface
+                    ? $publishDate->format('Y-m-d H:i:s')
+                    : (string) $publishDate,
+            ]);
+        }
     }
 
     /**
