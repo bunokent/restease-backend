@@ -1,5 +1,6 @@
 <?php
 
+
 declare(strict_types=1);
 
 namespace App\Models;
@@ -10,15 +11,28 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Casket extends Model
 {
+
+
     protected $fillable = [
         'type',
+        'size',
         'color',
         'size',
-        'mfg_point',
+        'rop',
         'stock',
         'price',
         'is_purchasable',
     ];
+
+    protected $casts = [
+        'price' => 'float',
+    ];
+
+    public function getNameAttribute(): string
+    {
+        $parts = array_filter([$this->color, $this->type]);
+        return $parts ? implode(' ', $parts).' Casket' : 'Casket';
+    }
 
     public function casketRequests(): HasMany
     {
@@ -30,18 +44,12 @@ class Casket extends Model
         return $this->hasMany(CasketInventoryLog::class);
     }
 
-    public function itemDetail(): HasOne
-    {
-        return $this->hasOne(ItemDetail::class);
-    }
-
     protected function casts(): array
     {
         return [
             'price' => 'float',
-            'mfg_point' => 'integer',
+            'rop' => 'float',
             'stock' => 'float',
-            'is_purchasable' => 'boolean',
             'created_at' => 'datetime',
         ];
     }

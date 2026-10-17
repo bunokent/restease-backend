@@ -1,4 +1,5 @@
 <?php
+// app/Models/CasketRequest.php
 
 declare(strict_types=1);
 
@@ -18,22 +19,22 @@ class CasketRequest extends Model
         'custom_price',
     ];
 
+    protected function casts(): array
+    {
+        return [
+            'deadline'     => 'date',
+            'custom_price' => 'float',
+            'created_at'   => 'datetime',
+        ];
+    }
+
     public function casket(): BelongsTo
     {
-        return $this->belongsTo(Casket::class);
+        return $this->belongsTo(Casket::class, 'casket_id');
     }
 
     public function manufacturedCasket(): HasOne
     {
-        return $this->hasOne(ManufacturedCasket::class);
-    }
-
-    protected function casts(): array
-    {
-        return [
-            'deadline' => 'date',
-            'custom_price' => 'float',
-            'created_at' => 'datetime',
-        ];
+        return $this->hasOne(ManufacturedCasket::class, 'casket_request_id');
     }
 }

@@ -1,47 +1,56 @@
 <?php
+// app/Models/ManufacturedCasket.php
 
 declare(strict_types=1);
 
 namespace App\Models;
+
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ManufacturedCasket extends Model
 {
-    const STATUS_PENDING = 'pending';
-
+    
+    const STATUS_PENDING            = 'pending';
     const STATUS_CARPENTER_ACCEPTED = 'carpenter_accepted';
-
-    const STATUS_CARPENTED = 'carpented';
-
-    const STATUS_PAINTER_ACCEPTED = 'painter_accepted';
-
-    const STATUS_PAINTED = 'painted';
-
-    const STATUS_DESIGNER_ACCEPTED = 'designer_accepted';
-
-    const STATUS_DONE = 'done';
+    const STATUS_CARPENTED          = 'carpented';
+    const STATUS_PAINTER_ACCEPTED   = 'painter_accepted';
+    const STATUS_PAINTED            = 'painted';
+    const STATUS_DESIGNER_ACCEPTED  = 'designer_accepted';
+    const STATUS_DONE               = 'done';
 
     protected $fillable = [
+        'casket_request_id',
+        'serial_num',
+        'status',
         'created_by',
         'painted_by',
         'designed_by',
         'created_by_admin',
-        'casket_request_id',
-        'serial_num',
-        'status',
         'carpented',
-        'painted',
-        'designed',
         'carpenter_accepted_at',
+        'painted',
         'painter_accepted_at',
+        'designed',
         'designer_accepted_at',
     ];
 
+    protected function casts(): array
+    {
+        return [
+            'carpented'             => 'datetime',
+            'carpenter_accepted_at' => 'datetime',
+            'painted'               => 'datetime',
+            'painter_accepted_at'   => 'datetime',
+            'designed'              => 'datetime',
+            'designer_accepted_at'  => 'datetime',
+        ];
+    }
+
     public function casketRequest(): BelongsTo
     {
-        return $this->belongsTo(CasketRequest::class);
+        return $this->belongsTo(CasketRequest::class, 'casket_request_id');
     }
 
     public function carpenter(): BelongsTo
@@ -62,18 +71,5 @@ class ManufacturedCasket extends Model
     public function adminCreator(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'created_by_admin');
-    }
-
-    protected function casts(): array
-    {
-        return [
-            'carpented' => 'datetime',
-            'painted' => 'datetime',
-            'designed' => 'datetime',
-            'carpenter_accepted_at' => 'datetime',
-            'painter_accepted_at' => 'datetime',
-            'designer_accepted_at' => 'datetime',
-            'created_at' => 'datetime',
-        ];
     }
 }
