@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\ManufacturedCasket;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
@@ -23,6 +24,8 @@ class DatabaseSeeder extends Seeder
         $this->call(CasketSeeder::class);
         $this->call(ServicePackageSeeder::class);
         $this->call(ClientSeeder::class);
+        $this->call(JobOrderSeeder::class);
         $this->call(AnnouncementSeeder::class);
+        $this->call(ManufacturingSeeder::class);
     }
 }
