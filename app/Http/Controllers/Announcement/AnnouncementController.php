@@ -12,40 +12,43 @@ use App\Models\Role;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class AnnouncementController extends ApiController
 {
+    /** @var list<string> */
+    private const STATUSES = ['draft', 'active', 'archived'];
+
+    /** @var list<string> */
+    private const SORTABLE = ['created_at', 'publish_date', 'expiry_date', 'title', 'type'];
+
     public function getRoles(): JsonResponse
     {
         try {
-            $roles = Role::orderBy('name')->get([
-                'id',
-                'name',
-            ]);
+            $roles = Role::orderBy('name')->get(['id', 'name']);
 
             return $this->ok('Roles retrieved successfully', [
                 'roles' => RoleResource::collection($roles),
             ]);
         } catch (Throwable $error) {
-            return $this->dump($error->getMessage());
+            report($error);
+
+            return $this->internalServerError('Failed to retrieve roles.');
         }
     }
 
-    //
     public function createAnnouncement(CreateAnnouncementRequest $request): JsonResponse
     {
         try {
-            $data = $request->validated();
+            $validated = $request->validated();
 
-            $announcement = DB::transaction(function () use ($data) {
-                $roleIds = $data['role_ids'] ?? [];
-                unset($data['role_ids']);
+            $announcement = DB::transaction(function () use ($validated) {
+                $roleIds = $validated['role_ids'] ?? [];
+                unset($validated['role_ids']);
 
-                $announcement = Announcement::create($data);
+                $announcement = Announcement::create($validated);
 
-                // Only attach roles if the announcement isn't global
+                // Only role-targeted announcements keep role assignments.
                 if (! $announcement->is_global && ! empty($roleIds)) {
                     $announcement->roles()->sync($roleIds);
                 }
@@ -56,111 +59,161 @@ class AnnouncementController extends ApiController
             return $this->created('Announcement created successfully', [
                 'announcement' => new AnnouncementResource($announcement),
             ]);
-
         } catch (Throwable $error) {
-            return $this->dump($error->getMessage());
+            report($error);
+
+            return $this->internalServerError('Failed to create announcement.');
         }
     }
 
-    public function getAnnouncements(): JsonResponse
+    public function getAnnouncements(Request $request): JsonResponse
     {
         try {
-            $announcements = Announcement::with('roles')
-                ->orderBy('created_at', 'desc')
+            $query = Announcement::with('roles');
+
+            if ($type = $request->query('type')) {
+                $query->where('type', $type);
+            }
+
+            if ($status = $request->query('status')) {
+                $query->where('status', $status);
+            }
+
+            if ($request->has('is_pinned')) {
+                $query->where('is_pinned', $request->boolean('is_pinned'));
+            }
+
+            if ($search = $request->query('search')) {
+                $query->where(function ($inner) use ($search) {
+                    $inner->where('title', 'like', "%{$search}%")
+                        ->orWhere('content', 'like', "%{$search}%");
+                });
+            }
+
+            if ($from = $request->query('from_date')) {
+                $query->where('publish_date', '>=', $from);
+            }
+
+            if ($to = $request->query('to_date')) {
+                $query->where('publish_date', '<=', $to);
+            }
+
+            $sortBy = in_array($request->query('sort_by'), self::SORTABLE, true)
+                ? $request->query('sort_by')
+                : 'created_at';
+
+            $sortOrder = $request->query('sort_order') === 'asc' ? 'asc' : 'desc';
+
+            $announcements = $query
+                ->orderBy('is_pinned', 'desc')
+                ->orderBy($sortBy, $sortOrder)
+                ->limit((int) ($request->query('limit') ?: 100))
                 ->get();
 
             return $this->ok('Announcements retrieved successfully', [
                 'announcements' => AnnouncementResource::collection($announcements),
             ]);
         } catch (Throwable $error) {
-            // for debugging purpose
-            return $this->dump($error->getMessage());
+            report($error);
+
+            return $this->internalServerError('Failed to retrieve announcements.');
         }
     }
 
     public function getAnnouncementById($id): JsonResponse
     {
-        try {
-            $announcement = Announcement::findOrFail($id);
+        $announcement = Announcement::find($id);
 
-            return $this->ok('Announcement retrieved successfully', [
-                'announcement' => new AnnouncementResource($announcement),
-            ]);
-        } catch (Throwable $error) {
-            // for debugging purpose
-            return $this->dump($error->getMessage());
+        if (! $announcement) {
+            return $this->notFound('Announcement not found.');
         }
+
+        return $this->ok('Announcement retrieved successfully', [
+            'announcement' => new AnnouncementResource($announcement->load('roles')),
+        ]);
     }
 
     public function updateAnnouncement(UpdateAnnouncementRequest $request, $id): JsonResponse
     {
-        try {
-            $announcement = Announcement::findOrFail($id);
+        $announcement = Announcement::find($id);
 
+        if (! $announcement) {
+            return $this->notFound('Announcement not found.');
+        }
+
+        try {
             $validated = $request->validated();
 
             DB::transaction(function () use ($announcement, $validated) {
-                // Pull role_ids out so they don't get passed to update()
+                // Pull role_ids out so they don't get passed to update().
                 $roleIds = $validated['role_ids'] ?? [];
                 unset($validated['role_ids']);
 
                 $announcement->update($validated);
 
-                // Handle role sync based on global flag
                 if ($announcement->is_global) {
-                    // Global announcement → remove any role assignments
+                    // Global announcement → remove any role assignments.
                     $announcement->roles()->detach();
                 } else {
-                    // Role-specific → sync selected roles
+                    // Role-targeted → sync the selected roles.
                     $announcement->roles()->sync($roleIds);
                 }
             });
 
-            // Reload with roles relationship
-            $announcement->refresh()->load('roles');
-
             return $this->ok('Announcement updated successfully', [
-                'announcement' => new AnnouncementResource($announcement),
+                'announcement' => new AnnouncementResource($announcement->refresh()->load('roles')),
             ]);
-
-        } catch (ValidationException $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Validation failed',
-                'errors' => $e->errors(),
-            ], 422);
         } catch (Throwable $error) {
-            return $this->dump($error->getMessage());
+            report($error);
+
+            return $this->internalServerError('Failed to update announcement.');
         }
     }
 
     public function updateAnnouncementStatus($id, $status): JsonResponse
     {
-        try {
-            $announcement = Announcement::findOrFail($id);
+        if (! in_array($status, self::STATUSES, true)) {
+            return $this->unprocessableEntity([
+                'message' => 'The selected status is invalid.',
+                'errors' => ['status' => ['The selected status is invalid.']],
+            ]);
+        }
 
-            $announcement->status = $status;
-            $announcement->save();
+        $announcement = Announcement::find($id);
+
+        if (! $announcement) {
+            return $this->notFound('Announcement not found.');
+        }
+
+        try {
+            $announcement->update(['status' => $status]);
 
             return $this->ok('Announcement status updated successfully', [
-                'announcement' => new AnnouncementResource($announcement),
+                'announcement' => new AnnouncementResource($announcement->refresh()->load('roles')),
             ]);
         } catch (Throwable $error) {
-            // for debugging purpose
-            return $this->dump($error->getMessage());
+            report($error);
+
+            return $this->internalServerError('Failed to update announcement status.');
         }
     }
 
     public function deleteAnnouncement($id): JsonResponse
     {
+        $announcement = Announcement::find($id);
+
+        if (! $announcement) {
+            return $this->notFound('Announcement not found.');
+        }
+
         try {
-            $announcement = Announcement::findOrFail($id);
             $announcement->delete();
 
             return $this->ok('Announcement deleted successfully');
         } catch (Throwable $error) {
-            // for debugging purpose
-            return $this->dump($error->getMessage());
+            report($error);
+
+            return $this->internalServerError('Failed to delete announcement.');
         }
     }
 
@@ -170,20 +223,21 @@ class AnnouncementController extends ApiController
             $now = now();
             $user = $request->user();
 
-            // Guests: no roles. Logged-in: their role IDs
-            $roleIds = $user?->roles?->pluck('id') ?? [];
+            // Guests have no roles; logged-in users see their role-targeted ones.
+            $roleIds = $user?->roles?->pluck('id') ?? collect();
 
             $announcements = Announcement::query()
                 ->where('status', 'active')
                 ->where('publish_date', '<=', $now)
                 ->where('expiry_date', '>=', $now)
-                ->where(function ($q) use ($roleIds) {
-                    // Everyone sees global announcements
-                    $q->where('is_global', true);
+                ->where(function ($query) use ($roleIds) {
+                    // Everyone sees global announcements.
+                    $query->where('is_global', true);
 
-                    // Logged-in users also see their role-targeted ones
-                    if (! empty($roleIds)) {
-                        $q->orWhereHas('roles', fn ($r) => $r->whereIn('roles.id', $roleIds)
+                    if ($roleIds->isNotEmpty()) {
+                        $query->orWhereHas(
+                            'roles',
+                            fn ($roles) => $roles->whereIn('roles.id', $roleIds)
                         );
                     }
                 })
@@ -195,7 +249,9 @@ class AnnouncementController extends ApiController
                 'announcements' => AnnouncementResource::collection($announcements),
             ]);
         } catch (Throwable $error) {
-            return $this->dump($error->getMessage());
+            report($error);
+
+            return $this->internalServerError('Failed to retrieve active announcements.');
         }
     }
 }

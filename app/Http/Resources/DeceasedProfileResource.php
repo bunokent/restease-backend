@@ -31,7 +31,9 @@ class DeceasedProfileResource extends JsonResource
             'mother_maid_name' => $this->mother_maid_name,
             'informant_name' => $this->informant_name,
             'relationship' => $this->relationship,
-            'phone_number' => phone($this->phone_number, 'PH')->formatNational(),
+            'phone_number' => $this->phone_number
+                ? phone($this->phone_number, 'PH')->formatNational()
+                : null,
 
             // relationship
             'client' => $this->whenLoaded('client', fn () => new ClientResource($this->client)),

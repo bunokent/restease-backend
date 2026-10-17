@@ -7,6 +7,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Casket extends Model
 {
@@ -16,7 +17,11 @@ class Casket extends Model
         'type',
         'size',
         'color',
+        'size',
+        'rop',
+        'stock',
         'price',
+        'is_purchasable',
     ];
 
     protected $casts = [
@@ -32,5 +37,20 @@ class Casket extends Model
     public function casketRequests(): HasMany
     {
         return $this->hasMany(CasketRequest::class);
+    }
+
+    public function casketInventoryLogs(): HasMany
+    {
+        return $this->hasMany(CasketInventoryLog::class);
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'price' => 'float',
+            'rop' => 'float',
+            'stock' => 'float',
+            'created_at' => 'datetime',
+        ];
     }
 }

@@ -44,7 +44,8 @@ class ValidateQuantity
     public function execute(
         ?string $unit,
         float $quantity,
-        string $field = 'quantity'
+        string $field = 'quantity',
+        string $verb = 'returned'
     ): void {
         $normalized = strtolower(trim((string) $unit));
 
@@ -55,7 +56,7 @@ class ValidateQuantity
         if (abs($quantity - round($quantity)) > 1e-9) {
             throw new CustomValidationException(
                 $field,
-                "Items measured in {$normalized} must be returned in whole quantities."
+                "Items measured in {$normalized} must be {$verb} in whole quantities."
             );
         }
     }

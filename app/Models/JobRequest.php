@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'employee_id',
@@ -15,11 +16,23 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'description',
     'needed_at',
     'status',
+    'reviewed_by',
+    'reviewed_at',
+    'rejection_reason',
+    'remarks',
 ])]
 #[WithoutTimestamps]
 class JobRequest extends Model
 {
     use HasUuids;
+
+    protected function casts(): array
+    {
+        return [
+            'needed_at' => 'date',
+            'reviewed_at' => 'datetime',
+        ];
+    }
 
     public function employee(): BelongsTo
     {
@@ -31,8 +44,13 @@ class JobRequest extends Model
         return $this->belongsTo(JobType::class);
     }
 
-    public function jobFulfillment(): BelongsTo
+    public function reviewedBy(): BelongsTo
     {
-        return $this->belongsTo(JobFulfillment::class);
+        return $this->belongsTo(Employee::class, 'reviewed_by');
+    }
+
+    public function jobFulfillment(): HasOne
+    {
+        return $this->hasOne(JobFulfillment::class);
     }
 }

@@ -35,6 +35,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::get('/create', [PurchaseOrderController::class, 'createIndex']);
     Route::post('/create', [POCreationController::class, 'create']);
     Route::get('/restock', [PurchaseOrderController::class, 'restockIndex']);
+    Route::get('/casket-restock', [PurchaseOrderController::class, 'casketRestockIndex']);
     Route::get('/bulk-create', [PurchaseOrderController::class, 'bulkCreateIndex']);
     Route::post('/bulk-create', [POCreationController::class, 'bulkCreate']);
     Route::get('/approved', [PurchaseOrderController::class, 'getApprovedPO']);
@@ -48,6 +49,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::post('/{id}/decline', [PurchaseOrderController::class, 'decline']);
     Route::post('/{id}/mark-complete', [PurchaseOrderController::class, 'markAsCompleted']);
     Route::get('/{id}/receipt', [PurchaseOrderController::class, 'viewReceipt']);
+    Route::get('/{id}/pdf', [PurchaseOrderController::class, 'downloadPdf']);
     Route::patch('/{id}/mark-pending', [PurchaseOrderController::class, 'markAsPending']);
 });
 
@@ -79,6 +81,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::post('/create', [ReturnSlipController::class, 'create']);
     Route::get('/create', [ReturnSlipController::class, 'createIndex']);
     Route::get('/{id}', [ReturnSlipController::class, 'show']);
+    Route::get('/{id}/pdf', [ReturnSlipController::class, 'downloadPdf']);
     Route::get('/{id}/update', [ReturnSlipController::class, 'updateIndex']);
     Route::patch('/{id}', [ReturnSlipController::class, 'update']);
     Route::post('/{id}/refund/create', [ReturnSlipController::class, 'createRefund']);

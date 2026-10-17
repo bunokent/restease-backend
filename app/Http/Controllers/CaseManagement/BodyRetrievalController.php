@@ -1,0 +1,378 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\CaseManagement;
+
+use App\Enums\RoleName;
+use App\Http\Controllers\ApiController;
+use App\Http\Requests\CaseManagement\StoreBodyRetrievalRequest;
+use App\Http\Requests\CaseManagement\UpdateBodyRetrievalRequest;
+use App\Http\Resources\BodyRetrievalResource;
+use App\Models\BodyRetrievalRecord;
+use App\Models\DeceasedProfile;
+use App\Models\Employee;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Throwable;
+
+class BodyRetrievalController extends ApiController
+{
+    /**
+     * List body retrieval records with the associated deceased profile.
+     */
+    public function index(Request $request): JsonResponse
+    {
+        try {
+            $search = trim((string) $request->query('search', ''));
+
+            $query = BodyRetrievalRecord::with([
+                'deceasedProfile',
+                'driver',
+                'createdBy',
+            ]);
+
+            if ($search !== '') {
+                $term = strtolower($search).'%';
+                $query->where(function ($q) use ($term) {
+                    $q->whereHas('deceasedProfile', function ($sub) use ($term) {
+                        $sub->whereRaw('LOWER(f_name) LIKE ?', [$term])
+                            ->orWhereRaw('LOWER(l_name) LIKE ?', [$term]);
+                    })->orWhereRaw('LOWER(hospital_or_morgue) LIKE ?', [$term]);
+                });
+            }
+
+            $query->orderByDesc('arrived_at')->orderByDesc('created_at');
+
+            $records = $query->paginate(10);
+
+            $stats = [
+                'total' => BodyRetrievalRecord::count(),
+            ];
+
+            $paginator = $records->toArray();
+            $paginator['data'] = BodyRetrievalResource::collection($records->items())->resolve();
+            $paginator['stats'] = $stats;
+
+            return $this->ok('Body retrieval records fetched successfully.', $paginator);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch body retrieval records: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Employees holding the driver role, for the retrieval form select.
+     */
+    public function drivers(): JsonResponse
+    {
+        try {
+            $drivers = Employee::query()
+                ->whereHas('user.roles', function ($query) {
+                    $query->where('name', RoleName::Driver->value);
+                })
+                ->orderBy('f_name')
+                ->get(['id', 'f_name', 'l_name', 'contact_number'])
+                ->map(fn ($employee) => [
+                    'id' => $employee->id,
+                    'name' => trim($employee->f_name.' '.$employee->l_name),
+                    'contact_number' => $employee->contact_number,
+                ]);
+
+            return $this->ok('Drivers fetched successfully.', $drivers);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch drivers: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Soft duplicate probe — same deceased name (and optional arrival date).
+     */
+    public function checkDuplicate(Request $request): JsonResponse
+    {
+        try {
+            $fName = trim((string) $request->query('f_name', ''));
+            $lName = trim((string) $request->query('l_name', ''));
+            $arrivedAt = $request->query('arrived_at');
+
+            if ($fName === '' && $lName === '') {
+                return $this->ok('No duplicate check performed.', [
+                    'duplicate' => false,
+                    'matches' => [],
+                ]);
+            }
+
+            $query = BodyRetrievalRecord::with(['deceasedProfile', 'driver'])
+                ->whereHas('deceasedProfile', function ($q) use ($fName, $lName) {
+                    if ($fName !== '') {
+                        $q->whereRaw('LOWER(f_name) = ?', [strtolower($fName)]);
+                    }
+                    if ($lName !== '') {
+                        $q->whereRaw('LOWER(l_name) = ?', [strtolower($lName)]);
+                    }
+                });
+
+            if (! empty($arrivedAt)) {
+                $query->whereDate('arrived_at', date('Y-m-d', strtotime((string) $arrivedAt)));
+            }
+
+            $matches = $query->orderByDesc('created_at')->limit(5)->get();
+
+            return $this->ok('Duplicate check completed.', [
+                'duplicate' => $matches->isNotEmpty(),
+                'matches' => BodyRetrievalResource::collection($matches)->resolve(),
+            ]);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to check duplicate: '.$e->getMessage());
+        }
+    }
+
+    public function show(string $id): JsonResponse
+    {
+        try {
+            $record = BodyRetrievalRecord::with([
+                'deceasedProfile',
+                'driver',
+                'createdBy',
+            ])->find($id);
+
+            if (! $record) {
+                return $this->notFound('Body retrieval record not found.');
+            }
+
+            return $this->ok(
+                'Body retrieval record fetched successfully.',
+                new BodyRetrievalResource($record)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch body retrieval record: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Record a retrieval: creates the deceased profile + retrieval record.
+     * No funeral case or service-package processing happens here.
+     */
+    public function store(StoreBodyRetrievalRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        try {
+            $record = DB::transaction(function () use ($data, $request) {
+                $profile = DeceasedProfile::create([
+                    'f_name' => $data['f_name'],
+                    'l_name' => $data['l_name'],
+                    'm_name' => $data['m_name'] ?? null,
+                    'sex' => $data['sex'],
+                    'dob' => $data['dob'] ?? null,
+                    'place_of_death' => $data['place_of_death'] ?? null,
+                    'civil_status' => $data['civil_status'] ?? null,
+                    'religion' => $data['religion'] ?? null,
+                    'nationality' => $data['nationality'] ?? null,
+                    'occupation' => $data['occupation'] ?? null,
+                    'name_of_father' => $data['name_of_father'] ?? null,
+                    'mother_maid_name' => $data['mother_maid_name'] ?? null,
+                    'informant_name' => $data['informant_name'] ?? null,
+                    'relationship' => $data['relationship'] ?? null,
+                    'phone_number' => $data['phone_number'] ?? null,
+                ]);
+
+                $certificatePath = null;
+                if ($request->hasFile('death_certificate')) {
+                    $certificatePath = $request->file('death_certificate')
+                        ->store('death_certificates', 'local');
+                }
+
+                $received = (bool) ($data['death_certificate_received'] ?? false);
+
+                $record = BodyRetrievalRecord::create([
+                    'deceased_profile_id' => $profile->id,
+                    'hospital_or_morgue' => $data['hospital_or_morgue'] ?? null,
+                    'driver_id' => $data['driver_id'] ?? null,
+                    'retrieved_at' => $data['retrieved_at'] ?? null,
+                    'arrived_at' => $data['arrived_at'] ?? null,
+                    'death_certificate_path' => $certificatePath,
+                    'death_certificate_received' => $received,
+                    'death_certificate_received_at' => $received ? now() : null,
+                    'created_by' => Auth::user()?->employee?->id,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+
+                $record->load(['deceasedProfile', 'driver', 'createdBy']);
+
+                return $record;
+            });
+
+            return $this->created(
+                'Body retrieval recorded successfully.',
+                new BodyRetrievalResource($record)
+            );
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+    }
+
+    /**
+     * Update an existing retrieval: edits both the deceased profile and the
+     * body retrieval details. Client linking is deliberately not supported
+     * here — link client logic has been removed from body retrieval.
+     */
+    public function update(UpdateBodyRetrievalRequest $request, string $id): JsonResponse
+    {
+        $data = $request->validated();
+
+        try {
+            $record = BodyRetrievalRecord::with('deceasedProfile')->find($id);
+
+            if (! $record || ! $record->deceasedProfile) {
+                return $this->notFound('Body retrieval record not found.');
+            }
+
+            DB::transaction(function () use ($record, $data) {
+                /* ---------- Deceased profile ---------- */
+                $record->deceasedProfile->update([
+                    'f_name' => $data['f_name'],
+                    'l_name' => $data['l_name'],
+                    'm_name' => $data['m_name'] ?? null,
+                    'sex' => $data['sex'],
+                    'dob' => $data['dob'] ?? null,
+                    'place_of_death' => $data['place_of_death'] ?? null,
+                    'civil_status' => $data['civil_status'] ?? null,
+                    'religion' => $data['religion'] ?? null,
+                    'nationality' => $data['nationality'] ?? null,
+                    'occupation' => $data['occupation'] ?? null,
+                    'name_of_father' => $data['name_of_father'] ?? null,
+                    'mother_maid_name' => $data['mother_maid_name'] ?? null,
+                    'informant_name' => $data['informant_name'] ?? null,
+                    'relationship' => $data['relationship'] ?? null,
+                    'phone_number' => $data['phone_number'] ?? null,
+                ]);
+
+                /* ---------- Retrieval details ---------- */
+                $received = (bool) ($data['death_certificate_received']
+                    ?? $record->death_certificate_received);
+
+                $record->update([
+                    'hospital_or_morgue' => $data['hospital_or_morgue'],
+                    'driver_id' => $data['driver_id'],
+                    'retrieved_at' => $data['retrieved_at'],
+                    'arrived_at' => $data['arrived_at'],
+                    'notes' => $data['notes'] ?? null,
+                    'death_certificate_received' => $received,
+                    'death_certificate_received_at' => $received
+                        ? ($record->death_certificate_received_at ?? now())
+                        : null,
+                ]);
+            });
+
+            $record->load(['deceasedProfile', 'driver', 'createdBy']);
+
+            return $this->ok(
+                'Body retrieval updated successfully.',
+                new BodyRetrievalResource($record)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to update body retrieval record: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Stream the death certificate from the private disk.
+     */
+    public function downloadCertificate(string $id): BinaryFileResponse|JsonResponse
+    {
+        $record = BodyRetrievalRecord::find($id);
+
+        if (! $record) {
+            return $this->notFound('Body retrieval record not found.');
+        }
+
+        if (! $record->death_certificate_path || ! Storage::disk('local')->exists($record->death_certificate_path)) {
+            return $this->notFound('Death certificate not found.');
+        }
+
+        return response()->file(Storage::disk('local')->path($record->death_certificate_path));
+    }
+
+    /**
+     * Explicitly confirm the death certificate has been received.
+     */
+    public function markCertificateReceived(string $id): JsonResponse
+    {
+        try {
+            $record = BodyRetrievalRecord::find($id);
+
+            if (! $record) {
+                return $this->notFound('Body retrieval record not found.');
+            }
+
+            $record->update([
+                'death_certificate_received' => true,
+                'death_certificate_received_at' => now(),
+            ]);
+
+            $record->load(['deceasedProfile', 'driver', 'createdBy']);
+
+            return $this->ok(
+                'Death certificate marked as received.',
+                new BodyRetrievalResource($record)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to update certificate status: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Upload or replace the death certificate for an existing record.
+     * Lets staff attach the certificate later if it was not available at
+     * the time the retrieval was recorded.
+     */
+    public function uploadCertificate(Request $request, string $id): JsonResponse
+    {
+        $request->validate([
+            'death_certificate' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:2048'],
+        ], [
+            'death_certificate.required' => 'Please choose a death certificate file to upload.',
+            'death_certificate.mimes' => 'The death certificate must be a PDF, JPG, JPEG, or PNG file.',
+            'death_certificate.max' => 'The death certificate must not be larger than 2 MB.',
+            'death_certificate.file' => 'The death certificate could not be uploaded. Please try again.',
+        ]);
+
+        try {
+            $record = BodyRetrievalRecord::find($id);
+
+            if (! $record) {
+                return $this->notFound('Body retrieval record not found.');
+            }
+
+            $path = $request->file('death_certificate')
+                ->store('death_certificates', 'local');
+
+            // Remove the previously stored file, if any.
+            if (
+                $record->death_certificate_path
+                && Storage::disk('local')->exists($record->death_certificate_path)
+            ) {
+                Storage::disk('local')->delete($record->death_certificate_path);
+            }
+
+            $record->update([
+                'death_certificate_path' => $path,
+                'death_certificate_received' => true,
+                'death_certificate_received_at' => now(),
+            ]);
+
+            $record->load(['deceasedProfile', 'driver', 'createdBy']);
+
+            return $this->ok(
+                'Death certificate uploaded successfully.',
+                new BodyRetrievalResource($record)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to upload death certificate: '.$e->getMessage());
+        }
+    }
+}

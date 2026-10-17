@@ -263,10 +263,8 @@ class TransportController extends ApiController
     public function myTrips(Request $httpRequest): JsonResponse
     {
         try {
-            // ⚠️ TEMPORARY: accept rider_id from query until auth is wired
             $employeeId = $httpRequest->input('rider_id');
 
-            // Fallback to auth if a user is present
             if (! $employeeId) {
                 $user = $httpRequest->user();
                 if ($user) {
@@ -275,14 +273,27 @@ class TransportController extends ApiController
             }
 
             if (! $employeeId) {
-                return $this->forbidden('No rider specified. Pass ?rider_id=<uuid>.');
+                return $this->forbidden('No rider specified.');
             }
 
-            $transports = Transport::with(['request', 'items', 'dispatcher'])
+            $scope = $httpRequest->input('scope', 'active');
+
+            $statuses = $scope === 'history'
+                ? ['completed', 'failed', 'cancelled', 'delivered']
+                : ['assigned', 'picked_up', 'in_transit'];
+
+            $query = Transport::with(['request', 'items', 'dispatcher'])
                 ->where('rider_id', $employeeId)
-                ->whereIn('status', ['assigned', 'picked_up', 'in_transit', 'delivered'])
-                ->orderBy('scheduled_at', 'asc')
-                ->get();
+                ->whereIn('status', $statuses);
+
+            // History: newest first. Active: scheduled first.
+            if ($scope === 'history') {
+                $query->orderByDesc('updated_at');
+            } else {
+                $query->orderBy('scheduled_at', 'asc');
+            }
+
+            $transports = $query->get();
 
             return $this->ok(
                 'Trips fetched successfully.',
@@ -389,65 +400,72 @@ class TransportController extends ApiController
                 'rider_notes' => ['nullable', 'string', 'max:1000'],
             ]);
 
-            $status = DB::transaction(function () use ($transport, $validated) {
-                // ── 1. Mark every line as fully received ──
+            $finalStatus = DB::transaction(function () use ($transport, $validated) {
+                // Mark items received for this transport
                 foreach ($transport->items as $line) {
                     $requestItem = $line->requestItem;
                     if (! $requestItem) {
                         continue;
                     }
 
-                    // Full delivery — assume the entire dispatched quantity was handed over
-                    $requestItem->increment('quantity_received', (float) $line->quantity);
+                    $requestItem->increment(
+                        'quantity_received',
+                        (float) $line->quantity
+                    );
                     $requestItem->refresh();
 
-                    // Mark item completed when fully received
-                    if ((float) $requestItem->quantity_received >= (float) $requestItem->quantity
+                    if (
+                        (float) $requestItem->quantity_received >= (float) $requestItem->quantity
                         && $requestItem->status !== 'completed'
                     ) {
                         $requestItem->update(['status' => 'completed']);
                     }
 
-                    // Record what was handed over on this transport line
                     $line->update(['quantity_received' => $line->quantity]);
                 }
 
-                // ── 2. Decide transport status ──
+                // Is the entire request now fully delivered?
                 $request = $transport->request->fresh('requestItems');
 
                 $allReceived = $request->requestItems->every(
-                    fn ($item) => (float) ($item->quantity_received ?? 0) >= (float) $item->quantity
+                    fn ($item) => (float) ($item->quantity_received ?? 0)
+                        >= (float) $item->quantity
                 );
 
-                $transportStatus = $allReceived ? 'completed' : 'delivered';
+                // Decide the transport's final status
+                // delivered  = rider's handover done, request still open
+                // completed  = rider's handover done AND this closes the request
+                $status = $allReceived ? 'completed' : 'delivered';
 
                 $transport->update([
-                    'status' => $transportStatus,
+                    'status' => $status,
                     'delivered_at' => now(),
                     'completed_at' => $allReceived ? now() : null,
                     'received_by_name' => $validated['received_by_name'],
                     'rider_notes' => $validated['rider_notes'] ?? null,
                 ]);
 
+                // ── 4. Close the parent request if everything arrived ──
                 if ($allReceived) {
                     $request->update(['status' => 'completed']);
                 }
 
-                return $transportStatus;
+                return $status;
             });
 
-            $transport->refresh()->load(['request', 'rider', 'dispatcher', 'items']);
+            $transport->refresh()->load([
+                'request', 'rider', 'dispatcher', 'items',
+            ]);
 
             return $this->ok(
-                $status === 'completed'
-                    ? 'Delivery completed successfully.'
-                    : 'Partial delivery recorded. Request remains open.',
+                $finalStatus === 'completed'
+                    ? 'Delivery completed. Request is now closed.'
+                    : 'Delivery recorded. Request remains open for remaining items.',
                 new TransportResource($transport)
             );
         } catch (Throwable $e) {
             return $this->dump('Failed to hand over: '.$e->getMessage());
         }
-
     }
 
     /**

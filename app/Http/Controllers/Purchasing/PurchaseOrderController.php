@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Purchasing;
 use App\Actions\UpdateRequestStatus;
 use App\Actions\UpdateStock;
 use App\Enums\ItemInventoryLogType;
+use App\Enums\ItemType;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\ApprovePORequest;
@@ -19,6 +20,7 @@ use App\Models\PurchaseOrder;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\Supplier;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Auth;
@@ -160,11 +162,13 @@ class PurchaseOrderController extends ApiController
                 $purchaseOrder->update([
                     'supplier_id' => $data['supplier_id'],
                     'sub_total' => $data['sub_total'],
-                    'total' => $data['total'],
+                    'total' => $data['sub_total'] + $data['tax_amount'] + ($data['shipping_charge'] ?? 0),
                     'tax_percentage' => $data['tax_percentage'],
                     'tax_amount' => $data['tax_amount'],
-                    'mode_of_payment' => $data['mode_of_payment'],
-                    'due_date' => $data['due_date'] ?? null,
+                    'shipping_charge' => $data['shipping_charge'] ?? 0,
+                    'payment_method' => $data['payment_method'],
+                    'payment_terms' => $data['payment_terms'],
+                    'needed_at' => $data['needed_at'] ?? null,
                 ]);
 
                 // ── 1. Removed items ──
@@ -481,6 +485,7 @@ class PurchaseOrderController extends ApiController
 
                 $purchaseOrder->update([
                     'status' => 'completed',
+                    'completed_at' => now(),
                     'receipt_number' => $data['receipt_number'],
                 ]);
             });
@@ -526,6 +531,34 @@ class PurchaseOrderController extends ApiController
         }
 
         return response()->file(Storage::disk('local')->path($path));
+    }
+
+    public function downloadPdf(string $id)
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::with([
+            'purchaseItems.itemDetail.item',
+            'preparedBy',
+            'approvedBy',
+            'supplier',
+        ])->find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        if (! in_array($purchaseOrder->status, ['approved', 'partially_delivered', 'completed'], true)) {
+            return $this->badRequest('Only approved purchase orders can be downloaded.');
+        }
+
+        $pdf = Pdf::loadView('pdfs.purchase-order', [
+            'purchaseOrder' => $purchaseOrder,
+        ])->setPaper('a4', 'portrait');
+
+        return $pdf->download("{$purchaseOrder->po_number}.pdf");
     }
 
     public function bulkCreateIndex(HttpRequest $request): JsonResponse
@@ -586,12 +619,39 @@ class PurchaseOrderController extends ApiController
 
     public function restockIndex(): JsonResponse
     {
-        $items = Item::whereHas('itemDetails', function ($query) {
-            $query->whereColumn('stock', '<=', 'rop');
-        })
+        // Regular inventory restocking never includes casket-type items;
+        // those are handled by the dedicated casket restock endpoint.
+        $items = Item::where('type', '!=', ItemType::Casket->value)
+            ->whereHas('itemDetails', function ($query) {
+                $query->whereColumn('stock', '<=', 'rop');
+            })
             ->with([
                 'itemDetails' => function ($query) {
                     $query->whereColumn('stock', '<=', 'rop');
+                },
+                'itemDetails.suppliers',
+            ])
+            ->get();
+
+        return $this->ok('Create PO data loaded.', $items);
+    }
+
+    public function casketRestockIndex(): JsonResponse
+    {
+        // Only casket-type items (created by linking a casket) are restocked here.
+        // Restricting to is_purchasable caskets keeps the query cheap and excludes
+        // manufactured caskets, which have no supplier.
+        $items = Item::where('type', ItemType::Casket->value)
+            ->whereHas('itemDetails', function ($query) {
+                $query->whereColumn('stock', '<=', 'rop')
+                    ->whereNotNull('casket_id')
+                    ->whereHas('casket', function ($casketQuery) {
+                        $casketQuery->where('is_purchasable', true);
+                    });
+            })
+            ->with([
+                'itemDetails' => function ($query) {
+                    $query->whereColumn('stock', '<=', 'rop')->whereNotNull('casket_id');
                 },
                 'itemDetails.suppliers',
             ])
@@ -612,7 +672,10 @@ class PurchaseOrderController extends ApiController
             return $this->notFound('Purchase Order not found');
         }
 
-        $purchaseOrder->update(['status' => 'pending']);
+        $purchaseOrder->update([
+            'status' => 'pending',
+            'completed_at' => null,
+        ]);
 
         return $this->ok('Purchase order marked as pending successfully.');
     }

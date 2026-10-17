@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Http\Requests\CaseManagement;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class StoreBodyRetrievalRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            /* ---------- Deceased profile ---------- */
+            'f_name' => ['required', 'string', 'max:255'],
+            'l_name' => ['required', 'string', 'max:255'],
+            'm_name' => ['nullable', 'string', 'max:255'],
+            'sex' => ['required', 'in:male,female'],
+            'dob' => ['nullable', 'date', 'before:today'],
+            'place_of_death' => ['nullable', 'string', 'max:255'],
+            'civil_status' => ['nullable', 'in:single,married,widow,separated'],
+            'religion' => ['nullable', 'string', 'max:100'],
+            'nationality' => ['nullable', 'string', 'max:100'],
+            'occupation' => ['nullable', 'string', 'max:255'],
+            'name_of_father' => ['nullable', 'string', 'max:255'],
+            'mother_maid_name' => ['nullable', 'string', 'max:255'],
+            'informant_name' => ['nullable', 'string', 'max:255'],
+            'relationship' => ['nullable', 'string', 'max:100'],
+            'phone_number' => ['nullable', 'string', 'phone:PH'],
+
+            /* ---------- Retrieval details ---------- */
+            'hospital_or_morgue' => ['required', 'string', 'max:255'],
+            'driver_id' => ['required', 'uuid', 'exists:employees,id'],
+            'retrieved_at' => ['required', 'date'],
+            'arrived_at' => ['required', 'date'],
+
+            /* ---------- Death certificate ---------- */
+            'death_certificate' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:2048'],
+            'death_certificate_received' => ['nullable', 'boolean'],
+
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'f_name.required' => 'The first name is required.',
+            'l_name.required' => 'The last name is required.',
+            'sex.required' => 'The sex is required.',
+            'sex.in' => 'The sex must be either male or female.',
+            'dob.before' => 'The date of birth must be a date before today.',
+            'driver_id.exists' => 'The selected driver does not exist.',
+            'hospital_or_morgue.required' => 'The hospital or morgue is required.',
+            'driver_id.required' => 'Please assign a driver.',
+            'retrieved_at.required' => 'The retrieval date and time is required.',
+            'arrived_at.required' => 'The arrival date and time is required.',
+            'death_certificate.mimes' => 'The death certificate must be a PDF, JPG, JPEG, or PNG file.',
+            'death_certificate.max' => 'The death certificate must not be larger than 2 MB.',
+            'death_certificate.file' => 'The death certificate could not be uploaded. Please try again.',
+            'phone_number.phone' => 'Enter a valid Philippine phone number.',
+        ];
+    }
+}

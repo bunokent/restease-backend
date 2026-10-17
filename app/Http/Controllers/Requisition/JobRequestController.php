@@ -3,19 +3,38 @@
 namespace App\Http\Controllers\Requisition;
 
 use App\Http\Controllers\ApiController;
+use App\Http\Requests\Requisition\ApproveJobRequestRequest;
 use App\Http\Requests\Requisition\CreateJobRequestRequest;
+use App\Http\Requests\Requisition\FulfillJobRequestRequest;
+use App\Http\Requests\Requisition\RejectJobRequestRequest;
 use App\Http\Requests\Requisition\UpdateJobRequestRequest;
 use App\Http\Resources\JobRequestResource;
 use App\Models\Employee;
 use App\Models\JobRequest;
 use App\Models\JobType;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class JobRequestController extends ApiController
 {
+    /** Relations always eager-loaded for the job request payload. */
+    private const RELATIONS = ['employee', 'jobType', 'reviewedBy', 'jobFulfillment'];
+
+    private function loadResource(JobRequest $jobRequest): JobRequest
+    {
+        return $jobRequest->load(self::RELATIONS);
+    }
+
+    private function currentEmployee(): ?Employee
+    {
+        return Auth::user()?->employee;
+    }
+
     // Display all Job Requests
     public function index(string $id): JsonResponse
     {
@@ -28,7 +47,7 @@ class JobRequestController extends ApiController
                 return $this->notFound('Employee not found for this user.');
             }
 
-            $jobRequests = JobRequest::with(['employee', 'jobType'])
+            $jobRequests = JobRequest::with(self::RELATIONS)
                 ->where('employee_id', $employee_id)
                 ->where('emp_role', $emp_role)
                 ->get();
@@ -37,6 +56,67 @@ class JobRequestController extends ApiController
                 'Job requests fetched successfully.',
                 JobRequestResource::collection($jobRequests)
             );
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+    }
+
+    /**
+     * Admin processing queue: every job request across all employees,
+     * with optional status/search filters plus aggregate stats.
+     */
+    public function all(Request $request): JsonResponse
+    {
+        try {
+            $status = (string) $request->query('status', 'all');
+            $search = trim((string) $request->query('search', ''));
+
+            $validStatuses = ['all', 'pending', 'approved', 'disapproved', 'cancelled', 'completed'];
+            if (! in_array($status, $validStatuses, true)) {
+                $status = 'all';
+            }
+
+            $query = JobRequest::query()->with(self::RELATIONS);
+
+            if ($status !== 'all') {
+                $query->where('status', $status);
+            }
+
+            if ($search !== '') {
+                $like = strtolower($search).'%';
+                $query->where(function (Builder $sub) use ($like) {
+                    $sub->whereRaw('LOWER(description) LIKE ?', [$like])
+                        ->orWhereRaw('LOWER(emp_role) LIKE ?', [$like])
+                        ->orWhereHas('jobType', fn (Builder $q) => $q->whereRaw('LOWER(name) LIKE ?', [$like]))
+                        ->orWhereHas('employee', function (Builder $q) use ($like) {
+                            $q->whereRaw('LOWER(f_name) LIKE ?', [$like])
+                                ->orWhereRaw('LOWER(l_name) LIKE ?', [$like]);
+                        });
+                });
+            }
+
+            $statsQuery = JobRequest::query();
+            $stats = [
+                'total' => (clone $statsQuery)->count(),
+                'pending' => (clone $statsQuery)->where('status', 'pending')->count(),
+                'approved' => (clone $statsQuery)->where('status', 'approved')->count(),
+                'disapproved' => (clone $statsQuery)->where('status', 'disapproved')->count(),
+                'completed' => (clone $statsQuery)->where('status', 'completed')->count(),
+                'cancelled' => (clone $statsQuery)->where('status', 'cancelled')->count(),
+            ];
+
+            $perPage = max(1, min((int) $request->query('per_page', 10), 100));
+
+            $paginator = $query->orderByDesc('created_at')
+                ->paginate($perPage)
+                ->through(fn (JobRequest $model) => (new JobRequestResource($model))->resolve());
+            $paginator->setPath($request->url());
+
+            return $this->ok('Job requests fetched successfully.', [
+                ...$paginator->toArray(),
+                'requests' => $paginator->items(),
+                'stats' => $stats,
+            ]);
         } catch (Throwable $e) {
             return $this->dump($e->getMessage());
         }
@@ -69,7 +149,7 @@ class JobRequestController extends ApiController
                 ]);
             });
 
-            $jobRequest->load(['employee', 'jobType']);
+            $jobRequest = $this->loadResource($jobRequest);
 
             return $this->created(
                 'Job request created successfully.',
@@ -96,7 +176,7 @@ class JobRequestController extends ApiController
                 $jobRequest->update($validated);
             });
 
-            $jobRequest->load(['employee', 'jobType']);
+            $jobRequest = $this->loadResource($jobRequest->refresh());
 
             return $this->ok(
                 'Job request updated successfully.',
@@ -121,10 +201,135 @@ class JobRequestController extends ApiController
                 $jobRequest->update(['status' => 'cancelled']);
             });
 
-            $jobRequest->load(['employee', 'jobType']);
+            $jobRequest = $this->loadResource($jobRequest->refresh());
 
             return $this->ok(
                 'Job request status cancelled successfully.',
+                new JobRequestResource($jobRequest)
+            );
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+    }
+
+    /**
+     * Admin: approve a pending job request.
+     */
+    public function approve(ApproveJobRequestRequest $request, string $id): JsonResponse
+    {
+        try {
+            $jobRequest = JobRequest::find($id);
+
+            if (! $jobRequest) {
+                return $this->notFound('Job request not found.');
+            }
+
+            if ($jobRequest->status !== 'pending') {
+                return $this->badRequest('Only pending job requests can be approved.');
+            }
+
+            $data = $request->validated();
+
+            DB::transaction(function () use ($jobRequest, $data) {
+                $jobRequest->update([
+                    'status' => 'approved',
+                    'reviewed_by' => $this->currentEmployee()?->id,
+                    'reviewed_at' => now(),
+                    'rejection_reason' => null,
+                    'remarks' => $data['remarks'] ?? $jobRequest->remarks,
+                ]);
+            });
+
+            $jobRequest = $this->loadResource($jobRequest->refresh());
+
+            return $this->ok(
+                'Job request approved successfully.',
+                new JobRequestResource($jobRequest)
+            );
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+    }
+
+    /**
+     * Admin: disapprove a pending job request with a reason.
+     */
+    public function reject(RejectJobRequestRequest $request, string $id): JsonResponse
+    {
+        try {
+            $jobRequest = JobRequest::find($id);
+
+            if (! $jobRequest) {
+                return $this->notFound('Job request not found.');
+            }
+
+            if ($jobRequest->status !== 'pending') {
+                return $this->badRequest('Only pending job requests can be disapproved.');
+            }
+
+            $data = $request->validated();
+
+            DB::transaction(function () use ($jobRequest, $data) {
+                $jobRequest->update([
+                    'status' => 'disapproved',
+                    'reviewed_by' => $this->currentEmployee()?->id,
+                    'reviewed_at' => now(),
+                    'rejection_reason' => $data['rejection_reason'],
+                ]);
+            });
+
+            $jobRequest = $this->loadResource($jobRequest->refresh());
+
+            return $this->ok(
+                'Job request disapproved successfully.',
+                new JobRequestResource($jobRequest)
+            );
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+    }
+
+    /**
+     * Admin: record the fulfillment of an approved job request and
+     * mark it as completed.
+     */
+    public function fulfill(FulfillJobRequestRequest $request, string $id): JsonResponse
+    {
+        try {
+            $jobRequest = JobRequest::find($id);
+
+            if (! $jobRequest) {
+                return $this->notFound('Job request not found.');
+            }
+
+            if (! in_array($jobRequest->status, ['approved', 'completed'], true)) {
+                return $this->badRequest('Only approved job requests can be fulfilled.');
+            }
+
+            $data = $request->validated();
+
+            DB::transaction(function () use ($jobRequest, $data) {
+                $jobRequest->jobFulfillment()->updateOrCreate(
+                    ['job_request_id' => $jobRequest->id],
+                    [
+                        'price' => $data['price'],
+                        'service_provider' => $data['service_provider'],
+                        'mode_of_payment' => $data['mode_of_payment'],
+                    ]
+                );
+
+                $jobRequest->update([
+                    'status' => 'completed',
+                    'reviewed_by' => $jobRequest->reviewed_by ?? $this->currentEmployee()?->id,
+                    'reviewed_at' => $jobRequest->reviewed_at ?? now(),
+                    'remarks' => $data['remarks'] ?? $jobRequest->remarks,
+                ]);
+            });
+
+            $jobRequest = $this->loadResource($jobRequest->refresh());
+
+            return $this->ok(
+                'Job request fulfilled and marked as completed.',
                 new JobRequestResource($jobRequest)
             );
         } catch (Throwable $e) {

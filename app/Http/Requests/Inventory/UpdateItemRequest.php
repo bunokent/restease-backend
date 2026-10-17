@@ -28,9 +28,9 @@ class UpdateItemRequest extends FormRequest
             'item_detail_id' => ['required',  'string', 'exists:item_details,id'],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['required', 'string', 'max:255'],
-            'type' => ['required', 'string', Rule::enum(ItemType::class)],
+            'type' => ['sometimes', 'nullable', 'string', Rule::enum(ItemType::class)],
             'rop' => ['required', 'numeric', 'decimal:0,2', 'min:0'],
-            'unit' => ['required', 'string', 'max:255'],
+            'unit' => ['sometimes', 'nullable', 'string', 'max:255'],
         ];
     }
 }

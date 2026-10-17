@@ -50,11 +50,6 @@ class Delivery extends Model
         return $this->hasOne(ItemInventoryLog::class);
     }
 
-    public function replacedReturns(): HasMany
-    {
-        return $this->hasMany(ReturnItem::class, 'replacement_delivery_id');
-    }
-
     public function returnSlips(): HasMany
     {
         return $this->hasMany(ReturnSlip::class);

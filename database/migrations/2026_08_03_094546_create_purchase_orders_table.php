@@ -23,13 +23,16 @@ return new class extends Migration
             $table->decimal('total', 15, 2);
             $table->decimal('tax_percentage', 5, 2);
             $table->decimal('tax_amount', 15, 2);
-            $table->string('mode_of_payment');
+            $table->decimal('shipping_charge', 15, 2)->default(0);
+            $table->string('payment_method');
+            $table->string('payment_terms')->nullable();
             $table->string('status')->default('pending');
+            $table->timestamp('completed_at')->nullable();
             $table->text('remarks')->nullable();
             $table->text('declined_reason')->nullable();
             $table->string('receipt_number')->nullable();
 
-            $table->timestamp('due_date')->nullable();
+            $table->timestamp('needed_at')->nullable();
             $table->timestamp('created_at')->useCurrent();
         });
 
