@@ -27,6 +27,10 @@ Route::prefix('item-request')->group(function () {
 
 /**
  * ★─────── Job Request Management System  ───────★
+ *
+ * Workflow: pending -> approved | disapproved -> completed
+ * The requester owns creation, editing and cancellation; processing
+ * (approval, disapproval and fulfillment) is restricted to the admin role.
  */
 Route::prefix('job-request')->group(function () {
     Route::get('/types', [JobRequestController::class, 'getJobTypes']);
@@ -36,6 +40,13 @@ Route::prefix('job-request')->group(function () {
     Route::patch('/cancel/{id}', [JobRequestController::class, 'cancel']);
 
     Route::put('/update/{id}', [JobRequestController::class, 'update']);
+
+    Route::middleware(['auth:sanctum', 'role:'.RoleName::Admin->value])->group(function () {
+        Route::get('/', [JobRequestController::class, 'all']);
+        Route::patch('/{id}/approve', [JobRequestController::class, 'approve']);
+        Route::patch('/{id}/reject', [JobRequestController::class, 'reject']);
+        Route::patch('/{id}/fulfill', [JobRequestController::class, 'fulfill']);
+    });
 });
 
 /**
