@@ -188,8 +188,7 @@ abstract class CashRequestController extends ApiController
 
         $results = $this->baseQuery();
         $applyFilters($results);
-
-        $results = $results->latest()->get();
+        $results->latest();
 
         // Stats are computed over the visible scope, ignoring the status filter.
         $statsQuery = $this->modelClass()::query();
@@ -209,10 +208,26 @@ abstract class CashRequestController extends ApiController
 
         $resourceClass = $this->resourceClass();
 
+        // The admin processing queue is paginated; the employee's own list is not.
+        if ($requestedAll) {
+            $perPage = max(1, min((int) $request->query('per_page', 10), 100));
+
+            $paginator = $results->paginate($perPage)->through(
+                fn (Model $model) => (new $resourceClass($model))->resolve()
+            );
+            $paginator->setPath($request->url());
+
+            return $this->ok('Cash requests retrieved successfully.', [
+                ...$paginator->toArray(),
+                'requests' => $paginator->items(),
+                'stats' => $stats,
+            ]);
+        }
+
         return $this->ok(
             'Cash requests retrieved successfully.',
             [
-                'requests' => $resourceClass::collection($results),
+                'requests' => $resourceClass::collection($results->get()),
                 'stats' => $stats,
             ]
         );

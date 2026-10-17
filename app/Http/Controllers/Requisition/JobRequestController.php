@@ -95,8 +95,6 @@ class JobRequestController extends ApiController
                 });
             }
 
-            $results = $query->orderByDesc('created_at')->get();
-
             $statsQuery = JobRequest::query();
             $stats = [
                 'total' => (clone $statsQuery)->count(),
@@ -107,8 +105,16 @@ class JobRequestController extends ApiController
                 'cancelled' => (clone $statsQuery)->where('status', 'cancelled')->count(),
             ];
 
+            $perPage = max(1, min((int) $request->query('per_page', 10), 100));
+
+            $paginator = $query->orderByDesc('created_at')
+                ->paginate($perPage)
+                ->through(fn (JobRequest $model) => (new JobRequestResource($model))->resolve());
+            $paginator->setPath($request->url());
+
             return $this->ok('Job requests fetched successfully.', [
-                'requests' => JobRequestResource::collection($results),
+                ...$paginator->toArray(),
+                'requests' => $paginator->items(),
                 'stats' => $stats,
             ]);
         } catch (Throwable $e) {
