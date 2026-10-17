@@ -16,8 +16,8 @@ class AnnouncementResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'title' => ucwords($this->title),
-            'content' => ucfirst($this->content),
+            'title' => $this->title,
+            'content' => $this->content,
             'type' => $this->type,
             'type_label' => ucwords(str_replace('_', ' ', $this->type)),
             'publish_date' => $this->publish_date,
@@ -26,6 +26,8 @@ class AnnouncementResource extends JsonResource
             'status_label' => ucwords(str_replace('_', ' ', $this->status)),
             'is_global' => $this->is_global,
             'is_pinned' => $this->is_pinned,
+            'created_at' => $this->created_at,
+            'updated_at' => $this->updated_at,
             'roles' => $this->whenLoaded('roles', function () {
                 return $this->roles->map(function ($role) {
                     return [
