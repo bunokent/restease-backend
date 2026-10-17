@@ -22,8 +22,26 @@ class JobRequestResource extends JsonResource
             'emp_role' => $this->emp_role,
             'description' => $this->description,
             'status' => $this->status,
-            'needed_at' => $this->needed_at,
+            'needed_at' => optional($this->needed_at)->toDateString(),
+            'rejection_reason' => $this->rejection_reason,
+            'remarks' => $this->remarks,
+            'reviewed_at' => $this->reviewed_at,
             'created_at' => $this->created_at,
+
+            'employee' => $this->whenLoaded('employee', fn () => new EmployeeResource($this->employee)),
+            'reviewed_by' => $this->whenLoaded('reviewedBy', fn () => new EmployeeResource($this->reviewedBy)),
+            'job_fulfillment' => $this->whenLoaded('jobFulfillment', function () {
+                if (! $this->jobFulfillment) {
+                    return null;
+                }
+
+                return [
+                    'id' => $this->jobFulfillment->id,
+                    'price' => (float) $this->jobFulfillment->price,
+                    'service_provider' => $this->jobFulfillment->service_provider,
+                    'mode_of_payment' => $this->jobFulfillment->mode_of_payment,
+                ];
+            }),
         ];
     }
 }
