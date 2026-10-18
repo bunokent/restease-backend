@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Inventory;
 
+use App\Actions\GenerateItemNumber;
 use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
 use App\Enums\CasketInventoryLogType;
@@ -143,6 +144,7 @@ class ItemInventoryController extends ApiController
                     }
 
                     $item->itemDetails()->create([
+                        'item_number' => app(GenerateItemNumber::class)->execute(),
                         'description' => $reqItem['description'],
                         'rop' => $reqItem['rop'],
                         'casket_id' => $reqItem['casket_id'] ?? null,

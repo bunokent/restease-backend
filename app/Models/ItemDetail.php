@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'item_id',
     'casket_id',
+    'item_number',
     'description',
     'stock',
     'quantity_change',

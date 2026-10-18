@@ -26,6 +26,7 @@ return new class extends Migration
             $table->foreignUuid('item_id')->constrained()->cascadeOnDelete();
             $table->foreignId('casket_id')->nullable()->constrained('caskets')->cascadeOnDelete();
 
+            $table->string('item_number')->unique();
             $table->string('description')->unique();
             $table->decimal('rop')->default(0);
             $table->decimal('stock')->default(0);

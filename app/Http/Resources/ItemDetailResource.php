@@ -19,6 +19,7 @@ class ItemDetailResource extends JsonResource
             'item_id' => $this->item_id,
             'stock' => $this->stock,
             'rop' => $this->rop,
+            'item_number' => $this->item_number,
             'description' => $this->description,
 
             // relationship
