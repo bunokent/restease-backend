@@ -50,6 +50,7 @@ class ClientSeeder extends Seeder
             for ($i = 0; $i < $this->count; $i++) {
                 $this->createClient($servicePackages, $clientRole);
             }
+            $this->createClient($servicePackages, $clientRole, 'client@gmail.com');
         });
 
         $this->command->info("Seeded {$this->count} clients.");
@@ -58,13 +59,13 @@ class ClientSeeder extends Seeder
     /**
      * @throws Throwable
      */
-    private function createClient($servicePackages, Role $clientRole): void
+    private function createClient($servicePackages, Role $clientRole, ?string $email = null): void
     {
         // 1. Randomise person data
         $sex = fake()->randomElement(['male', 'female']);
         $firstName = fake()->firstName($sex);
         $lastName = fake()->lastName();
-        $email = strtolower($firstName.'.'.$lastName.'.'.Str::random(4)).'@example.test';
+        $email ??= strtolower($firstName.'.'.$lastName.'.'.Str::random(4)).'@example.test';
 
         // 2. Create User
         $user = User::create([
