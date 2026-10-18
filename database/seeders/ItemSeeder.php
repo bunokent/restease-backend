@@ -2,7 +2,7 @@
 
 namespace Database\Seeders;
 
-use App\Actions\GenerateSerialNumber;
+use App\Actions\GenerateItemNumber;
 use App\Enums\ItemType;
 use App\Models\Item;
 use App\Models\ItemDetail;
@@ -114,7 +114,7 @@ class ItemSeeder extends Seeder
             foreach ($descriptions as $desc) {
                 ItemDetail::create([
                     'item_id' => $item->id,
-                    'serial_number' => app(GenerateSerialNumber::class)->execute(),
+                    'item_number' => app(GenerateItemNumber::class)->execute(),
                     'description' => $desc,
                     'stock' => 0,
                 ]);
