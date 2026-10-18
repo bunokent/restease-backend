@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Requisition;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Requisition\ApproveJobRequestRequest;
 use App\Http\Requests\Requisition\CreateJobRequestRequest;
+use App\Http\Requests\Requisition\RejectJobRequestRequest;
 use App\Http\Requests\Requisition\ReturnJobRequestRequest;
 use App\Http\Requests\Requisition\UpdateJobRequestRequest;
 use App\Http\Resources\JobRequestResource;
@@ -118,6 +119,27 @@ class JobRequestController extends ApiController
                 'requests' => $paginator->items(),
                 'stats' => $stats,
             ]);
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+    }
+
+    /**
+     * Admin: fetch a single job request (with its fulfillment record and
+     * completion proofs) for the detail page.
+     */
+    public function show(string $id): JsonResponse
+    {
+        try {
+            $jobRequest = JobRequest::find($id);
+
+            if (! $jobRequest) {
+                return $this->notFound('Job request not found.');
+            }
+
+            $jobRequest = $this->loadResource($jobRequest);
+
+            return $this->ok('Job request fetched successfully.', new JobRequestResource($jobRequest));
         } catch (Throwable $e) {
             return $this->dump($e->getMessage());
         }

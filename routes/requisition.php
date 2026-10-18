@@ -43,6 +43,9 @@ Route::prefix('job-request')->group(function () {
 
     Route::middleware(['auth:sanctum', 'role:'.RoleName::Admin->value])->group(function () {
         Route::get('/', [JobRequestController::class, 'all']);
+        // Scoped under /details so it never collides with the
+        // employee-facing GET /{userId} route registered above.
+        Route::get('/details/{id}', [JobRequestController::class, 'show']);
         Route::patch('/{id}/approve', [JobRequestController::class, 'approve']);
         Route::patch('/{id}/reject', [JobRequestController::class, 'reject']);
         Route::patch('/{id}/verify', [JobRequestController::class, 'verify']);
