@@ -45,7 +45,8 @@ Route::prefix('job-request')->group(function () {
         Route::get('/', [JobRequestController::class, 'all']);
         Route::patch('/{id}/approve', [JobRequestController::class, 'approve']);
         Route::patch('/{id}/reject', [JobRequestController::class, 'reject']);
-        Route::patch('/{id}/fulfill', [JobRequestController::class, 'fulfill']);
+        Route::patch('/{id}/verify', [JobRequestController::class, 'verify']);
+        Route::patch('/{id}/return', [JobRequestController::class, 'returnForCorrection']);
     });
 });
 

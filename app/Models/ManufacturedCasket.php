@@ -1,24 +1,29 @@
 <?php
+
 // app/Models/ManufacturedCasket.php
 
 declare(strict_types=1);
 
 namespace App\Models;
 
-
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ManufacturedCasket extends Model
 {
-    
-    const STATUS_PENDING            = 'pending';
+    const STATUS_PENDING = 'pending';
+
     const STATUS_CARPENTER_ACCEPTED = 'carpenter_accepted';
-    const STATUS_CARPENTED          = 'carpented';
-    const STATUS_PAINTER_ACCEPTED   = 'painter_accepted';
-    const STATUS_PAINTED            = 'painted';
-    const STATUS_DESIGNER_ACCEPTED  = 'designer_accepted';
-    const STATUS_DONE               = 'done';
+
+    const STATUS_CARPENTED = 'carpented';
+
+    const STATUS_PAINTER_ACCEPTED = 'painter_accepted';
+
+    const STATUS_PAINTED = 'painted';
+
+    const STATUS_DESIGNER_ACCEPTED = 'designer_accepted';
+
+    const STATUS_DONE = 'done';
 
     protected $fillable = [
         'casket_request_id',
@@ -39,12 +44,12 @@ class ManufacturedCasket extends Model
     protected function casts(): array
     {
         return [
-            'carpented'             => 'datetime',
+            'carpented' => 'datetime',
             'carpenter_accepted_at' => 'datetime',
-            'painted'               => 'datetime',
-            'painter_accepted_at'   => 'datetime',
-            'designed'              => 'datetime',
-            'designer_accepted_at'  => 'datetime',
+            'painted' => 'datetime',
+            'painter_accepted_at' => 'datetime',
+            'designed' => 'datetime',
+            'designer_accepted_at' => 'datetime',
         ];
     }
 

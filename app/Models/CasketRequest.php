@@ -1,4 +1,5 @@
 <?php
+
 // app/Models/CasketRequest.php
 
 declare(strict_types=1);
@@ -22,9 +23,9 @@ class CasketRequest extends Model
     protected function casts(): array
     {
         return [
-            'deadline'     => 'date',
+            'deadline' => 'date',
             'custom_price' => 'float',
-            'created_at'   => 'datetime',
+            'created_at' => 'datetime',
         ];
     }
 

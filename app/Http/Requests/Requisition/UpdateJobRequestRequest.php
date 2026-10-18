@@ -3,7 +3,6 @@
 namespace App\Http\Requests\Requisition;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class UpdateJobRequestRequest extends FormRequest
 {
@@ -18,7 +17,11 @@ class UpdateJobRequestRequest extends FormRequest
             'employee_id' => ['sometimes', 'uuid', 'exists:employees,id'],
             'job_type_id' => ['sometimes', 'integer', 'exists:job_types,id'],
             'description' => ['sometimes', 'string', 'max:1000'],
-            'status' => ['sometimes', Rule::in(['pending', 'approved', 'disapproved', 'completed'])],
+            'emp_role' => ['sometimes', 'string', 'max:255'],
+            // Status transitions are owned by the dedicated workflow endpoints
+            // (approve / reject / submit-proof / verify / return / cancel), so
+            // this endpoint must never accept a status change.
+            'status' => ['prohibited'],
             'needed_at' => ['nullable', 'date'],
         ];
     }
@@ -30,7 +33,7 @@ class UpdateJobRequestRequest extends FormRequest
             'employee_id.exists' => 'The selected employee does not exist.',
             'job_type_id.exists' => 'The selected job type does not exist.',
             'description.max' => 'The description may not be greater than 1000 characters.',
-            'status.in' => 'The status must be pending, approved, disapproved, or completed.',
+            'status.prohibited' => 'The status cannot be changed from this endpoint.',
             'needed_at.date' => 'The urgency must be a valid date.',
         ];
     }

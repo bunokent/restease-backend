@@ -41,17 +41,17 @@ class DashboardCasketRequest extends JsonResource
 
                     // 👇 Aliases WITHOUT "_at" — the frontend checks these names
                     'carpented' => $mc->carpented?->format('Y-m-d H:i:s'),
-                    'painted'   => $mc->painted?->format('Y-m-d H:i:s'),
-                    'designed'  => $mc->designed?->format('Y-m-d H:i:s'),
+                    'painted' => $mc->painted?->format('Y-m-d H:i:s'),
+                    'designed' => $mc->designed?->format('Y-m-d H:i:s'),
 
                     // 👇 Keep the "_at" versions for backward compatibility
                     'carpented_at' => $mc->carpented?->format('Y-m-d H:i:s'),
-                    'painted_at'   => $mc->painted?->format('Y-m-d H:i:s'),
-                    'designed_at'  => $mc->designed?->format('Y-m-d H:i:s'),
+                    'painted_at' => $mc->painted?->format('Y-m-d H:i:s'),
+                    'designed_at' => $mc->designed?->format('Y-m-d H:i:s'),
 
                     'carpenter_accepted_at' => $mc->carpenter_accepted_at?->format('Y-m-d H:i:s'),
-                    'painter_accepted_at'   => $mc->painter_accepted_at?->format('Y-m-d H:i:s'),
-                    'designer_accepted_at'  => $mc->designer_accepted_at?->format('Y-m-d H:i:s'),
+                    'painter_accepted_at' => $mc->painter_accepted_at?->format('Y-m-d H:i:s'),
+                    'designer_accepted_at' => $mc->designer_accepted_at?->format('Y-m-d H:i:s'),
                 ];
             }),
             'created_at' => $this->created_at?->format('Y-m-d H:i:s'),

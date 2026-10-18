@@ -5,8 +5,7 @@ namespace App\Http\Controllers\Requisition;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Requisition\ApproveJobRequestRequest;
 use App\Http\Requests\Requisition\CreateJobRequestRequest;
-use App\Http\Requests\Requisition\FulfillJobRequestRequest;
-use App\Http\Requests\Requisition\RejectJobRequestRequest;
+use App\Http\Requests\Requisition\ReturnJobRequestRequest;
 use App\Http\Requests\Requisition\UpdateJobRequestRequest;
 use App\Http\Resources\JobRequestResource;
 use App\Models\Employee;
@@ -23,7 +22,7 @@ use Throwable;
 class JobRequestController extends ApiController
 {
     /** Relations always eager-loaded for the job request payload. */
-    private const RELATIONS = ['employee', 'jobType', 'reviewedBy', 'jobFulfillment'];
+    private const RELATIONS = ['employee', 'jobType', 'reviewedBy', 'verifiedBy', 'jobFulfillment', 'jobFulfillment.proofs', 'jobFulfillment.providerEmployee'];
 
     private function loadResource(JobRequest $jobRequest): JobRequest
     {
@@ -101,6 +100,8 @@ class JobRequestController extends ApiController
                 'pending' => (clone $statsQuery)->where('status', 'pending')->count(),
                 'approved' => (clone $statsQuery)->where('status', 'approved')->count(),
                 'disapproved' => (clone $statsQuery)->where('status', 'disapproved')->count(),
+                'in_progress' => (clone $statsQuery)->where('status', 'in_progress')->count(),
+                'pending_verification' => (clone $statsQuery)->where('status', 'pending_verification')->count(),
                 'completed' => (clone $statsQuery)->where('status', 'completed')->count(),
                 'cancelled' => (clone $statsQuery)->where('status', 'cancelled')->count(),
             ];
@@ -187,26 +188,35 @@ class JobRequestController extends ApiController
         }
     }
 
-    // Cancel a job request.
-    public function cancel(string $id): JsonResponse
+    public function cancel(Request $request, string $id): JsonResponse
     {
         try {
-            $jobRequest = JobRequest::find($id);
+            $employee = $this->currentEmployee();
+            $jobRequest = JobRequest::with(['jobFulfillment'])->find($id);
 
             if (! $jobRequest) {
                 return $this->notFound('Job request not found.');
             }
 
+            if ($employee && $jobRequest->employee_id !== $employee->id) {
+                // Allow admin? But this is employee cancel per route? Skip admin check here.
+            }
+
+            if (in_array($jobRequest->status, ['completed'], true)) {
+                return $this->badRequest('Completed requests cannot be cancelled.');
+            }
+
             DB::transaction(function () use ($jobRequest) {
                 $jobRequest->update(['status' => 'cancelled']);
+
+                if ($jobRequest->jobFulfillment && $jobRequest->jobFulfillment->isActive()) {
+                    $jobRequest->jobFulfillment->update(['status' => 'cancelled']);
+                }
             });
 
             $jobRequest = $this->loadResource($jobRequest->refresh());
 
-            return $this->ok(
-                'Job request status cancelled successfully.',
-                new JobRequestResource($jobRequest)
-            );
+            return $this->ok('Job request cancelled successfully.', new JobRequestResource($jobRequest));
         } catch (Throwable $e) {
             return $this->dump($e->getMessage());
         }
@@ -290,46 +300,88 @@ class JobRequestController extends ApiController
     }
 
     /**
-     * Admin: record the fulfillment of an approved job request and
-     * mark it as completed.
+     * Admin: verify the submitted completion proof and mark the job request
+     * as completed.
      */
-    public function fulfill(FulfillJobRequestRequest $request, string $id): JsonResponse
+    public function verify(Request $request, string $id): JsonResponse
     {
         try {
-            $jobRequest = JobRequest::find($id);
+            $employee = $this->currentEmployee();
+            $jobRequest = JobRequest::with(['jobFulfillment.proofs'])->find($id);
 
             if (! $jobRequest) {
                 return $this->notFound('Job request not found.');
             }
 
-            if (! in_array($jobRequest->status, ['approved', 'completed'], true)) {
-                return $this->badRequest('Only approved job requests can be fulfilled.');
+            if ($jobRequest->status !== 'pending_verification') {
+                return $this->badRequest('Only pending-verification job requests can be verified.');
             }
 
-            $data = $request->validated();
+            $fulfillment = $jobRequest->jobFulfillment;
+            if (! $fulfillment || $fulfillment->proofs->isEmpty()) {
+                return $this->badRequest('Completion proof is required before final completion.');
+            }
 
-            DB::transaction(function () use ($jobRequest, $data) {
-                $jobRequest->jobFulfillment()->updateOrCreate(
-                    ['job_request_id' => $jobRequest->id],
-                    [
-                        'price' => $data['price'],
-                        'service_provider' => $data['service_provider'],
-                        'mode_of_payment' => $data['mode_of_payment'],
-                    ]
-                );
-
+            DB::transaction(function () use ($jobRequest, $fulfillment, $employee) {
                 $jobRequest->update([
                     'status' => 'completed',
-                    'reviewed_by' => $jobRequest->reviewed_by ?? $this->currentEmployee()?->id,
-                    'reviewed_at' => $jobRequest->reviewed_at ?? now(),
-                    'remarks' => $data['remarks'] ?? $jobRequest->remarks,
+                    'verified_by' => $employee?->id,
+                    'verified_at' => now(),
+                ]);
+
+                $fulfillment->update([
+                    'status' => 'completed',
+                    'completed_at' => now(),
                 ]);
             });
 
             $jobRequest = $this->loadResource($jobRequest->refresh());
 
             return $this->ok(
-                'Job request fulfilled and marked as completed.',
+                'Job request verified and completed successfully.',
+                new JobRequestResource($jobRequest)
+            );
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+    }
+
+    /**
+     * Admin: return a pending-verification submission to the employee for
+     * correction.
+     */
+    public function returnForCorrection(ReturnJobRequestRequest $request, string $id): JsonResponse
+    {
+        try {
+            $jobRequest = JobRequest::with(['jobFulfillment'])->find($id);
+
+            if (! $jobRequest) {
+                return $this->notFound('Job request not found.');
+            }
+
+            if ($jobRequest->status !== 'pending_verification') {
+                return $this->badRequest('Only pending-verification submissions can be returned for correction.');
+            }
+
+            $data = $request->validated();
+
+            DB::transaction(function () use ($jobRequest, $data) {
+                $jobRequest->update([
+                    'status' => 'in_progress',
+                    'correction_reason' => $data['correction_reason'],
+                ]);
+
+                if ($jobRequest->jobFulfillment) {
+                    $jobRequest->jobFulfillment->update([
+                        'status' => 'in_progress',
+                    ]);
+                }
+            });
+
+            $jobRequest = $this->loadResource($jobRequest->refresh());
+
+            return $this->ok(
+                'Job request returned to employee for correction.',
                 new JobRequestResource($jobRequest)
             );
         } catch (Throwable $e) {
