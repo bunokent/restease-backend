@@ -1,6 +1,5 @@
 <?php
 
-
 declare(strict_types=1);
 
 namespace App\Models;
@@ -11,8 +10,6 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Casket extends Model
 {
-
-
     protected $fillable = [
         'type',
         'size',
@@ -31,6 +28,7 @@ class Casket extends Model
     public function getNameAttribute(): string
     {
         $parts = array_filter([$this->color, $this->type]);
+
         return $parts ? implode(' ', $parts).' Casket' : 'Casket';
     }
 
@@ -42,6 +40,13 @@ class Casket extends Model
     public function casketInventoryLogs(): HasMany
     {
         return $this->hasMany(CasketInventoryLog::class);
+    }
+
+    // A purchased casket is linked to its item through item_details.casket_id;
+    // stock for purchased caskets lives on that item detail.
+    public function itemDetail(): HasOne
+    {
+        return $this->hasOne(ItemDetail::class);
     }
 
     protected function casts(): array
