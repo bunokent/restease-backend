@@ -63,12 +63,12 @@ class User extends Authenticatable
     {
         return $this->hasMany(UserToken::class);
     }
+
     public function notifications(): HasMany
     {
         return $this->hasMany(Notification::class);
     }
 
-    
     public function unreadNotifications(): HasMany
     {
         return $this->notifications()->where('is_read', false);

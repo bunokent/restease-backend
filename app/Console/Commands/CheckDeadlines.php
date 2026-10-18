@@ -4,13 +4,13 @@ namespace App\Console\Commands;
 
 use App\Models\ManufacturedCasket;
 use App\Models\Notification;
-use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 
 class CheckDeadlines extends Command
 {
-    protected $signature   = 'manufacturing:check-deadlines';
+    protected $signature = 'manufacturing:check-deadlines';
+
     protected $description = 'Notify workers about caskets nearing or past their deadline';
 
     public function handle(): int
@@ -34,7 +34,9 @@ class CheckDeadlines extends Command
 
         foreach ($caskets as $mc) {
             $deadline = $mc->casketRequest?->deadline;
-            if (! $deadline) continue;
+            if (! $deadline) {
+                continue;
+            }
 
             $deadline = Carbon::parse($deadline);
             $hoursLeft = $now->diffInHours($deadline, false);
@@ -42,16 +44,18 @@ class CheckDeadlines extends Command
             // Determine who is currently responsible
             $assignee = match ($mc->status) {
                 ManufacturedCasket::STATUS_PENDING,
-                ManufacturedCasket::STATUS_CARPENTER_ACCEPTED  => $mc->carpenter,
+                ManufacturedCasket::STATUS_CARPENTER_ACCEPTED => $mc->carpenter,
                 ManufacturedCasket::STATUS_CARPENTED,
-                ManufacturedCasket::STATUS_PAINTER_ACCEPTED    => $mc->painter,
+                ManufacturedCasket::STATUS_PAINTER_ACCEPTED => $mc->painter,
                 ManufacturedCasket::STATUS_PAINTED,
-                ManufacturedCasket::STATUS_DESIGNER_ACCEPTED   => $mc->designer,
+                ManufacturedCasket::STATUS_DESIGNER_ACCEPTED => $mc->designer,
                 default => null,
             };
 
             $user = $assignee?->user;
-            if (! $user) continue;
+            if (! $user) {
+                continue;
+            }
 
             $casketName = $this->getCasketName($mc->casketRequest?->casket);
             $serial = $mc->serial_num;
@@ -60,13 +64,14 @@ class CheckDeadlines extends Command
             if ($hoursLeft < 0) {
                 Notification::create([
                     'user_id' => $user->id,
-                    'type'    => 'job_status_changed',
-                    'title'   => 'Job is overdue',
+                    'type' => 'job_status_changed',
+                    'title' => 'Job is overdue',
                     'message' => "{$serial} ({$casketName}) is overdue since {$deadline->format('M d, Y')}.",
-                    'link'    => null,
+                    'link' => null,
                     'is_read' => false,
                 ]);
                 $overdueCount++;
+
                 continue;
             }
 
@@ -74,10 +79,10 @@ class CheckDeadlines extends Command
             if ($hoursLeft <= 24) {
                 Notification::create([
                     'user_id' => $user->id,
-                    'type'    => 'general',
-                    'title'   => 'Deadline approaching',
+                    'type' => 'general',
+                    'title' => 'Deadline approaching',
                     'message' => "{$serial} ({$casketName}) is due in {$hoursLeft} hour(s).",
-                    'link'    => null,
+                    'link' => null,
                     'is_read' => false,
                 ]);
                 $nearCount++;
@@ -85,14 +90,18 @@ class CheckDeadlines extends Command
         }
 
         $this->info("Deadline check complete. Near: {$nearCount}, Overdue: {$overdueCount}");
+
         return self::SUCCESS;
     }
 
     private function getCasketName($casket): string
     {
-        if (! $casket) return 'Casket';
+        if (! $casket) {
+            return 'Casket';
+        }
         $parts = array_filter([$casket->color ?? null, $casket->type ?? null]);
         $name = trim(implode(' ', $parts));
+
         return $name !== '' ? "{$name} Casket" : 'Casket';
     }
 }

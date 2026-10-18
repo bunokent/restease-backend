@@ -1,4 +1,5 @@
 <?php
+
 // database/seeders/ManufacturingSeeder.php
 
 namespace Database\Seeders;
@@ -21,22 +22,24 @@ class ManufacturingSeeder extends Seeder
         // 1. LOOK UP THE EXISTING DEMO USERS
         // ==========================================================
         $carpenter = User::where('email', 'carpenter@gmail.com')->first();
-        $painter   = User::where('email', 'painter@gmail.com')->first();
-        $designer  = User::where('email', 'designer@gmail.com')->first();
+        $painter = User::where('email', 'painter@gmail.com')->first();
+        $designer = User::where('email', 'designer@gmail.com')->first();
 
         if (! $carpenter || ! $painter || ! $designer) {
             $this->command->error('Missing demo users. Please run EmployeeSeeder first.');
+
             return;
         }
 
         if (! $carpenter->employee || ! $painter->employee || ! $designer->employee) {
             $this->command->error('Demo users have no Employee records. Please fix EmployeeSeeder.');
+
             return;
         }
 
         $carpenterEmpId = $carpenter->employee->id;
-        $painterEmpId   = $painter->employee->id;
-        $designerEmpId  = $designer->employee->id;
+        $painterEmpId = $painter->employee->id;
+        $designerEmpId = $designer->employee->id;
 
         $this->command->info("Using employees: carpenter#{$carpenterEmpId}, painter#{$painterEmpId}, designer#{$designerEmpId}");
 
@@ -132,12 +135,12 @@ class ManufacturingSeeder extends Seeder
             // --- PAINTER notifications ---
             foreach ([$carpented1, $carpented2] as $job) {
                 Notification::create([
-                    'user_id'    => $painter->id,
-                    'type'       => 'job_assigned',
-                    'title'      => 'Casket ready for painting',
-                    'message'    => "{$job->serial_num} ({$job->casket_name}) has been carpented and is ready for paint.",
-                    'link'       => '/painter/job-orders',
-                    'is_read'    => false,
+                    'user_id' => $painter->id,
+                    'type' => 'job_assigned',
+                    'title' => 'Casket ready for painting',
+                    'message' => "{$job->serial_num} ({$job->casket_name}) has been carpented and is ready for paint.",
+                    'link' => '/painter/job-orders',
+                    'is_read' => false,
                     'created_at' => $job->carpented_at,
                     'updated_at' => $job->carpented_at,
                 ]);
@@ -146,12 +149,12 @@ class ManufacturingSeeder extends Seeder
             // --- DESIGNER notifications ---
             foreach ([$painted1, $painted2] as $job) {
                 Notification::create([
-                    'user_id'    => $designer->id,
-                    'type'       => 'job_assigned',
-                    'title'      => 'Casket ready for design',
-                    'message'    => "{$job->serial_num} ({$job->casket_name}) has been painted and is ready for design.",
-                    'link'       => '/designer/job-orders',
-                    'is_read'    => false,
+                    'user_id' => $designer->id,
+                    'type' => 'job_assigned',
+                    'title' => 'Casket ready for design',
+                    'message' => "{$job->serial_num} ({$job->casket_name}) has been painted and is ready for design.",
+                    'link' => '/designer/job-orders',
+                    'is_read' => false,
                     'created_at' => $job->painted_at,
                     'updated_at' => $job->painted_at,
                 ]);
@@ -160,12 +163,12 @@ class ManufacturingSeeder extends Seeder
             // --- Welcome notification ---
             foreach ([$carpenter, $painter, $designer] as $user) {
                 Notification::create([
-                    'user_id'    => $user->id,
-                    'type'       => 'general',
-                    'title'      => 'Welcome to RestEase',
-                    'message'    => "Hi, browse your dashboard to see today's jobs.",
-                    'link'       => null,
-                    'is_read'    => true,
+                    'user_id' => $user->id,
+                    'type' => 'general',
+                    'title' => 'Welcome to RestEase',
+                    'message' => "Hi, browse your dashboard to see today's jobs.",
+                    'link' => null,
+                    'is_read' => true,
                     'created_at' => now()->subDays(1),
                     'updated_at' => now()->subDays(1),
                 ]);
@@ -175,9 +178,9 @@ class ManufacturingSeeder extends Seeder
             // 5. SUMMARY
             // ==========================================================
             $this->command->info('✅ ManufacturingSeeder complete!');
-            $this->command->info('   Caskets:       ' . $casketModels->count());
-            $this->command->info('   Job orders:    ' . CasketRequest::count());
-            $this->command->info('   Notifications: ' . Notification::count());
+            $this->command->info('   Caskets:       '.$casketModels->count());
+            $this->command->info('   Job orders:    '.CasketRequest::count());
+            $this->command->info('   Notifications: '.Notification::count());
             $this->command->newLine();
             $this->command->info('🔑 Demo login (password: 123):');
             $this->command->info('   Carpenter → carpenter@gmail.com');
@@ -200,36 +203,36 @@ class ManufacturingSeeder extends Seeder
         ?Carbon $paintedAt,
         ?Carbon $designedAt
     ): object {
-        $serialNumber = 'SN-' . strtoupper(Str::random(8));
+        $serialNumber = 'SN-'.strtoupper(Str::random(8));
 
         $casketRequest = CasketRequest::create([
-            'casket_id'    => $casket->id,
-            'deadline'     => now()->addDays(7),
-            'custom_size'  => null,
+            'casket_id' => $casket->id,
+            'deadline' => now()->addDays(7),
+            'custom_size' => null,
             'custom_color' => null,
             'custom_price' => null,
         ]);
 
         ManufacturedCasket::create([
-            'casket_request_id'     => $casketRequest->id,
-            'serial_num'            => $serialNumber,
-            'status'                => $status,
-            'created_by'            => $carpenterEmployeeId,
-            'painted_by'            => $painterEmployeeId,
-            'designed_by'           => $designerEmployeeId,
-            'carpented'             => $carpentedAt,
+            'casket_request_id' => $casketRequest->id,
+            'serial_num' => $serialNumber,
+            'status' => $status,
+            'created_by' => $carpenterEmployeeId,
+            'painted_by' => $painterEmployeeId,
+            'designed_by' => $designerEmployeeId,
+            'carpented' => $carpentedAt,
             'carpenter_accepted_at' => $carpenterAcceptedAt,
-            'painted'               => $paintedAt,
-            'designed'              => $designedAt,
+            'painted' => $paintedAt,
+            'designed' => $designedAt,
         ]);
 
         $displayName = trim("{$casket->color} {$casket->type} Casket");
 
         return (object) [
-            'serial_num'   => $serialNumber,
-            'casket_name'  => $displayName,
+            'serial_num' => $serialNumber,
+            'casket_name' => $displayName,
             'carpented_at' => $carpentedAt ?? now(),
-            'painted_at'   => $paintedAt ?? now(),
+            'painted_at' => $paintedAt ?? now(),
         ];
     }
 }

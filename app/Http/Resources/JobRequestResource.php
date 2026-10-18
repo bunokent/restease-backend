@@ -26,21 +26,18 @@ class JobRequestResource extends JsonResource
             'rejection_reason' => $this->rejection_reason,
             'remarks' => $this->remarks,
             'reviewed_at' => $this->reviewed_at,
+            'submitted_at' => $this->submitted_at,
+            'submission_remarks' => $this->submission_remarks,
+            'correction_reason' => $this->correction_reason,
+            'verified_at' => $this->verified_at,
             'created_at' => $this->created_at,
+            'completed_at' => $this->completed_at,
 
             'employee' => $this->whenLoaded('employee', fn () => new EmployeeResource($this->employee)),
             'reviewed_by' => $this->whenLoaded('reviewedBy', fn () => new EmployeeResource($this->reviewedBy)),
+            'verified_by' => $this->whenLoaded('verifiedBy', fn () => new EmployeeResource($this->verifiedBy)),
             'job_fulfillment' => $this->whenLoaded('jobFulfillment', function () {
-                if (! $this->jobFulfillment) {
-                    return null;
-                }
-
-                return [
-                    'id' => $this->jobFulfillment->id,
-                    'price' => (float) $this->jobFulfillment->price,
-                    'service_provider' => $this->jobFulfillment->service_provider,
-                    'mode_of_payment' => $this->jobFulfillment->mode_of_payment,
-                ];
+                return JobFulfillmentResource::make($this->jobFulfillment);
             }),
         ];
     }

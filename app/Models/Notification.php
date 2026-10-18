@@ -1,4 +1,5 @@
 <?php
+
 // app/Models/Notification.php
 
 namespace App\Models;
@@ -9,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Notification extends Model
 {
-    use HasFactory, HasUuids; 
+    use HasFactory, HasUuids;
 
     protected $fillable = [
         'user_id',

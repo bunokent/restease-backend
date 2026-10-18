@@ -1,4 +1,5 @@
 <?php
+
 // app/Http/Controllers/NotificationController.php
 
 namespace App\Http\Controllers;
@@ -19,13 +20,13 @@ class NotificationController extends Controller
         return response()->json([
             'data' => $notifications->map(function ($notification) {
                 return [
-                    'id'        => (string) $notification->id,
-                    'type'      => $notification->type,
-                    'title'     => $notification->title,
-                    'message'   => $notification->message,
-                    'link'      => $notification->link,
-                    'isRead'    => (bool) $notification->is_read,       
-                    'createdAt' => $notification->created_at->toISOString(), 
+                    'id' => (string) $notification->id,
+                    'type' => $notification->type,
+                    'title' => $notification->title,
+                    'message' => $notification->message,
+                    'link' => $notification->link,
+                    'isRead' => (bool) $notification->is_read,
+                    'createdAt' => $notification->created_at->toISOString(),
                 ];
             })->values(),
         ]);

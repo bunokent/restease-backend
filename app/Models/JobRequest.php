@@ -20,6 +20,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'reviewed_at',
     'rejection_reason',
     'remarks',
+    'submission_remarks',
+    'correction_reason',
+    'submitted_at',
+    'verified_at',
+    'verified_by',
 ])]
 #[WithoutTimestamps]
 class JobRequest extends Model
@@ -31,6 +36,8 @@ class JobRequest extends Model
         return [
             'needed_at' => 'date',
             'reviewed_at' => 'datetime',
+            'submitted_at' => 'datetime',
+            'verified_at' => 'datetime',
         ];
     }
 
@@ -49,8 +56,13 @@ class JobRequest extends Model
         return $this->belongsTo(Employee::class, 'reviewed_by');
     }
 
+    public function verifiedBy(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'verified_by');
+    }
+
     public function jobFulfillment(): HasOne
     {
-        return $this->hasOne(JobFulfillment::class);
+        return $this->hasOne(JobFulfillment::class)->with(['proofs', 'providerEmployee', 'createdBy', 'costAdjustedBy']);
     }
 }
