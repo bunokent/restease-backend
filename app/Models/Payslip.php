@@ -18,11 +18,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'task_count',
     'gross_amount',
     'total_deductions',
-    'total_bonuses',
     'net_amount',
     'status',
+    'payslip_number',
+    'acknowledgement_number',
+    'date_paid',
 ])]
-class Payroll extends Model
+class Payslip extends Model
 {
     use HasUuids;
 
@@ -41,24 +43,14 @@ class Payroll extends Model
         return $this->belongsTo(Role::class);
     }
 
-    public function payrollItems(): HasMany
+    public function payslipItems(): HasMany
     {
-        return $this->hasMany(PayrollItem::class);
-    }
-
-    public function payments(): HasMany
-    {
-        return $this->hasMany(PayrollPayment::class);
+        return $this->hasMany(PayslipItem::class);
     }
 
     public function deductions(): HasMany
     {
-        return $this->hasMany(PayrollDeduction::class)->orderBy('created_at');
-    }
-
-    public function bonuses(): HasMany
-    {
-        return $this->hasMany(PayrollBonus::class)->orderBy('created_at');
+        return $this->hasMany(PayrollDeduction::class, 'payroll_id')->orderBy('created_at');
     }
 
     public function isDraft(): bool
@@ -77,7 +69,7 @@ class Payroll extends Model
     }
 
     /**
-     * A payroll that can no longer change (paid or void).
+     * A payslip that can no longer change (paid or void).
      */
     public function isSettled(): bool
     {
@@ -85,12 +77,12 @@ class Payroll extends Model
     }
 
     /**
-     * Recalculate net_amount from gross - deductions + bonuses.
+     * Recalculate net_amount from gross - deductions.
      */
     public function recalculateNet(): void
     {
         $this->net_amount = round(
-            (float) $this->gross_amount - (float) $this->total_deductions + (float) $this->total_bonuses,
+            (float) $this->gross_amount - (float) $this->total_deductions,
             2,
         );
     }
@@ -101,8 +93,8 @@ class Payroll extends Model
             'task_count' => 'integer',
             'gross_amount' => 'decimal:2',
             'total_deductions' => 'decimal:2',
-            'total_bonuses' => 'decimal:2',
             'net_amount' => 'decimal:2',
+            'date_paid' => 'date:Y-m-d',
         ];
     }
 }

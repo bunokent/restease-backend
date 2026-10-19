@@ -20,9 +20,9 @@ class PayrollPeriod extends Model
 {
     use HasUuids;
 
-    public function payrolls(): HasMany
+    public function payslips(): HasMany
     {
-        return $this->hasMany(Payroll::class);
+        return $this->hasMany(Payslip::class, 'payroll_period_id');
     }
 
     public function isOpen(): bool

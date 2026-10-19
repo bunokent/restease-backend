@@ -18,9 +18,9 @@ class PayrollDeduction extends Model
 {
     use HasUuids;
 
-    public function payroll(): BelongsTo
+    public function payslip(): BelongsTo
     {
-        return $this->belongsTo(Payroll::class);
+        return $this->belongsTo(Payslip::class, 'payroll_id');
     }
 
     protected function casts(): array

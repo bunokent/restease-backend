@@ -35,13 +35,14 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
  */
 Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.RoleName::Admin->value])->prefix('payrolls')->group(function () {
     Route::get('/', [PayrollController::class, 'index']);
+    Route::get('/history', [PayrollController::class, 'history']);
     Route::get('/{id}', [PayrollController::class, 'show']);
+    Route::get('/{id}/payslip-pdf', [PayrollController::class, 'downloadPdf']);
     Route::post('/generate', [PayrollController::class, 'generate']);
     Route::post('/refresh', [PayrollController::class, 'refresh']);
     Route::patch('/{id}/deductions', [PayrollController::class, 'updateDeductions']);
-    Route::patch('/{id}/bonuses', [PayrollController::class, 'updateBonuses']);
     Route::patch('/{id}/finalize', [PayrollController::class, 'finalize']);
-    Route::post('/{id}/payments', [PayrollController::class, 'storePayment']);
+    Route::patch('/{id}/mark-paid', [PayrollController::class, 'markPaid']);
 });
 
 /**

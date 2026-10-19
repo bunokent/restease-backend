@@ -11,21 +11,21 @@ use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\HRIS\GeneratePayrollRequest;
-use App\Http\Requests\HRIS\StorePayrollPaymentRequest;
-use App\Http\Requests\HRIS\UpdatePayrollBonusesRequest;
 use App\Http\Requests\HRIS\UpdatePayrollDeductionsRequest;
 use App\Models\BodyRetrievalRecord;
 use App\Models\ManufacturedCasket;
 use App\Models\PayRate;
-use App\Models\Payroll;
-use App\Models\PayrollItem;
 use App\Models\PayrollPeriod;
+use App\Models\Payslip;
+use App\Models\PayslipItem;
 use App\Models\Role;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -36,14 +36,14 @@ use Throwable;
 class PayrollController extends ApiController
 {
     /**
-     * Relations carried by every payroll response.
+     * Relations carried by every payslip response.
      *
      * @var array<int, string>
      */
-    private const PAYROLL_RELATIONS = ['employee', 'role', 'payments', 'deductions', 'bonuses'];
+    private const PAYSLIP_RELATIONS = ['employee', 'role', 'deductions'];
 
     /**
-     * Payrolls for a role in a given week, plus the roles and periods used by the
+     * Payslips for a role in a given week, plus the roles and periods used by the
      * week selector and role tabs.
      */
     public function index(Request $request): JsonResponse
@@ -65,13 +65,13 @@ class PayrollController extends ApiController
         $weekStart = $request->query('week_start');
 
         $period = null;
-        $payrolls = collect();
+        $payslips = collect();
 
         if ($roleId > 0 && is_string($weekStart) && $weekStart !== '') {
             $period = PayrollPeriod::whereDate('start_date', Carbon::parse($weekStart)->toDateString())->first();
 
             if ($period !== null) {
-                $payrolls = Payroll::with(self::PAYROLL_RELATIONS)
+                $payslips = Payslip::with(self::PAYSLIP_RELATIONS)
                     ->where('payroll_period_id', $period->id)
                     ->where('role_id', $roleId)
                     ->orderByDesc('gross_amount')
@@ -79,17 +79,54 @@ class PayrollController extends ApiController
             }
         }
 
-        return $this->ok('Payrolls fetched successfully.', [
+        return $this->ok('Payslips fetched successfully.', [
             'roles' => $roles,
             'periods' => $periods,
             'period' => $period,
-            'payrolls' => $payrolls,
+            'payslips' => $payslips,
         ]);
     }
 
     /**
-     * A single payroll with its employee, role, weekly period, priced tasks and
-     * every payment recorded against it. Powers the Payroll Details page.
+     * Paginated history of every payslip, filterable by month / year (based on
+     * the payroll period) and searchable by payslip number.
+     */
+    public function history(Request $request): JsonResponse
+    {
+        if (! $this->canManagePayroll()) {
+            return $this->unauthorized();
+        }
+
+        $search = trim((string) $request->query('search', ''));
+        $month = (int) $request->query('month', 0);
+        $year = (int) $request->query('year', 0);
+        $perPage = (int) $request->query('per_page', 8);
+
+        $query = Payslip::with(['employee', 'role', 'payrollPeriod'])
+            ->orderByDesc('created_at');
+
+        if ($search !== '') {
+            $query->where('payslip_number', 'like', '%'.$search.'%');
+        }
+
+        if ($month >= 1 && $month <= 12) {
+            $query->whereHas('payrollPeriod', fn ($periodQuery) => $periodQuery->whereMonth('start_date', $month));
+        }
+
+        if ($year >= 2000) {
+            $query->whereHas('payrollPeriod', fn ($periodQuery) => $periodQuery->whereYear('start_date', $year));
+        }
+
+        $payslips = $query->paginate(max(1, min($perPage, 100)))->withQueryString();
+
+        return $this->ok('Payslip history fetched successfully.', [
+            ...$payslips->toArray(),
+        ]);
+    }
+
+    /**
+     * A single payslip with its employee, role, weekly period, priced tasks and
+     * deductions. Powers the Payslip Details page.
      */
     public function show(string $id): JsonResponse
     {
@@ -98,28 +135,26 @@ class PayrollController extends ApiController
         }
 
         if (! Str::isUuid($id)) {
-            return $this->badRequest('Invalid payroll ID');
+            return $this->badRequest('Invalid payslip ID');
         }
 
-        $payroll = Payroll::with([
+        $payslip = Payslip::with([
             'employee',
             'role',
             'payrollPeriod',
             'deductions',
-            'bonuses',
-            'payrollItems' => fn ($query) => $query->with('source')->orderBy('created_at'),
-            'payments' => fn ($query) => $query->with('createdBy')->orderBy('paid_at'),
+            'payslipItems' => fn ($query) => $query->with('source')->orderBy('created_at'),
         ])->find($id);
 
-        if ($payroll === null) {
-            return $this->notFound('Payroll not found.');
+        if ($payslip === null) {
+            return $this->notFound('Payslip not found.');
         }
 
-        return $this->ok('Payroll fetched successfully.', $payroll);
+        return $this->ok('Payslip fetched successfully.', $payslip);
     }
 
     /**
-     * Generate the first draft payrolls for a role's week.
+     * Generate the first draft payslips for a role's week.
      *
      * Use {@see refresh()} afterwards to pull in tasks that finish later on.
      */
@@ -154,28 +189,28 @@ class PayrollController extends ApiController
         } catch (CustomValidationException $exception) {
             return $this->payRateUnprocessable($exception);
         } catch (Throwable $throwable) {
-            Log::error('Failed to generate payroll drafts', [
+            Log::error('Failed to generate payslip drafts', [
                 'message' => $throwable->getMessage(),
                 'role_id' => $data['role_id'],
                 'week_start' => $data['week_start'],
             ]);
 
-            return $this->internalServerError('Something went wrong while generating the payroll drafts.');
+            return $this->internalServerError('Something went wrong while generating the payslip drafts.');
         }
 
-        return $this->created('Payroll drafts generated successfully.', [
+        return $this->created('Payslip drafts generated successfully.', [
             'period' => $result['period'],
-            'payrolls' => $result['payrolls'],
+            'payslips' => $result['payslips'],
         ]);
     }
 
     /**
-     * Refresh a role's draft payrolls with tasks that finished after the drafts
+     * Refresh a role's draft payslips with tasks that finished after the drafts
      * were generated.
      *
-     * Only the missing items are appended to the existing drafts; payments are
-     * never touched and finalized or paid payrolls stay locked. This is a safe,
-     * item-level alternative to regenerating the whole payroll.
+     * Only the missing items are appended to the existing drafts; finalized or
+     * paid payslips stay locked. This is a safe, item-level alternative to
+     * regenerating the whole payroll.
      */
     public function refresh(GeneratePayrollRequest $request): JsonResponse
     {
@@ -211,108 +246,91 @@ class PayrollController extends ApiController
         }
 
         try {
-            $payrolls = $this->syncDraftPayrolls($role, $period);
+            $payslips = $this->syncDraftPayrolls($role, $period);
         } catch (CustomValidationException $exception) {
             return $this->payRateUnprocessable($exception);
         } catch (Throwable $throwable) {
-            Log::error('Failed to refresh payroll drafts', [
+            Log::error('Failed to refresh payslip drafts', [
                 'message' => $throwable->getMessage(),
                 'role_id' => $data['role_id'],
                 'week_start' => $data['week_start'],
             ]);
 
-            return $this->internalServerError('Something went wrong while refreshing the payroll drafts.');
+            return $this->internalServerError('Something went wrong while refreshing the payslip drafts.');
         }
 
-        return $this->ok('Payroll items refreshed successfully.', [
+        return $this->ok('Payslip items refreshed successfully.', [
             'period' => $period,
-            'payrolls' => $payrolls,
+            'payslips' => $payslips,
         ]);
     }
 
     /**
-     * Replace the deduction line items of a draft payroll with the submitted list.
-     *
-     * Deductions and bonuses behave identically, so both go through
-     * {@see updateAdjustments()}.
+     * Replace the deduction line items of a draft payslip with the submitted list.
      */
     public function updateDeductions(UpdatePayrollDeductionsRequest $request, string $id): JsonResponse
     {
         return $this->updateAdjustments(
             $id,
-            'deductions',
             $request->validated('deductions'),
-            'Payroll deductions updated successfully.',
+            'Payslip deductions updated successfully.',
         );
     }
 
     /**
-     * Replace the bonus line items of a draft payroll with the submitted list.
-     */
-    public function updateBonuses(UpdatePayrollBonusesRequest $request, string $id): JsonResponse
-    {
-        return $this->updateAdjustments(
-            $id,
-            'bonuses',
-            $request->validated('bonuses'),
-            'Payroll bonuses updated successfully.',
-        );
-    }
-
-    /**
-     * Shared guard + persistence for a payroll's deduction or bonus list.
+     * Shared guard + persistence for a payslip's deduction list.
      *
-     * Only draft payrolls can change, row ids must belong to this payroll, and
+     * Only draft payslips can change, row ids must belong to this payslip, and
      * the cached totals and net pay are recomputed from the saved rows.
      *
      * @param  array<int, array{id?: string|null, note: string, amount: float|int|string}>  $rows
      */
-    private function updateAdjustments(string $id, string $relation, array $rows, string $message): JsonResponse
+    private function updateAdjustments(string $id, array $rows, string $message): JsonResponse
     {
         if (! $this->canManagePayroll()) {
             return $this->unauthorized();
         }
 
         if (! Str::isUuid($id)) {
-            return $this->badRequest('Invalid payroll ID');
+            return $this->badRequest('Invalid payslip ID');
         }
 
-        $payroll = Payroll::find($id);
+        $payslip = Payslip::find($id);
 
-        if (! $payroll) {
-            return $this->notFound('Payroll not found.');
+        if (! $payslip) {
+            return $this->notFound('Payslip not found.');
         }
 
-        if (! $payroll->isDraft()) {
+        if (! $payslip->isDraft()) {
             return $this->unprocessableEntity([
-                'message' => 'Only draft payrolls can be edited.',
-                'errors' => ['status' => ['Only draft payrolls can be edited.']],
+                'message' => 'Only draft payslips can be edited.',
+                'errors' => ['status' => ['Only draft payslips can be edited.']],
             ]);
         }
 
         $submittedIds = collect($rows)->pluck('id')->filter()->unique()->values();
 
         if ($submittedIds->isNotEmpty()) {
-            $known = $payroll->{$relation}()->whereIn('id', $submittedIds->all())->pluck('id');
+            $known = $payslip->deductions()->whereIn('id', $submittedIds->all())->pluck('id');
 
             if ($known->count() !== $submittedIds->count()) {
                 return $this->unprocessableEntity([
                     'message' => 'One or more of the selected rows no longer exist.',
-                    'errors' => [$relation => ['One or more of the selected rows no longer exist.']],
+                    'errors' => ['deductions' => ['One or more of the selected rows no longer exist.']],
                 ]);
             }
         }
 
-        DB::transaction(function () use ($payroll, $relation, $rows) {
-            $this->syncAdjustments($payroll, $relation, $rows);
-            $this->recalculateAdjustments($payroll);
+        DB::transaction(function () use ($payslip, $rows) {
+            $this->syncAdjustments($payslip, $rows);
+            $this->recalculateAdjustments($payslip);
         });
 
-        return $this->ok($message, $payroll->fresh()->load(self::PAYROLL_RELATIONS));
+        return $this->ok($message, $payslip->fresh()->load(self::PAYSLIP_RELATIONS));
     }
 
     /**
-     * Persist one kind of adjustment list.
+     * Persist the deduction list.
      *
      * Rows that carry an id are updated in place so their identity survives, new
      * rows are created and anything left out of the list is removed — which is
@@ -320,7 +338,7 @@ class PayrollController extends ApiController
      *
      * @param  array<int, array{id?: string|null, note: string, amount: float|int|string}>  $rows
      */
-    private function syncAdjustments(Payroll $payroll, string $relation, array $rows): void
+    private function syncAdjustments(Payslip $payslip, array $rows): void
     {
         $kept = [];
 
@@ -331,7 +349,7 @@ class PayrollController extends ApiController
             ];
 
             $existing = isset($row['id']) && $row['id'] !== null
-                ? $payroll->{$relation}()->whereKey($row['id'])->first()
+                ? $payslip->deductions()->whereKey($row['id'])->first()
                 : null;
 
             if ($existing !== null) {
@@ -341,28 +359,29 @@ class PayrollController extends ApiController
                 continue;
             }
 
-            $kept[] = $payroll->{$relation}()->create($attributes)->id;
+            $kept[] = $payslip->deductions()->create($attributes)->id;
         }
 
-        $query = $payroll->{$relation}();
+        $query = $payslip->deductions();
 
         $kept === [] ? $query->delete() : $query->whereNotIn('id', $kept)->delete();
     }
 
     /**
-     * Recompute the deduction and bonus totals and the resulting net pay from the
-     * saved adjustment line items, then persist the payroll.
+     * Recompute the deduction total and the resulting net pay from the saved
+     * adjustment line items, then persist the payslip.
      */
-    private function recalculateAdjustments(Payroll $payroll): void
+    private function recalculateAdjustments(Payslip $payslip): void
     {
-        $payroll->total_deductions = round((float) $payroll->deductions()->sum('amount'), 2);
-        $payroll->total_bonuses = round((float) $payroll->bonuses()->sum('amount'), 2);
-        $payroll->recalculateNet();
-        $payroll->save();
+        $payslip->total_deductions = round((float) $payslip->deductions()->sum('amount'), 2);
+        $payslip->recalculateNet();
+        $payslip->save();
     }
 
     /**
-     * Finalize a draft payroll so it becomes read-only.
+     * Finalize a draft payslip so it becomes read-only and assign its unique
+     * payslip number (PYN-YYYY-000001) together with the acknowledgement number
+     * (ACKPY-YYYY-000001) that its acknowledgement of payment carries.
      */
     public function finalize(string $id): JsonResponse
     {
@@ -371,101 +390,141 @@ class PayrollController extends ApiController
         }
 
         if (! Str::isUuid($id)) {
-            return $this->badRequest('Invalid payroll ID');
+            return $this->badRequest('Invalid payslip ID');
         }
 
-        $payroll = Payroll::find($id);
+        $payslip = Payslip::find($id);
 
-        if (! $payroll) {
-            return $this->notFound('Payroll not found.');
+        if (! $payslip) {
+            return $this->notFound('Payslip not found.');
         }
 
-        if (! $payroll->isDraft()) {
+        if (! $payslip->isDraft()) {
             return $this->unprocessableEntity([
-                'errors' => ['status' => ['Only draft payrolls can be finalized.']],
+                'errors' => ['status' => ['Only draft payslips can be finalized.']],
             ]);
         }
 
-        $payroll->status = PayrollStatus::Finalized->value;
-        $payroll->save();
+        $payslip->status = PayrollStatus::Finalized->value;
 
-        return $this->ok('Payroll finalized successfully.', $payroll->load(self::PAYROLL_RELATIONS));
+        if ($payslip->payslip_number === null) {
+            $payslip->payslip_number = $this->generateUniqueNumber('payslip_number', 'PYN-');
+        }
+
+        if ($payslip->acknowledgement_number === null) {
+            $payslip->acknowledgement_number = $this->generateUniqueNumber('acknowledgement_number', 'ACKPY-');
+        }
+
+        $payslip->save();
+
+        return $this->ok('Payslip finalized successfully.', $payslip->load(self::PAYSLIP_RELATIONS));
     }
 
     /**
-     * Record a cash or cheque payment against a finalized payroll. Once the payroll
-     * is fully paid its status becomes "paid"; once every payroll in the period is
-     * settled, the weekly period is closed.
+     * Mark a finalized payslip as paid, recording the date it was settled (the
+     * caller may pass one; it defaults to today). Since the acknowledgement is
+     * received physically, no payment record is stored — the payslip simply
+     * flips to "paid". Once every payslip in the period is settled, the period
+     * closes.
      */
-    public function storePayment(StorePayrollPaymentRequest $request, string $id): JsonResponse
+    public function markPaid(Request $request, string $id): JsonResponse
     {
         if (! $this->canManagePayroll()) {
             return $this->unauthorized();
         }
 
         if (! Str::isUuid($id)) {
-            return $this->badRequest('Invalid payroll ID');
+            return $this->badRequest('Invalid payslip ID');
         }
 
-        $payroll = Payroll::with('payments')->find($id);
+        $validated = $request->validate([
+            'date_paid' => ['nullable', 'date', 'date_format:Y-m-d'],
+        ]);
 
-        if (! $payroll) {
-            return $this->notFound('Payroll not found.');
+        $payslip = Payslip::find($id);
+
+        if (! $payslip) {
+            return $this->notFound('Payslip not found.');
         }
 
-        if (! $payroll->isFinalized()) {
+        if (! $payslip->isFinalized()) {
             return $this->unprocessableEntity([
-                'errors' => ['status' => ['Only finalized payrolls can be paid.']],
+                'errors' => ['status' => ['Only finalized payslips can be marked as paid.']],
             ]);
         }
 
-        $data = $request->validated();
+        DB::transaction(function () use ($payslip, $validated) {
+            $payslip->status = PayrollStatus::Paid->value;
+            $payslip->date_paid = $validated['date_paid'] ?? now()->toDateString();
 
-        $amount = round((float) $data['amount'], 2);
-        $outstanding = round((float) $payroll->net_amount - (float) $payroll->payments->sum('amount'), 2);
-
-        if ($amount > $outstanding) {
-            return $this->unprocessableEntity([
-                'errors' => ['amount' => ['The amount exceeds the remaining balance of '.number_format($outstanding, 2).'.']],
-            ]);
-        }
-
-        $createdBy = Auth::user()?->employee?->id;
-
-        $payment = DB::transaction(function () use ($payroll, $data, $amount, $createdBy) {
-            $payment = $payroll->payments()->create([
-                'type' => $data['type'],
-                'amount' => $amount,
-                'paid_at' => $data['paid_at'] ?? now()->toDateString(),
-                'invoice_number' => $data['invoice_number'] ?? null,
-                'cheque_number' => $data['cheque_number'] ?? null,
-                'bank_name' => $data['bank_name'] ?? null,
-                'account_number' => $data['account_number'] ?? null,
-                'cheque_date' => $data['cheque_date'] ?? null,
-                'remarks' => $data['remarks'] ?? null,
-                'created_by' => $createdBy,
-            ]);
-
-            $paid = round((float) $payroll->payments()->sum('amount'), 2);
-
-            if ($paid >= (float) $payroll->net_amount) {
-                $payroll->status = PayrollStatus::Paid->value;
-                $payroll->save();
+            // Safety net for payslips finalized before the acknowledgement
+            // number was issued at finalize time.
+            if ($payslip->acknowledgement_number === null) {
+                $payslip->acknowledgement_number = $this->generateUniqueNumber('acknowledgement_number', 'ACKPY-');
             }
 
-            $this->closePeriodIfSettled($payroll->payrollPeriod);
+            $payslip->save();
 
-            return $payment;
+            $this->closePeriodIfSettled($payslip->payrollPeriod);
         });
 
-        return $this->created('Payroll payment recorded successfully.', [
-            'payment' => $payment,
-            'payroll' => $payroll->fresh()->load(self::PAYROLL_RELATIONS),
-        ]);
+        return $this->ok('Payslip marked as paid.', $payslip->fresh()->load(self::PAYSLIP_RELATIONS));
     }
 
     /**
-     * Close a payroll period once every payroll in it is settled (paid or void).
+     * Download a payslip as a two-page PDF: page 1 is the payslip itself,
+     * page 2 the acknowledgement of payment.
+     */
+    public function downloadPdf(string $id): Response
+    {
+        if (! $this->canManagePayroll()) {
+            abort(403, 'You are not allowed to download this payslip.');
+        }
+
+        if (! Str::isUuid($id)) {
+            abort(400, 'Invalid payslip ID');
+        }
+
+        $payslip = Payslip::with([
+            'employee',
+            'role',
+            'payrollPeriod',
+            'deductions',
+            'payslipItems.source',
+        ])->find($id);
+
+        abort_unless($payslip, 404, 'Payslip not found');
+
+        $pdf = Pdf::loadView('pdfs.payslip', [
+            'payslip' => $payslip,
+        ])->setPaper('a4', 'portrait');
+
+        return $pdf->download(($payslip->payslip_number ?? 'payslip').'.pdf');
+    }
+
+    /**
+     * Build a unique reference number such as PYN-2026-000001 or
+     * ACKPY-2026-000001 — sequences are derived from how many already exist and
+     * a do/while loop keeps re-issuing until the number is free.
+     */
+    private function generateUniqueNumber(string $column, string $prefix): string
+    {
+        $fullPrefix = $prefix.now()->format('Y').'-';
+
+        $sequence = (int) Payslip::query()
+            ->where($column, 'like', $fullPrefix.'%')
+            ->count() + 1;
+
+        do {
+            $number = $fullPrefix.Str::padLeft((string) $sequence, 6, '0');
+            $sequence++;
+        } while (Payslip::where($column, $number)->exists());
+
+        return $number;
+    }
+
+    /**
+     * Close a payslip period once every payslip in it is settled (paid or void).
      */
     private function closePeriodIfSettled(?PayrollPeriod $period): void
     {
@@ -473,7 +532,7 @@ class PayrollController extends ApiController
             return;
         }
 
-        $pending = Payroll::where('payroll_period_id', $period->id)
+        $pending = Payslip::where('payroll_period_id', $period->id)
             ->whereNotIn('status', [PayrollStatus::Paid->value, PayrollStatus::Void->value])
             ->exists();
 
@@ -487,10 +546,10 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Generate the primary draft payrolls for a role for the week beginning
+     * Generate the primary draft payslips for a role for the week beginning
      * $weekStart, creating the weekly period when it does not exist yet.
      *
-     * @return array{period: PayrollPeriod, payrolls: Collection<int, Payroll>}
+     * @return array{period: PayrollPeriod, payslips: Collection<int, Payslip>}
      */
     private function generateDraftsForRole(Role $role, Carbon $weekStart): array
     {
@@ -506,21 +565,20 @@ class PayrollController extends ApiController
 
         return [
             'period' => $period,
-            'payrolls' => $this->syncDraftPayrolls($role, $period),
+            'payslips' => $this->syncDraftPayrolls($role, $period),
         ];
     }
 
     /**
-     * Add any missing task items to a role's draft payrolls for a period.
+     * Add any missing task items to a role's draft payslips for a period.
      *
-     * Tasks are collected per worker from the period's week: a draft payroll is
+     * Tasks are collected per worker from the period's week: a draft payslip is
      * created for a worker who does not have one yet, missing items are appended
-     * and each payroll's totals are recalculated. Tasks that have already been
+     * and each payslip's totals are recalculated. Tasks that have already been
      * priced (unique source_type + source_id + role_id) are skipped, so the call
-     * is idempotent. Finalized or paid payrolls are locked and left untouched,
-     * along with their payments.
+     * is idempotent. Finalized or paid payslips are locked and left untouched.
      *
-     * @return Collection<int, Payroll>
+     * @return Collection<int, Payslip>
      */
     private function syncDraftPayrolls(Role $role, PayrollPeriod $period): Collection
     {
@@ -535,7 +593,7 @@ class PayrollController extends ApiController
                     continue;
                 }
 
-                $payroll = Payroll::firstOrCreate(
+                $payslip = Payslip::firstOrCreate(
                     [
                         'payroll_period_id' => $period->id,
                         'employee_id' => $employeeId,
@@ -546,19 +604,19 @@ class PayrollController extends ApiController
                     ],
                 );
 
-                // Refreshing only ever touches drafts; finalized or paid payrolls are locked.
-                if (! $payroll->isDraft()) {
+                // Refreshing only ever touches drafts; finalized or paid payslips are locked.
+                if (! $payslip->isDraft()) {
                     continue;
                 }
 
                 foreach ($employeeTasks as $task) {
-                    $this->createItemForTask($payroll, $role, $task);
+                    $this->createItemForTask($payslip, $role, $task);
                 }
 
-                $this->recalculateTotals($payroll);
+                $this->recalculateTotals($payslip);
             }
 
-            return Payroll::with(self::PAYROLL_RELATIONS)
+            return Payslip::with(self::PAYSLIP_RELATIONS)
                 ->where('payroll_period_id', $period->id)
                 ->where('role_id', $role->id)
                 ->orderByDesc('gross_amount')
@@ -569,10 +627,11 @@ class PayrollController extends ApiController
     /**
      * Finished tasks for the role's week.
      *
-     * Each payroll role draws its tasks from a different source. Drivers are paid
-     * per body retrieval, while carpenters, painters and designers are paid per
-     * manufactured casket — using the completion timestamp for their own stage
-     * (carpented / painted / designed) as the date the task was finished.
+     * Each payroll role draws its tasks from a different source. Drivers are
+     * paid by the hour for a body retrieval (retrieved_at → arrived_at), while
+     * carpenters, painters and designers are paid per manufactured casket —
+     * using the completion timestamp for their own stage (carpented / painted /
+     * designed) as the date the task was finished.
      *
      * @return Collection<int, Model>
      */
@@ -584,31 +643,40 @@ class PayrollController extends ApiController
             return collect();
         }
 
-        [$model, $employeeColumn, $timestampColumn] = $source;
+        [$model, $employeeColumn, $timestampColumn, $startColumn] = $source;
 
-        return $model::query()
+        $query = $model::query()
             ->whereNotNull($employeeColumn)
             ->whereNotNull($timestampColumn)
-            ->whereBetween($timestampColumn, [$weekStart, $weekEnd])
-            ->get();
+            ->whereBetween($timestampColumn, [$weekStart, $weekEnd]);
+
+        // Hourly roles need the start of the shift to count the hours worked.
+        if ($startColumn !== null) {
+            $query->whereNotNull($startColumn);
+        }
+
+        return $query->get();
     }
 
     /**
-     * Task source for a payroll role as [model, employee column, completion column].
+     * Task source for a payroll role as
+     * [model, employee column, completion column, start column].
      *
      * The completion column holds the timestamp at which the worker finished the
      * task; it decides both which pay rate applies and, for shift work such as
-     * body retrieval, whether the task was night work.
+     * body retrieval, whether the task was night work. The start column is only
+     * set for hourly roles — it marks the beginning of the shift whose hours
+     * are being paid.
      *
-     * @return array{0: class-string<Model>, 1: string, 2: string}|null
+     * @return array{0: class-string<Model>, 1: string, 2: string, 3: string|null}|null
      */
     private function taskSource(Role $role): ?array
     {
         return match ($role->name) {
-            RoleName::Driver->value => [BodyRetrievalRecord::class, 'driver_id', 'arrived_at'],
-            RoleName::Carpenter->value => [ManufacturedCasket::class, 'created_by', 'carpented'],
-            RoleName::Painter->value => [ManufacturedCasket::class, 'painted_by', 'painted'],
-            RoleName::Designer->value => [ManufacturedCasket::class, 'designed_by', 'designed'],
+            RoleName::Driver->value => [BodyRetrievalRecord::class, 'driver_id', 'arrived_at', 'retrieved_at'],
+            RoleName::Carpenter->value => [ManufacturedCasket::class, 'created_by', 'carpented', null],
+            RoleName::Painter->value => [ManufacturedCasket::class, 'painted_by', 'painted', null],
+            RoleName::Designer->value => [ManufacturedCasket::class, 'designed_by', 'designed', null],
             default => null,
         };
     }
@@ -640,13 +708,17 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Persist a payroll item for a task, if it is not already priced.
+     * Persist a payslip item for a task, if it is not already priced.
+     *
+     * Hourly roles (drivers) are paid their rate multiplied by the hours
+     * worked between the shift's start and completion; per-task roles are
+     * paid their flat rate once per finished task.
      */
-    private function createItemForTask(Payroll $payroll, Role $role, Model $task): void
+    private function createItemForTask(Payslip $payslip, Role $role, Model $task): void
     {
         $sourceId = (string) $task->getKey();
 
-        $alreadyPaid = PayrollItem::query()
+        $alreadyPaid = PayslipItem::query()
             ->where('source_type', $task->getMorphClass())
             ->where('source_id', $sourceId)
             ->where('role_id', $role->id)
@@ -668,20 +740,50 @@ class PayrollController extends ApiController
             );
         }
 
-        PayrollItem::create([
-            'payroll_id' => $payroll->id,
+        $hours = $this->taskHours($role, $task);
+
+        PayslipItem::create([
+            'payslip_id' => $payslip->id,
             'source_type' => $task->getMorphClass(),
             'source_id' => $sourceId,
             'role_id' => $role->id,
             'rate_type' => $rateType,
             'rate' => $rate,
-            'amount' => $rate,
+            'hours_worked' => $hours,
+            'amount' => $hours !== null ? round($rate * $hours, 2) : $rate,
         ]);
+    }
+
+    /**
+     * Hours worked on a task, for hourly roles only (drivers): the span from
+     * the shift's start (retrieved_at) to its completion (arrived_at),
+     * rounded to two decimals. Per-task roles return null and are paid their
+     * flat rate per finished task.
+     */
+    private function taskHours(Role $role, Model $task): ?float
+    {
+        $source = $this->taskSource($role);
+
+        if ($source === null || $source[3] === null) {
+            return null;
+        }
+
+        $start = $task->{$source[3]};
+        $end = $task->{$source[2]};
+
+        if ($start === null || $end === null) {
+            return null;
+        }
+
+        return max(0.0, round($start->diffInMinutes($end) / 60, 2));
     }
 
     /**
      * Resolve the rate type + amount for a task from the pay rate effective on
      * its completion date. Night work (18:00–06:00) uses the night rate when one exists.
+     *
+     * The amount is the rate itself for per-task roles, and the rate per hour
+     * for hourly roles (drivers), where it is multiplied by the hours worked.
      *
      * @return array{0: string|null, 1: float|null}
      */
@@ -723,20 +825,20 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Recompute task_count, gross_amount and net_amount from the payroll's items.
+     * Recompute task_count, gross_amount and net_amount from the payslip's items.
      *
-     * The deduction and bonus line items are summed back in via
+     * The deduction line items are summed back in via
      * {@see recalculateAdjustments()}, so refreshing a draft never drops the
      * adjustments that were already applied to it.
      */
-    private function recalculateTotals(Payroll $payroll): void
+    private function recalculateTotals(Payslip $payslip): void
     {
-        $items = $payroll->payrollItems()->get();
+        $items = $payslip->payslipItems()->get();
 
-        $payroll->task_count = $items->count();
-        $payroll->gross_amount = round((float) $items->sum('amount'), 2);
+        $payslip->task_count = $items->count();
+        $payslip->gross_amount = round((float) $items->sum('amount'), 2);
 
-        $this->recalculateAdjustments($payroll);
+        $this->recalculateAdjustments($payslip);
     }
 
     /**

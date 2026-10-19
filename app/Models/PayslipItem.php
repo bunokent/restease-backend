@@ -11,21 +11,22 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 #[Fillable([
-    'payroll_id',
+    'payslip_id',
     'source_type',
     'source_id',
     'role_id',
     'rate_type',
     'rate',
+    'hours_worked',
     'amount',
 ])]
-class PayrollItem extends Model
+class PayslipItem extends Model
 {
     use HasUuids;
 
-    public function payroll(): BelongsTo
+    public function payslip(): BelongsTo
     {
-        return $this->belongsTo(Payroll::class);
+        return $this->belongsTo(Payslip::class);
     }
 
     public function source(): MorphTo
@@ -42,6 +43,7 @@ class PayrollItem extends Model
     {
         return [
             'rate' => 'decimal:2',
+            'hours_worked' => 'decimal:2',
             'amount' => 'decimal:2',
         ];
     }

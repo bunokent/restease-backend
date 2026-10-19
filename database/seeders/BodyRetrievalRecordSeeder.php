@@ -19,7 +19,8 @@ use Throwable;
  *
  * Each retrieval needs a deceased profile. The finish times are spread over the
  * last few weeks and alternate between day and night shifts so both driver pay
- * rates can be exercised.
+ * rates can be exercised. Retrieval durations vary, so driver pay — which is
+ * hourly (retrieved_at → arrived_at) — produces a different total per trip.
  */
 class BodyRetrievalRecordSeeder extends Seeder
 {
@@ -75,11 +76,17 @@ class BodyRetrievalRecordSeeder extends Seeder
                 // Every third retrieval finishes at night to hit the night rate.
                 $arrivedAt = $this->moment($i, $i % 3 === 0 ? rand(19, 23) : rand(7, 16));
 
+                // Trips last between 45 minutes and 4.5 hours, so the hourly
+                // driver pay (retrieved_at → arrived_at) varies per retrieval.
+                $retrievedAt = $this->clamp(
+                    $arrivedAt->copy()->subMinutes(rand(45, 270))
+                );
+
                 BodyRetrievalRecord::create([
                     'deceased_profile_id' => $profile->id,
                     'hospital_or_morgue' => fake()->randomElement($places),
                     'driver_id' => $driver->id,
-                    'retrieved_at' => $this->clamp($arrivedAt->copy()->subHours(2)),
+                    'retrieved_at' => $retrievedAt,
                     'arrived_at' => $arrivedAt,
                     'death_certificate_received' => $i % 2 === 0,
                     'death_certificate_received_at' => $i % 2 === 0 ? $arrivedAt->copy() : null,
