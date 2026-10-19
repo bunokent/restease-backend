@@ -11,20 +11,26 @@ return new class extends Migration
      */
     public function up(): void
     {
-        // ── Weekly payroll periods ───────────────────────────────
+        // ── Payroll periods, one per role ────────────────────────
+        // Each period covers a date range for a single role, so every role
+        // can run its own payroll window independently. Overlapping ranges
+        // for the same role are rejected at the application level.
         Schema::create('payroll_periods', function (Blueprint $table) {
             $table->uuid('id')->primary();
+            $table->foreignId('role_id')
+                ->constrained('roles')
+                ->restrictOnDelete();
             $table->date('start_date');
             $table->date('end_date');
             $table->string('status')->default('open'); // open, closed
             $table->timestamp('closed_at')->nullable();
             $table->timestamps();
 
-            $table->unique(['start_date', 'end_date']);
+            $table->unique(['role_id', 'start_date', 'end_date']);
         });
 
-        // ── Per-employee payroll for a period ────────────────────
-        Schema::create('payrolls', function (Blueprint $table) {
+        // ── Per-employee payslip for a period ────────────────────
+        Schema::create('payslips', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignUuid('payroll_period_id')
                 ->constrained('payroll_periods')
@@ -32,29 +38,40 @@ return new class extends Migration
             $table->foreignUuid('employee_id')
                 ->constrained('employees')
                 ->cascadeOnDelete();
-            $table->foreignId('role_id')
-                ->constrained('roles')
-                ->restrictOnDelete();
 
             $table->integer('task_count')->default(0);
             $table->decimal('gross_amount', 12, 2)->default(0);
             $table->decimal('total_deductions', 12, 2)->default(0);
             $table->decimal('net_amount', 12, 2)->default(0);
             $table->string('status')->default('draft'); // draft, finalized, paid, void
+            $table->string('payslip_number')->nullable()->unique(); // PYN-YYYY-000001
+            $table->string('acknowledgement_number')->nullable()->unique(); // ACKPY-YYYY-000001
+            $table->date('date_paid')->nullable(); // set when the payslip is marked as paid
             $table->text('deduction_notes')->nullable();
             $table->timestamps();
 
             $table->unique(['payroll_period_id', 'employee_id']);
         });
 
+        // ── Global payroll settings (singleton row) ─────────────
+        // Holds the hours that count as night work for night-rate pricing.
+        // Deliberately a plain auto-increment id (not a uuid) — it is a
+        // settings row, not a business record.
+        Schema::create('payroll_settings', function (Blueprint $table) {
+            $table->id();
+            $table->time('night_starts')->default('18:00:00'); // 6:00 PM
+            $table->time('night_ends')->default('01:00:00'); // 1:00 AM
+            $table->timestamps();
+        });
+
         // ── Individual task line items (polymorphic source) ──────
         // source_type is the task model and source_id its key. Sources include
         // both uuid keys (body_retrieval_records) and bigint keys
         // (manufactured_caskets), so the id is stored as a string.
-        Schema::create('payroll_items', function (Blueprint $table) {
+        Schema::create('payslip_items', function (Blueprint $table) {
             $table->uuid('id')->primary();
-            $table->foreignUuid('payroll_id')
-                ->constrained('payrolls')
+            $table->foreignUuid('payslip_id')
+                ->constrained('payslips')
                 ->cascadeOnDelete();
 
             $table->string('source_type'); // App\Models\BodyRetrievalRecord, App\Models\ManufacturedCasket
@@ -66,6 +83,12 @@ return new class extends Migration
 
             $table->string('rate_type'); // day, night, flat
             $table->decimal('rate', 12, 2);
+
+            // Hours worked, for hourly roles (drivers): the time between
+            // retrieved_at and arrived_at. Per-task roles (manufacturing) leave
+            // it null and are paid their flat rate per finished task.
+            $table->decimal('hours_worked', 6, 2)->nullable();
+
             $table->decimal('amount', 12, 2);
             $table->timestamps();
 
@@ -74,31 +97,6 @@ return new class extends Migration
             $table->unique(['source_type', 'source_id', 'role_id']);
         });
 
-        // ── Cash / cheque payments against a payroll ─────────────
-        Schema::create('payroll_payments', function (Blueprint $table) {
-            $table->uuid('id')->primary();
-
-            $table->foreignUuid('payroll_id')
-                ->constrained('payrolls')
-                ->cascadeOnDelete();
-
-            $table->string('type'); // cash, cheque
-            $table->decimal('amount', 12, 2);
-            $table->date('paid_at');
-
-            // Cash details.
-            $table->string('invoice_number')->nullable();
-
-            // Cheque details.
-            $table->string('cheque_number')->nullable();
-            $table->string('bank_name')->nullable();
-            $table->string('account_number')->nullable();
-            $table->date('cheque_date')->nullable();
-
-            $table->text('remarks')->nullable();
-            $table->foreignUuid('created_by')->nullable()->constrained('employees')->nullOnDelete();
-            $table->timestamps();
-        });
     }
 
     /**
@@ -106,9 +104,9 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('payroll_payments');
-        Schema::dropIfExists('payroll_items');
-        Schema::dropIfExists('payrolls');
+        Schema::dropIfExists('payslip_items');
+        Schema::dropIfExists('payslips');
         Schema::dropIfExists('payroll_periods');
+        Schema::dropIfExists('payroll_settings');
     }
 };

@@ -19,18 +19,7 @@ return new class extends Migration
         Schema::create('payroll_deductions', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignUuid('payroll_id')
-                ->constrained('payrolls')
-                ->cascadeOnDelete();
-            $table->string('note');
-            $table->decimal('amount', 12, 2);
-            $table->timestamps();
-        });
-
-        // ── Per-payroll bonus line items ─────────────────────────
-        Schema::create('payroll_bonuses', function (Blueprint $table) {
-            $table->uuid('id')->primary();
-            $table->foreignUuid('payroll_id')
-                ->constrained('payrolls')
+                ->constrained('payslips')
                 ->cascadeOnDelete();
             $table->string('note');
             $table->decimal('amount', 12, 2);
@@ -38,11 +27,9 @@ return new class extends Migration
         });
 
         // ── Payroll totals ───────────────────────────────────────
-        // Net pay is now gross − deductions + bonuses, so the bonus total is
-        // cached beside the deduction total. The free-text deduction notes are
-        // replaced by the deduction line items above.
-        Schema::table('payrolls', function (Blueprint $table) {
-            $table->decimal('total_bonuses', 12, 2)->default(0);
+        // The free-text deduction notes are replaced by the deduction line
+        // items above.
+        Schema::table('payslips', function (Blueprint $table) {
             $table->dropColumn('deduction_notes');
         });
 
@@ -50,7 +37,7 @@ return new class extends Migration
         // cached total and the new line items stay consistent.
         $now = now();
 
-        DB::table('payrolls')
+        DB::table('payslips')
             ->where('total_deductions', '>', 0)
             ->orderBy('id')
             ->get(['id', 'total_deductions'])
@@ -71,12 +58,10 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::table('payrolls', function (Blueprint $table) {
+        Schema::table('payslips', function (Blueprint $table) {
             $table->text('deduction_notes')->nullable();
-            $table->dropColumn('total_bonuses');
         });
 
-        Schema::dropIfExists('payroll_bonuses');
         Schema::dropIfExists('payroll_deductions');
     }
 };
