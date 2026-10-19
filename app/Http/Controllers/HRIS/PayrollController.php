@@ -188,14 +188,14 @@ class PayrollController extends ApiController
             ]);
         }
 
-        $noRateResponse = $this->payRateMissingResponse($role);
+        $start = Carbon::parse($data['start_date'])->startOfDay();
+        $end = Carbon::parse($data['end_date'])->startOfDay();
+
+        $noRateResponse = $this->payRateMissingResponse($role, $start, $end);
 
         if ($noRateResponse !== null) {
             return $noRateResponse;
         }
-
-        $start = Carbon::parse($data['start_date'])->startOfDay();
-        $end = Carbon::parse($data['end_date'])->startOfDay();
 
         [, $boundaryError] = $this->resolvePeriodBoundary($role, $start, $end, requireExisting: false);
 
@@ -248,14 +248,14 @@ class PayrollController extends ApiController
             ]);
         }
 
-        $noRateResponse = $this->payRateMissingResponse($role);
+        $start = Carbon::parse($data['start_date'])->startOfDay();
+        $end = Carbon::parse($data['end_date'])->startOfDay();
+
+        $noRateResponse = $this->payRateMissingResponse($role, $start, $end);
 
         if ($noRateResponse !== null) {
             return $noRateResponse;
         }
-
-        $start = Carbon::parse($data['start_date'])->startOfDay();
-        $end = Carbon::parse($data['end_date'])->startOfDay();
 
         [$period, $boundaryError] = $this->resolvePeriodBoundary($role, $start, $end, requireExisting: true);
 
@@ -871,19 +871,30 @@ class PayrollController extends ApiController
     }
 
     /**
-     * A role must have at least one pay rate before any drafts can be priced.
+     * Drafts can only be priced from a pay rate, so the selected period must
+     * be covered by one: a rate for the role whose effective window spans the
+     * whole [start, end] range.
      *
-     * Returns a toastable 422 when it has none, or null when generation may
+     * Returns a toastable 422 when none does, or null when generation may
      * proceed.
      */
-    private function payRateMissingResponse(Role $role): ?JsonResponse
+    private function payRateMissingResponse(Role $role, Carbon $start, Carbon $end): ?JsonResponse
     {
-        if (PayRate::where('role_id', $role->id)->exists()) {
+        $coversRange = PayRate::where('role_id', $role->id)
+            ->whereDate('effective_from', '<=', $start->toDateString())
+            ->where(function ($query) use ($end) {
+                $query->whereNull('effective_to')
+                    ->orWhereDate('effective_to', '>=', $end->toDateString());
+            })
+            ->exists();
+
+        if ($coversRange) {
             return null;
         }
 
         $roleName = RoleName::tryFrom($role->name)?->displayName() ?? $role->name;
-        $message = "No pay rate is set for {$roleName}. Add a pay rate before generating payroll.";
+        $range = $start->format('M j, Y').' - '.$end->format('M j, Y');
+        $message = "No pay rate covers {$roleName} for {$range}. Add or adjust a pay rate's effective dates before generating payroll.";
 
         return $this->unprocessableEntity([
             'message' => $message,

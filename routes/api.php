@@ -13,3 +13,4 @@ require __DIR__.'/case.php';
 require __DIR__.'/transport.php';
 require __DIR__.'/job_fulfillment.php';
 require __DIR__.'/body-retrieval.php';
+require __DIR__.'/notification.php';
