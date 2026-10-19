@@ -1,6 +1,8 @@
 <?php
 
+use App\Enums\RoleName;
 use App\Http\Controllers\CaseManagement\FuneralCaseController;
+use App\Http\Controllers\CaseManagement\FuneralCaseEquipmentController;
 
 Route::prefix('case')->group(function () {
     Route::get('/', [FuneralCaseController::class, 'index']);
@@ -8,4 +10,36 @@ Route::prefix('case')->group(function () {
     Route::post('/store/new-client', [FuneralCaseController::class, 'storeWithNewClient']);
     Route::post('/store/{client}', [FuneralCaseController::class, 'store']);
     Route::post('/{funeralCase}/approve', [FuneralCaseController::class, 'approve']);
+});
+
+/*
+ * Wake scheduling + equipment for a funeral case.
+ *
+ * Everyone who works the board (admin, frontdesk, property custodian) may
+ * view it. Only the frontdesk and property custodian record equipment
+ * movements — the admin's role is to view (and to review the damage/loss
+ * report).
+ */
+Route::middleware([
+    'auth:sanctum',
+    'role:'.RoleName::Admin->value.','.RoleName::Frontdesk->value.','.RoleName::PropertyCustodian->value,
+])->prefix('case')->group(function () {
+    Route::get('/schedule-board', [FuneralCaseController::class, 'scheduleBoard']);
+    Route::get('/{funeralCase}/equipment', [FuneralCaseEquipmentController::class, 'index']);
+});
+
+Route::middleware([
+    'auth:sanctum',
+    'role:'.RoleName::Frontdesk->value.','.RoleName::PropertyCustodian->value,
+])->prefix('case')->group(function () {
+    Route::get('/equipment/fixed-items', [FuneralCaseEquipmentController::class, 'fixedItems']);
+    Route::post('/{funeralCase}/equipment/dispatch', [FuneralCaseEquipmentController::class, 'dispatch']);
+    Route::post('/{funeralCase}/equipment/return', [FuneralCaseEquipmentController::class, 'returnEquipment']);
+});
+
+Route::middleware([
+    'auth:sanctum',
+    'role:'.RoleName::Admin->value,
+])->prefix('case')->group(function () {
+    Route::get('/equipment/damage-loss', [FuneralCaseEquipmentController::class, 'damageLoss']);
 });

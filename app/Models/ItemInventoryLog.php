@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'delivery_id',
     'return_slip_id',
     'request_id',
+    'funeral_case_id',
     'quantity_change',
     'type',
     'note',
@@ -43,5 +44,10 @@ class ItemInventoryLog extends Model
     public function returnSlip(): BelongsTo
     {
         return $this->belongsTo(ReturnSlip::class);
+    }
+
+    public function funeralCase(): BelongsTo
+    {
+        return $this->belongsTo(FuneralCase::class);
     }
 }
