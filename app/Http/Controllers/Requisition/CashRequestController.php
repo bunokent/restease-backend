@@ -213,6 +213,10 @@ abstract class CashRequestController extends ApiController
                     // Legacy rows may still sit on `approved` instead of the
                     // newer `awaiting_*` status — show them together.
                     $query->whereIn('status', ['approved', $this->awaitingStatus()]);
+                } elseif (in_array($status, ['pending', 'returned'], true)) {
+                    // Both are writable by the requester (edit / resubmit), so
+                    // the admin and employee filters surface them together.
+                    $query->whereIn('status', ['pending', 'returned']);
                 } else {
                     $query->where('status', $status);
                 }
@@ -241,7 +245,8 @@ abstract class CashRequestController extends ApiController
         $statusColumn = 'status';
         $stats = [
             'total' => (clone $statsQuery)->count(),
-            'pending' => (clone $statsQuery)->where($statusColumn, 'pending')->count(),
+            // `pending` and `returned` are both editable by the requester.
+            'pending' => (clone $statsQuery)->whereIn($statusColumn, ['pending', 'returned'])->count(),
             'approved' => (clone $statsQuery)->where($statusColumn, 'approved')->count(),
             $this->awaitingStatus() => (clone $statsQuery)->whereIn($statusColumn, ['approved', $this->awaitingStatus()])->count(),
             'form_generated' => (clone $statsQuery)->where($statusColumn, 'form_generated')->count(),

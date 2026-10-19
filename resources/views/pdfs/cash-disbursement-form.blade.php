@@ -53,7 +53,7 @@
         .card-title { font-size: 9px; font-weight: bold; letter-spacing: 1.4px; text-transform: uppercase; margin-bottom: 6px; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; }
         .row { width: 100%; margin-bottom: 3px; }
         .k { color: #6b7280; width: 130px; }
-        .v { font-weight: 600; }
+        .v { font-weight: 700; }
         .section { margin-top: 16px; }
         .amount { font-size: 16px; font-weight: bold; }
         .signatures { width: 100%; border-collapse: collapse; margin-top: 54px; }
