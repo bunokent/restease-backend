@@ -9,7 +9,9 @@
     };
 
     $employeeName = strtoupper($fullName($payslip->employee));
-    $roleName = \App\Enums\RoleName::tryFrom($payslip->role?->name ?? '')?->displayName() ?? $payslip->role?->name ?? '—';
+    // The role lives on the payslip's period, since periods are per role.
+    $payslipRole = $payslip->payrollPeriod?->role;
+    $roleName = \App\Enums\RoleName::tryFrom($payslipRole?->name ?? '')?->displayName() ?? $payslipRole?->name ?? '—';
     $period = $payslip->payrollPeriod;
     $periodRange = $period !== null
         ? $period->start_date->format('F j, Y').' — '.$period->end_date->format('F j, Y')
@@ -41,14 +43,14 @@
             : ($source->serial_num ?: '—');
     };
 
-    $taskDate = function ($item) use ($payslip) {
+    $taskDate = function ($item) use ($payslipRole) {
         $source = $item->source;
 
         if (! $source) {
             return null;
         }
 
-        return match ($payslip->role?->name) {
+        return match ($payslipRole?->name) {
             'driver' => $source->arrived_at ?? null,
             'carpenter' => $source->carpented ?? null,
             'painter' => $source->painted ?? null,
@@ -59,7 +61,7 @@
 
     // Hourly roles (drivers) carry the hours worked on the item; per-task
     // roles (manufacturing) are paid one flat rate per finished task.
-    $isHourly = $payslip->role?->name === 'driver';
+    $isHourly = $payslipRole?->name === 'driver';
 @endphp
 <!DOCTYPE html>
 <html>

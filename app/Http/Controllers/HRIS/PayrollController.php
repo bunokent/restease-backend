@@ -36,15 +36,16 @@ use Throwable;
 class PayrollController extends ApiController
 {
     /**
-     * Relations carried by every payslip response.
+     * Relations carried by every payslip response. The role now lives on the
+     * period, so it is eager loaded through payrollPeriod.
      *
      * @var array<int, string>
      */
-    private const PAYSLIP_RELATIONS = ['employee', 'role', 'deductions'];
+    private const PAYSLIP_RELATIONS = ['employee', 'payrollPeriod.role', 'deductions'];
 
     /**
-     * Payslips for a role in a given week, plus the roles and periods used by the
-     * week selector and role tabs.
+     * Payslips for the period covering a role's selected date range, plus the
+     * roles and periods used by the range picker and role tabs.
      */
     public function index(Request $request): JsonResponse
     {
@@ -59,21 +60,34 @@ class PayrollController extends ApiController
             ->sortBy(fn (Role $role) => $roleOrder[$role->name] ?? PHP_INT_MAX)
             ->values();
 
-        $periods = PayrollPeriod::orderByDesc('start_date')->get();
-
         $roleId = (int) $request->query('role_id');
-        $weekStart = $request->query('week_start');
+        $startDate = $request->query('start_date');
+        $endDate = $request->query('end_date');
+
+        $periods = $roleId > 0
+            ? PayrollPeriod::where('role_id', $roleId)->orderByDesc('start_date')->get()
+            : PayrollPeriod::orderByDesc('start_date')->get();
 
         $period = null;
         $payslips = collect();
 
-        if ($roleId > 0 && is_string($weekStart) && $weekStart !== '') {
-            $period = PayrollPeriod::whereDate('start_date', Carbon::parse($weekStart)->toDateString())->first();
+        $isDate = fn (mixed $value): bool => is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1;
+
+        if ($roleId > 0 && $isDate($startDate)) {
+            $start = Carbon::parse($startDate)->startOfDay();
+            $end = $isDate($endDate) ? Carbon::parse($endDate)->startOfDay() : $start->copy()->addDays(6);
+
+            // Periods never overlap for a role, so the one covering the picked
+            // range — if any — is the one being browsed.
+            $period = PayrollPeriod::where('role_id', $roleId)
+                ->whereDate('start_date', '<=', $end->toDateString())
+                ->whereDate('end_date', '>=', $start->toDateString())
+                ->orderByDesc('start_date')
+                ->first();
 
             if ($period !== null) {
                 $payslips = Payslip::with(self::PAYSLIP_RELATIONS)
                     ->where('payroll_period_id', $period->id)
-                    ->where('role_id', $roleId)
                     ->orderByDesc('gross_amount')
                     ->get();
             }
@@ -102,7 +116,7 @@ class PayrollController extends ApiController
         $year = (int) $request->query('year', 0);
         $perPage = (int) $request->query('per_page', 8);
 
-        $query = Payslip::with(['employee', 'role', 'payrollPeriod'])
+        $query = Payslip::with(['employee', 'payrollPeriod.role'])
             ->orderByDesc('created_at');
 
         if ($search !== '') {
@@ -125,8 +139,9 @@ class PayrollController extends ApiController
     }
 
     /**
-     * A single payslip with its employee, role, weekly period, priced tasks and
-     * deductions. Powers the Payslip Details page.
+     * A single payslip with its employee, priced tasks and deductions. The
+     * role comes through the payslip's period, which belongs to one role.
+     * Powers the Payslip Details page.
      */
     public function show(string $id): JsonResponse
     {
@@ -140,8 +155,7 @@ class PayrollController extends ApiController
 
         $payslip = Payslip::with([
             'employee',
-            'role',
-            'payrollPeriod',
+            'payrollPeriod.role',
             'deductions',
             'payslipItems' => fn ($query) => $query->with('source')->orderBy('created_at'),
         ])->find($id);
@@ -154,7 +168,7 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Generate the first draft payslips for a role's week.
+     * Generate the first draft payslips for a role over the selected period.
      *
      * Use {@see refresh()} afterwards to pull in tasks that finish later on.
      */
@@ -174,25 +188,31 @@ class PayrollController extends ApiController
             ]);
         }
 
-        $weekStart = Carbon::parse($data['week_start'])->startOfDay();
+        $noRateResponse = $this->payRateMissingResponse($role);
 
-        $existing = PayrollPeriod::whereDate('start_date', $weekStart->toDateString())->first();
+        if ($noRateResponse !== null) {
+            return $noRateResponse;
+        }
 
-        if ($existing !== null && $existing->status === PayrollPeriodStatus::Closed->value) {
-            return $this->unprocessableEntity([
-                'errors' => ['week_start' => ['This payroll period is already closed.']],
-            ]);
+        $start = Carbon::parse($data['start_date'])->startOfDay();
+        $end = Carbon::parse($data['end_date'])->startOfDay();
+
+        [, $boundaryError] = $this->resolvePeriodBoundary($role, $start, $end, requireExisting: false);
+
+        if ($boundaryError !== null) {
+            return $boundaryError;
         }
 
         try {
-            $result = $this->generateDraftsForRole($role, $weekStart);
+            $result = $this->generateDraftsForRole($role, $start, $end);
         } catch (CustomValidationException $exception) {
             return $this->payRateUnprocessable($exception);
         } catch (Throwable $throwable) {
             Log::error('Failed to generate payslip drafts', [
                 'message' => $throwable->getMessage(),
                 'role_id' => $data['role_id'],
-                'week_start' => $data['week_start'],
+                'start_date' => $data['start_date'],
+                'end_date' => $data['end_date'],
             ]);
 
             return $this->internalServerError('Something went wrong while generating the payslip drafts.');
@@ -228,21 +248,19 @@ class PayrollController extends ApiController
             ]);
         }
 
-        $weekStart = Carbon::parse($data['week_start'])->startOfDay();
+        $noRateResponse = $this->payRateMissingResponse($role);
 
-        $period = PayrollPeriod::whereDate('start_date', $weekStart->toDateString())->first();
-
-        if ($period === null) {
-            return $this->unprocessableEntity([
-                'message' => 'No payroll has been generated for this week yet.',
-                'errors' => ['week_start' => ['No payroll has been generated for this week yet.']],
-            ]);
+        if ($noRateResponse !== null) {
+            return $noRateResponse;
         }
 
-        if ($period->status === PayrollPeriodStatus::Closed->value) {
-            return $this->unprocessableEntity([
-                'errors' => ['week_start' => ['This payroll period is already closed.']],
-            ]);
+        $start = Carbon::parse($data['start_date'])->startOfDay();
+        $end = Carbon::parse($data['end_date'])->startOfDay();
+
+        [$period, $boundaryError] = $this->resolvePeriodBoundary($role, $start, $end, requireExisting: true);
+
+        if ($boundaryError !== null) {
+            return $boundaryError;
         }
 
         try {
@@ -253,7 +271,8 @@ class PayrollController extends ApiController
             Log::error('Failed to refresh payslip drafts', [
                 'message' => $throwable->getMessage(),
                 'role_id' => $data['role_id'],
-                'week_start' => $data['week_start'],
+                'start_date' => $data['start_date'],
+                'end_date' => $data['end_date'],
             ]);
 
             return $this->internalServerError('Something went wrong while refreshing the payslip drafts.');
@@ -487,8 +506,7 @@ class PayrollController extends ApiController
 
         $payslip = Payslip::with([
             'employee',
-            'role',
-            'payrollPeriod',
+            'payrollPeriod.role',
             'deductions',
             'payslipItems.source',
         ])->find($id);
@@ -546,19 +564,18 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Generate the primary draft payslips for a role for the week beginning
-     * $weekStart, creating the weekly period when it does not exist yet.
+     * Generate the primary draft payslips for a role over the period from
+     * $start to $end, creating the period when it does not exist yet.
      *
      * @return array{period: PayrollPeriod, payslips: Collection<int, Payslip>}
      */
-    private function generateDraftsForRole(Role $role, Carbon $weekStart): array
+    private function generateDraftsForRole(Role $role, Carbon $start, Carbon $end): array
     {
-        $weekStart = $weekStart->copy()->startOfDay();
-
         $period = PayrollPeriod::firstOrCreate(
             [
-                'start_date' => $weekStart->toDateString(),
-                'end_date' => $weekStart->copy()->addDays(6)->toDateString(),
+                'role_id' => $role->id,
+                'start_date' => $start->toDateString(),
+                'end_date' => $end->toDateString(),
             ],
             ['status' => PayrollPeriodStatus::Open->value],
         );
@@ -572,20 +589,21 @@ class PayrollController extends ApiController
     /**
      * Add any missing task items to a role's draft payslips for a period.
      *
-     * Tasks are collected per worker from the period's week: a draft payslip is
-     * created for a worker who does not have one yet, missing items are appended
-     * and each payslip's totals are recalculated. Tasks that have already been
-     * priced (unique source_type + source_id + role_id) are skipped, so the call
-     * is idempotent. Finalized or paid payslips are locked and left untouched.
+     * Tasks are collected per worker from the period's date range: a draft
+     * payslip is created for a worker who does not have one yet, missing items
+     * are appended and each payslip's totals are recalculated. Tasks that have
+     * already been priced (unique source_type + source_id + role_id) are
+     * skipped, so the call is idempotent. Finalized or paid payslips are locked
+     * and left untouched.
      *
      * @return Collection<int, Payslip>
      */
     private function syncDraftPayrolls(Role $role, PayrollPeriod $period): Collection
     {
-        $weekStart = Carbon::parse($period->start_date)->startOfDay();
-        $weekEnd = Carbon::parse($period->end_date)->endOfDay();
+        $periodStart = Carbon::parse($period->start_date)->startOfDay();
+        $periodEnd = Carbon::parse($period->end_date)->endOfDay();
 
-        $tasks = $this->tasksForRole($role, $weekStart, $weekEnd);
+        $tasks = $this->tasksForRole($role, $periodStart, $periodEnd);
 
         return DB::transaction(function () use ($role, $period, $tasks) {
             foreach ($tasks->groupBy(fn (Model $task) => $this->taskEmployeeId($role, $task)) as $employeeId => $employeeTasks) {
@@ -599,7 +617,6 @@ class PayrollController extends ApiController
                         'employee_id' => $employeeId,
                     ],
                     [
-                        'role_id' => $role->id,
                         'status' => PayrollStatus::Draft->value,
                     ],
                 );
@@ -618,14 +635,13 @@ class PayrollController extends ApiController
 
             return Payslip::with(self::PAYSLIP_RELATIONS)
                 ->where('payroll_period_id', $period->id)
-                ->where('role_id', $role->id)
                 ->orderByDesc('gross_amount')
                 ->get();
         });
     }
 
     /**
-     * Finished tasks for the role's week.
+     * Finished tasks for the role's period.
      *
      * Each payroll role draws its tasks from a different source. Drivers are
      * paid by the hour for a body retrieval (retrieved_at → arrived_at), while
@@ -635,7 +651,7 @@ class PayrollController extends ApiController
      *
      * @return Collection<int, Model>
      */
-    private function tasksForRole(Role $role, Carbon $weekStart, Carbon $weekEnd): Collection
+    private function tasksForRole(Role $role, Carbon $periodStart, Carbon $periodEnd): Collection
     {
         $source = $this->taskSource($role);
 
@@ -648,7 +664,7 @@ class PayrollController extends ApiController
         $query = $model::query()
             ->whereNotNull($employeeColumn)
             ->whereNotNull($timestampColumn)
-            ->whereBetween($timestampColumn, [$weekStart, $weekEnd]);
+            ->whereBetween($timestampColumn, [$periodStart, $periodEnd]);
 
         // Hourly roles need the start of the shift to count the hours worked.
         if ($startColumn !== null) {
@@ -852,6 +868,94 @@ class PayrollController extends ApiController
                 $exception->getField() => [$exception->getErrorMessage()],
             ],
         ]);
+    }
+
+    /**
+     * A role must have at least one pay rate before any drafts can be priced.
+     *
+     * Returns a toastable 422 when it has none, or null when generation may
+     * proceed.
+     */
+    private function payRateMissingResponse(Role $role): ?JsonResponse
+    {
+        if (PayRate::where('role_id', $role->id)->exists()) {
+            return null;
+        }
+
+        $roleName = RoleName::tryFrom($role->name)?->displayName() ?? $role->name;
+        $message = "No pay rate is set for {$roleName}. Add a pay rate before generating payroll.";
+
+        return $this->unprocessableEntity([
+            'message' => $message,
+            'errors' => ['pay_rate' => [$message]],
+        ]);
+    }
+
+    /**
+     * Resolve the role's period for the [start, end] range, rejecting anything
+     * that would conflict with an existing one.
+     *
+     * Periods for different roles never clash — only ranges within the same
+     * role are guarded. An exact match on an open period is reusable; anything
+     * else that overlaps it, a closed period, or a missing period (when the
+     * caller requires one) turns into a 422.
+     *
+     * @return array{0: PayrollPeriod|null, 1: JsonResponse|null}
+     */
+    private function resolvePeriodBoundary(Role $role, Carbon $start, Carbon $end, bool $requireExisting): array
+    {
+        $roleName = RoleName::tryFrom($role->name)?->displayName() ?? $role->name;
+
+        $period = PayrollPeriod::query()
+            ->where('role_id', $role->id)
+            ->whereDate('start_date', $start->toDateString())
+            ->first();
+
+        if ($period === null) {
+            if ($requireExisting) {
+                $message = 'No payroll has been generated for this period yet.';
+
+                return [null, $this->unprocessableEntity([
+                    'message' => $message,
+                    'errors' => ['start_date' => [$message]],
+                ])];
+            }
+
+            $overlaps = PayrollPeriod::query()
+                ->where('role_id', $role->id)
+                ->whereDate('start_date', '<=', $end->toDateString())
+                ->whereDate('end_date', '>=', $start->toDateString())
+                ->exists();
+
+            if ($overlaps) {
+                $message = "This range overlaps another {$roleName} payroll period. Adjust the dates so they fall outside of it.";
+
+                return [null, $this->unprocessableEntity([
+                    'message' => $message,
+                    'errors' => ['start_date' => [$message]],
+                ])];
+            }
+
+            return [null, null];
+        }
+
+        if ($period->end_date->toDateString() !== $end->toDateString()) {
+            $message = "A {$roleName} period already runs from {$period->start_date->format('M j, Y')} to {$period->end_date->format('M j, Y')}. Adjust the dates to match it.";
+
+            return [null, $this->unprocessableEntity([
+                'message' => $message,
+                'errors' => ['start_date' => [$message]],
+            ])];
+        }
+
+        if ($period->status === PayrollPeriodStatus::Closed->value) {
+            return [$period, $this->unprocessableEntity([
+                'message' => 'This payroll period is already closed.',
+                'errors' => ['start_date' => ['This payroll period is already closed.']],
+            ])];
+        }
+
+        return [$period, null];
     }
 
     private function canManagePayroll(): bool
