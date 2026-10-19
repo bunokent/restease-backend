@@ -173,29 +173,30 @@
 
         /* ── Items ── */
         .section-title {
-            font-size: 10px;
+            font-size: 9.5px;
             font-weight: bold;
             letter-spacing: 1.4px;
             text-transform: uppercase;
             color: #1a1a2e;
             border-bottom: 1px solid #d1d5db;
-            padding-bottom: 5px;
-            margin: 26px 0 10px 0;
+            padding-bottom: 4px;
+            margin: 16px 0 6px 0;
         }
-        .items { width: 100%; border-collapse: collapse; }
+        .items { width: 100%; border-collapse: collapse; font-size: 9.5px; }
         .items thead th {
             background: #1a1a2e;
             color: #ffffff;
-            font-size: 9px;
-            letter-spacing: 0.6px;
+            font-size: 8.5px;
+            letter-spacing: 0.5px;
             text-transform: uppercase;
             text-align: left;
-            padding: 8px 9px;
+            padding: 4px 6px;
         }
         .items tbody td {
-            padding: 8px 9px;
+            padding: 4px 6px;
             border-bottom: 1px solid #e5e7eb;
             vertical-align: top;
+            line-height: 1.35;
             color: #1f2937;
         }
         .items tbody tr:nth-child(even) td { background: #f9fafb; }
@@ -203,17 +204,17 @@
         .items .c { text-align: center; }
 
         /* ── Totals ── */
-        .totals-wrap { width: 100%; margin-top: 16px; }
+        .totals-wrap { width: 100%; margin-top: 10px; }
         .totals { width: 300px; margin-left: auto; border-collapse: collapse; }
-        .totals td { padding: 5px 10px; }
+        .totals td { padding: 3px 10px; }
         .totals .k { color: #6b7280; text-align: right; }
         .totals .v { text-align: right; font-weight: 700; color: #111827; white-space: nowrap; }
         .totals .grand td {
             border-top: 2px solid #1a1a2e;
-            font-size: 13px;
+            font-size: 12px;
             font-weight: bold;
             color: #1a1a2e;
-            padding-top: 9px;
+            padding-top: 7px;
         }
         .totals .grand .k { color: #1a1a2e; }
 

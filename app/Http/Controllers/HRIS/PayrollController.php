@@ -16,6 +16,7 @@ use App\Models\BodyRetrievalRecord;
 use App\Models\ManufacturedCasket;
 use App\Models\PayRate;
 use App\Models\PayrollPeriod;
+use App\Models\PayrollSetting;
 use App\Models\Payslip;
 use App\Models\PayslipItem;
 use App\Models\Role;
@@ -796,7 +797,9 @@ class PayrollController extends ApiController
 
     /**
      * Resolve the rate type + amount for a task from the pay rate effective on
-     * its completion date. Night work (18:00–06:00) uses the night rate when one exists.
+     * its completion date. Night work — tasks completed inside the configured
+     * night window (payroll_settings, default 18:00 → 01:00) — uses the night
+     * rate when one exists.
      *
      * The amount is the rate itself for per-task roles, and the rate per hour
      * for hourly roles (drivers), where it is multiplied by the hours worked.
@@ -830,14 +833,39 @@ class PayrollController extends ApiController
             return [PayrollRateType::Flat->value, (float) $payRate->day_rate];
         }
 
-        $hour = (int) $at->format('G');
-        $isNight = $hour >= 18 || $hour < 6;
-
-        if ($isNight) {
+        if ($this->isNightTime($at)) {
             return [PayrollRateType::Night->value, (float) $payRate->night_rate];
         }
 
         return [PayrollRateType::Day->value, (float) $payRate->day_rate];
+    }
+
+    /** The night window, loaded once per request. */
+    private ?PayrollSetting $payrollSettings = null;
+
+    private function payrollSettings(): PayrollSetting
+    {
+        return $this->payrollSettings ??= PayrollSetting::current();
+    }
+
+    /**
+     * Whether a task's timestamp falls inside the configured night window
+     * (payroll_settings). The window may wrap midnight — the default runs
+     * 18:00 → 01:00 — in which case a time counts as night when it starts at
+     * or after night_starts, or before night_ends.
+     */
+    private function isNightTime(CarbonInterface $at): bool
+    {
+        $toMinutes = fn (string $time): int => ((int) substr($time, 0, 2)) * 60 + (int) substr($time, 3, 2);
+
+        $settings = $this->payrollSettings();
+        $starts = $toMinutes($settings->night_starts);
+        $ends = $toMinutes($settings->night_ends);
+        $minutes = ((int) $at->format('G')) * 60 + (int) $at->format('i');
+
+        return $starts <= $ends
+            ? $minutes >= $starts && $minutes < $ends
+            : $minutes >= $starts || $minutes < $ends;
     }
 
     /**

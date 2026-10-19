@@ -53,6 +53,17 @@ return new class extends Migration
             $table->unique(['payroll_period_id', 'employee_id']);
         });
 
+        // ── Global payroll settings (singleton row) ─────────────
+        // Holds the hours that count as night work for night-rate pricing.
+        // Deliberately a plain auto-increment id (not a uuid) — it is a
+        // settings row, not a business record.
+        Schema::create('payroll_settings', function (Blueprint $table) {
+            $table->id();
+            $table->time('night_starts')->default('18:00:00'); // 6:00 PM
+            $table->time('night_ends')->default('01:00:00'); // 1:00 AM
+            $table->timestamps();
+        });
+
         // ── Individual task line items (polymorphic source) ──────
         // source_type is the task model and source_id its key. Sources include
         // both uuid keys (body_retrieval_records) and bigint keys
@@ -96,5 +107,6 @@ return new class extends Migration
         Schema::dropIfExists('payslip_items');
         Schema::dropIfExists('payslips');
         Schema::dropIfExists('payroll_periods');
+        Schema::dropIfExists('payroll_settings');
     }
 };

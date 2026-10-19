@@ -5,6 +5,7 @@ use App\Http\Controllers\HRIS\EmployeeController;
 use App\Http\Controllers\HRIS\EmployeeRoleController;
 use App\Http\Controllers\HRIS\PayRateController;
 use App\Http\Controllers\HRIS\PayrollController;
+use App\Http\Controllers\HRIS\PayrollSettingController;
 use App\Http\Controllers\HRIS\RoleController;
 
 /**
@@ -28,6 +29,14 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
     Route::get('/', [PayRateController::class, 'index']);
     Route::post('/create', [PayRateController::class, 'create']);
     Route::patch('/{id}/edit', [PayRateController::class, 'update']);
+});
+
+/**
+ * ★─────── PAYROLL SETTINGS (night-rate window) ───────★
+ */
+Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.RoleName::Admin->value])->prefix('payroll-settings')->group(function () {
+    Route::get('/', [PayrollSettingController::class, 'show']);
+    Route::patch('/', [PayrollSettingController::class, 'update']);
 });
 
 /**
