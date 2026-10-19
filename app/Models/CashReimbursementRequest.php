@@ -22,9 +22,18 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'status',
     'reviewed_at',
     'rejection_reason',
+    'return_reason',
+    'returned_at',
     'actual_reimbursed_amount',
     'paid_at',
+    'actual_payment_method',
     'payment_reference_number',
+    'form_generated_at',
+    'form_generated_by',
+    'awaiting_signature_at',
+    'signed_at',
+    'completed_at',
+    'completed_by',
     'remarks',
 ])]
 class CashReimbursementRequest extends Model
@@ -41,6 +50,16 @@ class CashReimbursementRequest extends Model
         return $this->belongsTo(Employee::class, 'reviewed_by');
     }
 
+    public function formGeneratedBy(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'form_generated_by');
+    }
+
+    public function completedBy(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'completed_by');
+    }
+
     protected function casts(): array
     {
         return [
@@ -49,6 +68,11 @@ class CashReimbursementRequest extends Model
             'expense_date' => 'date',
             'paid_at' => 'date',
             'reviewed_at' => 'datetime',
+            'returned_at' => 'datetime',
+            'form_generated_at' => 'datetime',
+            'awaiting_signature_at' => 'datetime',
+            'signed_at' => 'datetime',
+            'completed_at' => 'datetime',
         ];
     }
 }

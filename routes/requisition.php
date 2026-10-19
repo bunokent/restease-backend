@@ -56,40 +56,55 @@ Route::prefix('job-request')->group(function () {
 /**
  * ★─────── Cash Disbursement Request Management System  ───────★
  *
- * Workflow: pending -> approved | rejected -> disbursed
- * The requester owns creation/cancellation; processing (approval, rejection
- * and the actual fund release) is restricted to the admin role.
+ * Workflow: pending -> awaiting_disbursement -> form_generated
+ *         -> awaiting_signed_form -> completed
+ * The requester owns creation/cancellation and resubmitting returned requests.
+ * The admin owns processing: approve, reject, return, record the release,
+ * hand the generated form over for signature, and complete the transaction.
  */
 Route::middleware('auth:sanctum')->prefix('cash-disbursement-request')->group(function () {
     Route::get('/', [CashDisbursementRequestController::class, 'index']);
     Route::post('/create', [CashDisbursementRequestController::class, 'store']);
     Route::get('/{id}', [CashDisbursementRequestController::class, 'show']);
+    Route::get('/{id}/form', [CashDisbursementRequestController::class, 'downloadForm']);
     Route::patch('/{id}/update', [CashDisbursementRequestController::class, 'update']);
     Route::patch('/{id}/cancel', [CashDisbursementRequestController::class, 'cancel']);
+    Route::patch('/{id}/resubmit', [CashDisbursementRequestController::class, 'resubmit']);
 
     Route::middleware('role:'.RoleName::Admin->value)->group(function () {
         Route::patch('/{id}/approve', [CashDisbursementRequestController::class, 'approve']);
         Route::patch('/{id}/reject', [CashDisbursementRequestController::class, 'reject']);
+        Route::patch('/{id}/return', [CashDisbursementRequestController::class, 'returnForCorrection']);
         Route::patch('/{id}/disburse', [CashDisbursementRequestController::class, 'release']);
+        Route::patch('/{id}/await-signature', [CashDisbursementRequestController::class, 'awaitSignature']);
+        Route::patch('/{id}/complete', [CashDisbursementRequestController::class, 'complete']);
     });
 });
 
 /**
  * ★─────── Cash Reimbursement Request Management System  ───────★
  *
- * Workflow: pending -> approved | rejected -> paid
- * Processing (approval, rejection and payment) is restricted to the admin role.
+ * Workflow: pending -> awaiting_payment -> form_generated
+ *         -> awaiting_signed_form -> completed
+ * The requester owns creation/cancellation and resubmitting returned requests.
+ * The admin owns processing: approve, reject, return, record the payment,
+ * hand the generated form over for signature, and complete the transaction.
  */
 Route::middleware('auth:sanctum')->prefix('cash-reimbursement-request')->group(function () {
     Route::get('/', [CashReimbursementRequestController::class, 'index']);
     Route::post('/create', [CashReimbursementRequestController::class, 'store']);
     Route::get('/{id}', [CashReimbursementRequestController::class, 'show']);
+    Route::get('/{id}/form', [CashReimbursementRequestController::class, 'downloadForm']);
     Route::patch('/{id}/update', [CashReimbursementRequestController::class, 'update']);
     Route::patch('/{id}/cancel', [CashReimbursementRequestController::class, 'cancel']);
+    Route::patch('/{id}/resubmit', [CashReimbursementRequestController::class, 'resubmit']);
 
     Route::middleware('role:'.RoleName::Admin->value)->group(function () {
         Route::patch('/{id}/approve', [CashReimbursementRequestController::class, 'approve']);
         Route::patch('/{id}/reject', [CashReimbursementRequestController::class, 'reject']);
+        Route::patch('/{id}/return', [CashReimbursementRequestController::class, 'returnForCorrection']);
         Route::patch('/{id}/pay', [CashReimbursementRequestController::class, 'release']);
+        Route::patch('/{id}/await-signature', [CashReimbursementRequestController::class, 'awaitSignature']);
+        Route::patch('/{id}/complete', [CashReimbursementRequestController::class, 'complete']);
     });
 });

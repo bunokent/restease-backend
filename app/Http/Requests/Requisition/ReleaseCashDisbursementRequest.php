@@ -18,7 +18,7 @@ class ReleaseCashDisbursementRequest extends FormRequest
             'actual_disbursed_amount' => ['required', 'numeric', 'min:0.01', 'max:9999999999999.99'],
             'disbursed_at' => ['required', 'date'],
             'actual_payment_method' => ['required', Rule::in(['cash', 'cheque', 'bank_transfer', 'online'])],
-            'reference_number' => ['required', 'string', 'max:255'],
+            'reference_number' => ['nullable', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ];
     }
@@ -29,7 +29,6 @@ class ReleaseCashDisbursementRequest extends FormRequest
             'actual_disbursed_amount.required' => 'The actual disbursed amount is required.',
             'disbursed_at.required' => 'The disbursement date is required.',
             'actual_payment_method.in' => 'The selected payment method is invalid.',
-            'reference_number.required' => 'A payment reference number is required.',
         ];
     }
 }

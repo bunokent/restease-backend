@@ -7,8 +7,10 @@ use App\Http\Requests\Requisition\ReleaseCashDisbursementRequest;
 use App\Http\Requests\Requisition\UpdateCashDisbursementRequest;
 use App\Http\Resources\CashDisbursementRequestResource;
 use App\Models\CashDisbursementRequest;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 class CashDisbursementRequestController extends CashRequestController
@@ -36,6 +38,11 @@ class CashDisbursementRequestController extends CashRequestController
     protected function releaseStatus(): string
     {
         return 'disbursed';
+    }
+
+    protected function awaitingStatus(): string
+    {
+        return 'awaiting_disbursement';
     }
 
     protected function searchableColumns(): array
@@ -105,8 +112,8 @@ class CashDisbursementRequestController extends CashRequestController
             return $this->forbidden('Only the requester can update this request.');
         }
 
-        if ($disbursement->status !== 'pending') {
-            return $this->badRequest('Only pending requests can be updated.');
+        if (! in_array($disbursement->status, ['pending', 'returned'], true)) {
+            return $this->badRequest('Only pending or returned requests can be updated.');
         }
 
         $data = $request->validated();
@@ -160,11 +167,15 @@ class CashDisbursementRequestController extends CashRequestController
         try {
             DB::transaction(function () use ($disbursement, $data) {
                 $disbursement->update([
-                    'status' => $this->releaseStatus(),
+                    'status' => 'form_generated',
                     'actual_disbursed_amount' => $data['actual_disbursed_amount'],
                     'disbursed_at' => $data['disbursed_at'],
                     'actual_payment_method' => $data['actual_payment_method'],
                     'reference_number' => $data['reference_number'],
+                    'form_generated_at' => now(),
+                    'form_generated_by' => $this->currentEmployee()?->id,
+                    'awaiting_signature_at' => null,
+                    'signed_at' => null,
                     'remarks' => $data['remarks'] ?? $disbursement->remarks,
                 ]);
             });
@@ -172,11 +183,30 @@ class CashDisbursementRequestController extends CashRequestController
             $disbursement = $this->loadResource($disbursement->refresh());
 
             return $this->ok(
-                'Cash disbursement marked as disbursed successfully.',
+                'Disbursement details recorded. The disbursement form is ready to download.',
                 new CashDisbursementRequestResource($disbursement)
             );
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
         }
+    }
+
+    /**
+     * Owner or admin: download the generated cash disbursement form as PDF.
+     */
+    public function downloadForm(string $id): Response
+    {
+        $error = null;
+        $disbursement = $this->findDownloadable($id, $error);
+
+        if (! $disbursement) {
+            return $error;
+        }
+
+        $pdf = Pdf::loadView('pdfs.cash-disbursement-form', [
+            'disbursement' => $disbursement,
+        ])->setPaper('a4', 'portrait');
+
+        return $pdf->download("{$disbursement->request_number}.pdf");
     }
 }
