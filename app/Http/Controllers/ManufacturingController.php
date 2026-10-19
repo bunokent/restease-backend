@@ -1102,7 +1102,7 @@ class ManufacturingController extends ApiController
     public function getWorkers(Request $request): JsonResponse
     {
         $role = strtolower($request->query('role', ''));
-        
+
         $users = User::with('employee')
             ->whereHas('roles', function ($q) use ($role) {
                 $q->whereRaw('LOWER(name) = ?', [$role]);
@@ -1114,7 +1114,7 @@ class ManufacturingController extends ApiController
                 'value' => (string) $user->employee?->id,
                 'label' => trim("{$user->employee?->f_name} {$user->employee?->l_name}") ?: $user->email,
             ];
-        })->filter(fn($w) => !empty($w['value']))->values();
+        })->filter(fn ($w) => ! empty($w['value']))->values();
 
         return response()->json(['data' => $workers]);
     }
