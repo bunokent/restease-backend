@@ -7,8 +7,10 @@ use App\Http\Requests\Requisition\ReleaseCashReimbursementRequest;
 use App\Http\Requests\Requisition\UpdateCashReimbursementRequest;
 use App\Http\Resources\CashReimbursementRequestResource;
 use App\Models\CashReimbursementRequest;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 class CashReimbursementRequestController extends CashRequestController
@@ -36,6 +38,11 @@ class CashReimbursementRequestController extends CashRequestController
     protected function releaseStatus(): string
     {
         return 'paid';
+    }
+
+    protected function awaitingStatus(): string
+    {
+        return 'awaiting_payment';
     }
 
     protected function searchableColumns(): array
@@ -102,8 +109,8 @@ class CashReimbursementRequestController extends CashRequestController
             return $this->forbidden('Only the requester can update this request.');
         }
 
-        if ($reimbursement->status !== 'pending') {
-            return $this->badRequest('Only pending requests can be updated.');
+        if (! in_array($reimbursement->status, ['pending', 'returned'], true)) {
+            return $this->badRequest('Only pending or returned requests can be updated.');
         }
 
         $data = $request->validated();
@@ -158,10 +165,15 @@ class CashReimbursementRequestController extends CashRequestController
         try {
             DB::transaction(function () use ($reimbursement, $data) {
                 $reimbursement->update([
-                    'status' => $this->releaseStatus(),
+                    'status' => 'form_generated',
                     'actual_reimbursed_amount' => $data['actual_reimbursed_amount'],
                     'paid_at' => $data['paid_at'],
+                    'actual_payment_method' => $data['actual_payment_method'],
                     'payment_reference_number' => $data['payment_reference_number'],
+                    'form_generated_at' => now(),
+                    'form_generated_by' => $this->currentEmployee()?->id,
+                    'awaiting_signature_at' => null,
+                    'signed_at' => null,
                     'remarks' => $data['remarks'] ?? $reimbursement->remarks,
                 ]);
             });
@@ -169,11 +181,30 @@ class CashReimbursementRequestController extends CashRequestController
             $reimbursement = $this->loadResource($reimbursement->refresh());
 
             return $this->ok(
-                'Cash reimbursement marked as paid successfully.',
+                'Reimbursement details recorded. The reimbursement form is ready to download.',
                 new CashReimbursementRequestResource($reimbursement)
             );
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
         }
+    }
+
+    /**
+     * Owner or admin: download the generated reimbursement form as PDF.
+     */
+    public function downloadForm(string $id): Response
+    {
+        $error = null;
+        $reimbursement = $this->findDownloadable($id, $error);
+
+        if (! $reimbursement) {
+            return $error;
+        }
+
+        $pdf = Pdf::loadView('pdfs.cash-reimbursement-form', [
+            'reimbursement' => $reimbursement,
+        ])->setPaper('a4', 'portrait');
+
+        return $pdf->download("{$reimbursement->reimbursement_number}.pdf");
     }
 }

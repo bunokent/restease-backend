@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Requisition;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Requisition\ApproveCashRequestRequest;
+use App\Http\Requests\Requisition\CompleteCashRequestRequest;
 use App\Http\Requests\Requisition\RejectCashRequestRequest;
+use App\Http\Requests\Requisition\ReturnCashRequestRequest;
 use App\Models\Employee;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -21,9 +23,13 @@ use Throwable;
  * Shared behaviour for the cash disbursement and cash reimbursement requests.
  *
  * Both resources follow the same workflow:
- *     pending -> approved | rejected -> released (disbursed / paid)
- * and additionally allow the owner to cancel a still-pending request.
- * Approval is intentionally kept separate from the actual fund release.
+ *     pending -> awaiting_disbursement|awaiting_payment -> form_generated
+ *             -> awaiting_signed_form -> completed
+ *
+ * The reviewer may reject a pending request (with a reason) or return it to the
+ * owner for correction. The admin is responsible for the whole release flow:
+ * recording the actual release details generates the downloadable PDF form,
+ * which the employee signs before the admin marks the transaction complete.
  */
 abstract class CashRequestController extends ApiController
 {
@@ -40,8 +46,34 @@ abstract class CashRequestController extends ApiController
     /** Status reached when funds are actually released ("disbursed" | "paid"). */
     abstract protected function releaseStatus(): string;
 
+    /** Status between approval and the release details ("awaiting_disbursement" | "awaiting_payment"). */
+    abstract protected function awaitingStatus(): string;
+
     /** Columns matched against the free-text `search` query parameter. */
     abstract protected function searchableColumns(): array;
+
+    /** Every status a request may hold, used for filtering and stats. */
+    protected function statuses(): array
+    {
+        return [
+            'pending',
+            'approved',
+            $this->awaitingStatus(),
+            'form_generated',
+            'awaiting_signed_form',
+            'completed',
+            $this->releaseStatus(),
+            'returned',
+            'rejected',
+            'cancelled',
+        ];
+    }
+
+    /** Statuses that represent an already-approved, not-yet-released request. */
+    protected function releasableStatuses(): array
+    {
+        return ['approved', $this->awaitingStatus(), 'form_generated', 'awaiting_signed_form'];
+    }
 
     // ------------------------------------------------------------------
     // Helpers
@@ -49,7 +81,7 @@ abstract class CashRequestController extends ApiController
 
     protected function baseQuery(): Builder
     {
-        return $this->modelClass()::query()->with(['employee', 'reviewedBy']);
+        return $this->modelClass()::query()->with(['employee', 'reviewedBy', 'formGeneratedBy', 'completedBy']);
     }
 
     protected function currentEmployee(): ?Employee
@@ -140,7 +172,7 @@ abstract class CashRequestController extends ApiController
 
     protected function loadResource(Model $model): Model
     {
-        return $model->load(['employee', 'reviewedBy']);
+        return $model->load(['employee', 'reviewedBy', 'formGeneratedBy', 'completedBy']);
     }
 
     // ------------------------------------------------------------------
@@ -159,7 +191,7 @@ abstract class CashRequestController extends ApiController
         $search = trim((string) $request->query('search', ''));
         $scope = (string) $request->query('scope', $this->isReviewer() ? 'all' : 'mine');
 
-        $validStatuses = ['all', 'pending', 'approved', 'rejected', $this->releaseStatus(), 'cancelled'];
+        $validStatuses = ['all', ...$this->statuses()];
         if (! in_array($status, $validStatuses, true)) {
             $status = 'all';
         }
@@ -173,7 +205,17 @@ abstract class CashRequestController extends ApiController
             }
 
             if ($status !== 'all') {
-                $query->where('status', $status);
+                // The terminal status is `completed` in the new workflow, but
+                // legacy rows may still be stored as `disbursed` / `paid`.
+                if (in_array($status, ['completed', $this->releaseStatus()], true)) {
+                    $query->whereIn('status', ['completed', $this->releaseStatus()]);
+                } elseif (in_array($status, ['approved', $this->awaitingStatus()], true)) {
+                    // Legacy rows may still sit on `approved` instead of the
+                    // newer `awaiting_*` status — show them together.
+                    $query->whereIn('status', ['approved', $this->awaitingStatus()]);
+                } else {
+                    $query->where('status', $status);
+                }
             }
 
             if ($search !== '') {
@@ -201,8 +243,15 @@ abstract class CashRequestController extends ApiController
             'total' => (clone $statsQuery)->count(),
             'pending' => (clone $statsQuery)->where($statusColumn, 'pending')->count(),
             'approved' => (clone $statsQuery)->where($statusColumn, 'approved')->count(),
+            $this->awaitingStatus() => (clone $statsQuery)->whereIn($statusColumn, ['approved', $this->awaitingStatus()])->count(),
+            'form_generated' => (clone $statsQuery)->where($statusColumn, 'form_generated')->count(),
+            'awaiting_signed_form' => (clone $statsQuery)->where($statusColumn, 'awaiting_signed_form')->count(),
+            // `completed` is the terminal status of the new workflow; legacy rows
+            // may still hold the old `disbursed` / `paid` values, so count both.
+            'completed' => (clone $statsQuery)->whereIn($statusColumn, ['completed', $this->releaseStatus()])->count(),
+            $this->releaseStatus() => (clone $statsQuery)->whereIn($statusColumn, ['completed', $this->releaseStatus()])->count(),
+            'returned' => (clone $statsQuery)->where($statusColumn, 'returned')->count(),
             'rejected' => (clone $statsQuery)->where($statusColumn, 'rejected')->count(),
-            $this->releaseStatus() => (clone $statsQuery)->where($statusColumn, $this->releaseStatus())->count(),
             'cancelled' => (clone $statsQuery)->where($statusColumn, 'cancelled')->count(),
         ];
 
@@ -279,8 +328,8 @@ abstract class CashRequestController extends ApiController
             return $this->forbidden('Only the requester can cancel this request.');
         }
 
-        if ($model->status !== 'pending') {
-            return $this->badRequest('Only pending requests can be cancelled.');
+        if (! in_array($model->status, ['pending', 'returned'], true)) {
+            return $this->badRequest('Only pending or returned requests can be cancelled.');
         }
 
         try {
@@ -315,10 +364,12 @@ abstract class CashRequestController extends ApiController
 
             DB::transaction(function () use ($model, $data) {
                 $model->update([
-                    'status' => 'approved',
+                    'status' => $this->awaitingStatus(),
                     'reviewed_by' => $this->currentEmployee()?->id,
                     'reviewed_at' => now(),
                     'rejection_reason' => null,
+                    'return_reason' => null,
+                    'returned_at' => null,
                     'remarks' => $data['remarks'] ?? $model->remarks,
                 ]);
             });
@@ -368,7 +419,168 @@ abstract class CashRequestController extends ApiController
     }
 
     /**
-     * Guard the fund-release transition: only approved, never-released requests.
+     * Admin: return an approved / under-review request to the employee for
+     * correction. The employee edits it and resubmits.
+     */
+    public function returnForCorrection(ReturnCashRequestRequest $request, string $id): JsonResponse
+    {
+        $model = $this->modelClass()::find($id);
+
+        if (! $model) {
+            return $this->notFound('Request not found.');
+        }
+
+        if (! in_array($model->status, ['pending', 'approved', $this->awaitingStatus()], true)) {
+            return $this->badRequest('Only pending or approved requests can be returned for correction.');
+        }
+
+        try {
+            $data = $request->validated();
+
+            DB::transaction(function () use ($model, $data) {
+                $model->update([
+                    'status' => 'returned',
+                    'reviewed_by' => $this->currentEmployee()?->id,
+                    'reviewed_at' => now(),
+                    'return_reason' => $data['return_reason'],
+                    'returned_at' => now(),
+                ]);
+            });
+
+            $model = $this->loadResource($model->refresh());
+
+            $resourceClass = $this->resourceClass();
+
+            return $this->ok('Request returned for correction.', new $resourceClass($model));
+        } catch (Throwable $e) {
+            return $this->internalServerError($e->getMessage());
+        }
+    }
+
+    /**
+     * Owner: resubmit a returned request after applying the corrections.
+     */
+    public function resubmit(string $id): JsonResponse
+    {
+        $employee = $this->currentEmployee();
+
+        if (! $employee) {
+            return $this->forbidden('No employee record is associated with your account.');
+        }
+
+        $model = $this->modelClass()::find($id);
+
+        if (! $model) {
+            return $this->notFound('Request not found.');
+        }
+
+        if ($model->employee_id !== $employee->id) {
+            return $this->forbidden('Only the requester can resubmit this request.');
+        }
+
+        if ($model->status !== 'returned') {
+            return $this->badRequest('Only returned requests can be resubmitted.');
+        }
+
+        try {
+            DB::transaction(function () use ($model) {
+                $model->update([
+                    'status' => 'pending',
+                    'return_reason' => null,
+                    'returned_at' => null,
+                    'reviewed_by' => null,
+                    'reviewed_at' => null,
+                ]);
+            });
+
+            $model = $this->loadResource($model->refresh());
+
+            $resourceClass = $this->resourceClass();
+
+            return $this->ok('Request resubmitted successfully.', new $resourceClass($model));
+        } catch (Throwable $e) {
+            return $this->internalServerError($e->getMessage());
+        }
+    }
+
+    /**
+     * Admin: mark the generated form as handed to the employee and awaiting
+     * their signature.
+     */
+    public function awaitSignature(string $id): JsonResponse
+    {
+        $model = $this->modelClass()::find($id);
+
+        if (! $model) {
+            return $this->notFound('Request not found.');
+        }
+
+        if ($model->status !== 'form_generated') {
+            return $this->badRequest('Only requests with a generated form can await a signature.');
+        }
+
+        try {
+            DB::transaction(function () use ($model) {
+                $model->update([
+                    'status' => 'awaiting_signed_form',
+                    'awaiting_signature_at' => now(),
+                ]);
+            });
+
+            $model = $this->loadResource($model->refresh());
+
+            $resourceClass = $this->resourceClass();
+
+            return $this->ok('Form marked as awaiting signature.', new $resourceClass($model));
+        } catch (Throwable $e) {
+            return $this->internalServerError($e->getMessage());
+        }
+    }
+
+    /**
+     * Admin: complete the transaction after the signed form is returned.
+     * This is the terminal transition — the admin is responsible for it.
+     */
+    public function complete(CompleteCashRequestRequest $request, string $id): JsonResponse
+    {
+        $model = $this->modelClass()::find($id);
+
+        if (! $model) {
+            return $this->notFound('Request not found.');
+        }
+
+        if (! in_array($model->status, ['form_generated', 'awaiting_signed_form'], true)) {
+            return $this->badRequest('Only requests with a generated form can be completed.');
+        }
+
+        try {
+            $data = $request->validated();
+
+            DB::transaction(function () use ($model, $data) {
+                $model->update([
+                    'status' => 'completed',
+                    'signed_at' => $data['signed_at'] ?? now(),
+                    'completed_at' => now(),
+                    'completed_by' => $this->currentEmployee()?->id,
+                ]);
+            });
+
+            $model = $this->loadResource($model->refresh());
+
+            $resourceClass = $this->resourceClass();
+
+            return $this->ok(
+                'Transaction marked as completed.',
+                new $resourceClass($model)
+            );
+        } catch (Throwable $e) {
+            return $this->internalServerError($e->getMessage());
+        }
+    }
+
+    /**
+     * Guard the release-details transition: the request must be approved and
+     * must not yet be completed / cancelled / rejected.
      */
     protected function findReleasable(string $id, mixed &$error): ?Model
     {
@@ -380,14 +592,50 @@ abstract class CashRequestController extends ApiController
             return null;
         }
 
-        if ($model->status === $this->releaseStatus()) {
-            $error = $this->badRequest('This request has already been released.');
+        if (in_array($model->status, ['completed', $this->releaseStatus()], true)) {
+            $error = $this->badRequest('This request has already been completed.');
 
             return null;
         }
 
-        if ($model->status !== 'approved') {
+        if (! in_array($model->status, $this->releasableStatuses(), true)) {
             $error = $this->badRequest('Only approved requests can be released.');
+
+            return null;
+        }
+
+        return $model;
+    }
+
+    /** Owner or reviewer: load a request for the PDF form download. */
+    protected function findDownloadable(string $id, mixed &$error): ?Model
+    {
+        $employee = $this->currentEmployee();
+
+        if (! $employee) {
+            $error = $this->forbidden('No employee record is associated with your account.');
+
+            return null;
+        }
+
+        $model = $this->modelClass()::query()
+            ->with(['employee', 'reviewedBy', 'formGeneratedBy', 'completedBy'])
+            ->find($id);
+
+        if (! $model) {
+            $error = $this->notFound('Request not found.');
+
+            return null;
+        }
+
+        if ($model->employee_id !== $employee->id && ! $this->isReviewer()) {
+            $error = $this->forbidden('You are not allowed to download this form.');
+
+            return null;
+        }
+
+        if (! $model->form_generated_at) {
+            $error = $this->badRequest('The form has not been generated yet.');
 
             return null;
         }
