@@ -1,0 +1,90 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+#[Fillable([
+    'funeral_case_id',
+    'item_detail_id',
+    'quantity',
+    'quantity_returned',
+    'quantity_damaged',
+    'quantity_lost',
+    'status',
+    'dispatched_by',
+    'dispatched_at',
+    'returned_at',
+    'client_request_id',
+])]
+class FuneralCaseEquipmentDispatch extends Model
+{
+    use HasUuids;
+
+    public const STATUS_DISPATCHED = 'dispatched';
+
+    public const STATUS_PARTIALLY_RETURNED = 'partially_returned';
+
+    public const STATUS_RETURNED = 'returned';
+
+    public function funeralCase(): BelongsTo
+    {
+        return $this->belongsTo(FuneralCase::class);
+    }
+
+    public function itemDetail(): BelongsTo
+    {
+        return $this->belongsTo(ItemDetail::class);
+    }
+
+    public function dispatcher(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'dispatched_by');
+    }
+
+    public function returns(): HasMany
+    {
+        return $this->hasMany(FuneralCaseEquipmentReturn::class, 'dispatch_id');
+    }
+
+    /**
+     * Quantity of this item still physically held by the wake.
+     *
+     * Damaged and lost units never come back, but they are no longer out in
+     * the field either, so they are subtracted alongside the good returns.
+     */
+    public function getOutstandingQuantityAttribute(): float
+    {
+        return round(
+            (float) $this->quantity
+                - (float) $this->quantity_returned
+                - (float) $this->quantity_damaged
+                - (float) $this->quantity_lost,
+            2
+        );
+    }
+
+    /**
+     * Whether any unit of this dispatch was damaged or lost.
+     */
+    public function getHasDamageOrLossAttribute(): bool
+    {
+        return ((float) $this->quantity_damaged + (float) $this->quantity_lost) > 0;
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'quantity' => 'float',
+            'quantity_returned' => 'float',
+            'quantity_damaged' => 'float',
+            'quantity_lost' => 'float',
+            'dispatched_at' => 'datetime',
+            'returned_at' => 'datetime',
+        ];
+    }
+}

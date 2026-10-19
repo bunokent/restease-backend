@@ -4,6 +4,7 @@ namespace App\Actions;
 
 use App\Enums\CasketInventoryLogType;
 use App\Models\Delivery;
+use App\Models\FuneralCase;
 use App\Models\ItemDetail;
 use App\Models\PurchaseOrder;
 use App\Models\Request;
@@ -22,6 +23,7 @@ class UpdateStock
         ?Request $request = null,
         ?PurchaseOrder $purchaseOrder = null,
         ?ReturnSlip $returnSlip = null,
+        ?FuneralCase $funeralCase = null,
         ?string $note = null,
         ?CasketInventoryLogType $casketLogType = null
     ): void {
@@ -34,6 +36,7 @@ class UpdateStock
                 $request,
                 $delivery,
                 $returnSlip,
+                $funeralCase,
                 $note,
                 $casketLogType
             ) {
@@ -44,6 +47,7 @@ class UpdateStock
                     'request_id' => $request?->id,
                     'purchase_order_id' => $purchaseOrder?->id,
                     'return_slip_id' => $returnSlip?->id,
+                    'funeral_case_id' => $funeralCase?->id,
                     'item_detail_id' => $itemDetail->id,
                     'type' => $logType,
                     'quantity_change' => $stockChange,

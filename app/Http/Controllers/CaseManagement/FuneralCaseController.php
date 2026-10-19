@@ -11,6 +11,7 @@ use App\Http\Controllers\PlanManagement\ClientPlanController;
 use App\Http\Requests\CaseManagement\ApproveCasePaymentRequest;
 use App\Http\Requests\CaseManagement\CreateFuneralCaseRequest;
 use App\Http\Resources\FuneralCaseResource;
+use App\Http\Resources\WakeScheduleResource;
 use App\Models\Beneficiary;
 use App\Models\Client;
 use App\Models\ClientPackage;
@@ -107,6 +108,52 @@ class FuneralCaseController extends ApiController
         return $this->ok('Funeral case fetched successfully.',
             new FuneralCaseResource($case)
         );
+    }
+
+    /**
+     * The wake schedule board: the six columns the admin physically works
+     * from, read straight out of `funeral_cases` (no wake table).
+     */
+    public function scheduleBoard(Request $request): JsonResponse
+    {
+        try {
+            $search = $request->query('search', '');
+            $status = $request->query('status', 'all');
+
+            $query = FuneralCase::with([
+                'deceasedProfile.client',
+                'clientPackage.servicePackage',
+            ]);
+
+            if (! empty($search)) {
+                $term = strtolower($search).'%';
+                $query->where(function ($q) use ($term) {
+                    $q->whereRaw('LOWER(case_number) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(interment_place) LIKE ?', [$term])
+                        ->orWhereHas('deceasedProfile', function ($sub) use ($term) {
+                            $sub->whereRaw('LOWER(f_name) LIKE ?', [$term])
+                                ->orWhereRaw('LOWER(l_name) LIKE ?', [$term]);
+                        });
+                });
+            }
+
+            if ($status !== 'all' && ! empty($status)) {
+                $query->where('status', $status);
+            }
+
+            // Postgres orders ASC NULLS LAST, so dated wakes come first and
+            // unscheduled cases sink to the bottom.
+            $query->orderBy('interment_date')->orderByDesc('created_at');
+
+            $cases = $query->paginate(10);
+
+            $paginator = $cases->toArray();
+            $paginator['data'] = WakeScheduleResource::collection($cases->items())->resolve();
+
+            return $this->ok('Wake schedule fetched successfully.', $paginator);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch wake schedule: '.$e->getMessage());
+        }
     }
 
     public function store(CreateFuneralCaseRequest $request, Client $client): JsonResponse

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'deceased_profile_id',
@@ -32,5 +33,13 @@ class FuneralCase extends Model
     public function clientPackage(): BelongsTo
     {
         return $this->belongsTo(ClientPackage::class);
+    }
+
+    /**
+     * Reusable (Fixed) equipment currently associated with this case.
+     */
+    public function equipmentDispatches(): HasMany
+    {
+        return $this->hasMany(FuneralCaseEquipmentDispatch::class);
     }
 }
