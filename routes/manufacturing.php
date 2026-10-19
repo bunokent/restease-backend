@@ -58,4 +58,6 @@ Route::prefix('manufacturing')->group(function () {
     Route::get('/history/carpenter', [ManufacturingController::class, 'carpenterHistory']);
     Route::get('/history/painter', [ManufacturingController::class, 'painterHistory']);
     Route::get('/history/designer', [ManufacturingController::class, 'designerHistory']);
+
+    Route::get('/workers', [ManufacturingController::class, 'getWorkers']);
 });
