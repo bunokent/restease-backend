@@ -52,7 +52,6 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
     Route::get('/{id}', [PayrollController::class, 'show']);
     Route::get('/{id}/payslip-pdf', [PayrollController::class, 'downloadPdf']);
     Route::post('/generate', [PayrollController::class, 'generate']);
-    Route::post('/refresh', [PayrollController::class, 'refresh']);
     Route::post('/periods/refresh', [PayrollController::class, 'refreshPeriodRole']);
     Route::patch('/{id}/deductions', [PayrollController::class, 'updateDeductions']);
     Route::patch('/{id}/finalize', [PayrollController::class, 'finalize']);

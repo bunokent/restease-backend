@@ -9,9 +9,8 @@
     };
 
     $employeeName = strtoupper($fullName($payslip->employee));
-    // The role lives on the payslip's period, since periods are per role.
-    $payslipRole = $payslip->payrollPeriod?->role;
-    $roleName = \App\Enums\RoleName::tryFrom($payslipRole?->name ?? '')?->displayName() ?? $payslipRole?->name ?? '—';
+    $payslipRole = $payslip->role;
+    $roleName = \App\Enums\RoleName::tryFrom($payslipRole?->name ?? '')?->displayName() ?? $payslipRole?->name ?? $payslipRole?->display_name ?? '—';
     $period = $payslip->payrollPeriod;
     $periodRange = $period !== null
         ? $period->start_date->format('F j, Y').' — '.$period->end_date->format('F j, Y')
@@ -310,7 +309,7 @@
                 <table class="row"><tr><td class="k">Payslip No.</td><td class="v">{{ $payslip->payslip_number ?? '—' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Acknowledgement No.</td><td class="v">{{ $payslip->acknowledgement_number ?? '—' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Tasks Completed</td><td class="v">{{ $payslip->task_count }}</td></tr></table>
-                <table class="row"><tr><td class="k">Date Paid</td><td class="v">{{ $datePaid }}</td></tr></table>
+                <table class="row"><tr><td class="k">Date Paid</td><td class="v"><span style="border-bottom: 1px solid #000; display: inline-block; min-width: 180px;">{{ $datePaid }}</span></td></tr></table>
             </div>
         </td>
     </tr>
@@ -456,7 +455,7 @@
                 <table class="row"><tr><td class="k">Payslip No.</td><td class="v">{{ $payslip->payslip_number ?? '—' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Acknowledgement No.</td><td class="v">{{ $payslip->acknowledgement_number ?? '—' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Amount Received</td><td class="v">₱{{ $fmt($payslip->net_amount) }}</td></tr></table>
-                <table class="row"><tr><td class="k">Date Paid</td><td class="v">{{ $datePaid }}</td></tr></table>
+                <table class="row"><tr><td class="k">Date Paid</td><td class="v"><span style="border-bottom: 1px solid #000; display: inline-block; min-width: 180px;">{{ $datePaid }}</span></td></tr></table>
             </div>
         </td>
     </tr>

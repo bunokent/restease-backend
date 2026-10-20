@@ -118,6 +118,7 @@ class PayrollController extends ApiController
         $perPage = (int) $request->query('per_page', 8);
 
         $query = Payslip::with(['employee', 'payrollPeriod', 'role'])
+            ->where('status', '!=', 'draft')
             ->orderByDesc('created_at');
 
         if ($search !== '') {
@@ -148,17 +149,19 @@ class PayrollController extends ApiController
             return $this->unauthorized();
         }
 
-        $search = trim((string) $request->query('search', ''));
         $status = trim((string) $request->query('status', ''));
+        $year = trim((string) $request->query('year', ''));
+        $month = trim((string) $request->query('month', ''));
         $perPage = (int) $request->query('per_page', 8);
 
         $query = PayrollPeriod::withCount('payslips')->orderByDesc('start_date');
 
-        if ($search !== '') {
-            $query->whereHas('payslips.role', function ($roleQuery) use ($search) {
-                $roleQuery->where('display_name', 'like', '%'.$search.'%')
-                    ->orWhere('name', 'like', '%'.$search.'%');
-            });
+        if ($year !== '' && is_numeric($year)) {
+            $query->whereYear('start_date', (int) $year);
+        }
+
+        if ($month !== '' && is_numeric($month)) {
+            $query->whereMonth('start_date', (int) $month);
         }
 
         if ($status !== '' && in_array($status, ['open', 'closed'], true)) {
@@ -403,61 +406,7 @@ class PayrollController extends ApiController
         ]);
     }
 
-    /**
-     * Refresh draft payslips with tasks that finished after the drafts
-     * were generated.
-     */
-    public function refresh(GeneratePayrollRequest $request): JsonResponse
-    {
-        if (! $this->canManagePayroll()) {
-            return $this->unauthorized();
-        }
-
-        $data = $request->validated();
-
-        $role = Role::find($data['role_id']);
-
-        if (! $role || ! in_array($role->name, RoleName::payrollRoles(), true)) {
-            return $this->unprocessableEntity([
-                'errors' => ['role_id' => ['The selected role is not eligible for task-based payroll.']],
-            ]);
-        }
-
-        $start = Carbon::parse($data['start_date'])->startOfDay();
-        $end = Carbon::parse($data['end_date'])->startOfDay();
-
-        $noRateResponse = $this->payRateMissingResponse($role, $start, $end);
-
-        if ($noRateResponse !== null) {
-            return $noRateResponse;
-        }
-
-        [$period, $boundaryError] = $this->resolvePeriodBoundaryGlobal($start, $end, requireExisting: true);
-
-        if ($boundaryError !== null) {
-            return $boundaryError;
-        }
-
-        try {
-            $payslips = $this->syncDraftPayrolls($role, $period);
-        } catch (CustomValidationException $exception) {
-            return $this->payRateUnprocessable($exception);
-        } catch (Throwable $throwable) {
-            Log::error('Failed to refresh payslip drafts', [
-                'message' => $throwable->getMessage(),
-                'role_id' => $data['role_id'],
-                'start_date' => $data['start_date'],
-                'end_date' => $data['end_date'],
-            ]);
-
-            return $this->internalServerError('Something went wrong while refreshing the payslip drafts.');
-        }
-
-        return $this->ok('Payslip items refreshed successfully.', [
-            'period' => $period,
-            'payslips' => $payslips,
-        ]);
-    }
+    // refresh() removed; use refreshByRole() via payroll period.
 
     /**
      * Replace the deduction line items of a draft payslip with the submitted list.
@@ -681,7 +630,8 @@ class PayrollController extends ApiController
 
         $payslip = Payslip::with([
             'employee',
-            'payrollPeriod.role',
+            'payrollPeriod',
+            'role',
             'deductions',
             'payslipItems.source',
         ])->find($id);
