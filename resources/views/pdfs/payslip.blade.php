@@ -309,7 +309,7 @@
                 <table class="row"><tr><td class="k">Payslip No.</td><td class="v">{{ $payslip->payslip_number ?? '—' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Acknowledgement No.</td><td class="v">{{ $payslip->acknowledgement_number ?? '—' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Tasks Completed</td><td class="v">{{ $payslip->task_count }}</td></tr></table>
-                <table class="row"><tr><td class="k">Date Paid</td><td class="v"><span style="border-bottom: 1px solid #000; display: inline-block; min-width: 180px;">{{ $datePaid }}</span></td></tr></table>
+                <table class="row"><tr><td class="k">Date Paid</td><td class="v"><span style="border-bottom: 1px solid #000; display: inline-block; min-width: 160px;">&nbsp;</span></td></tr></table>
             </div>
         </td>
     </tr>
@@ -455,7 +455,7 @@
                 <table class="row"><tr><td class="k">Payslip No.</td><td class="v">{{ $payslip->payslip_number ?? '—' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Acknowledgement No.</td><td class="v">{{ $payslip->acknowledgement_number ?? '—' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Amount Received</td><td class="v">₱{{ $fmt($payslip->net_amount) }}</td></tr></table>
-                <table class="row"><tr><td class="k">Date Paid</td><td class="v"><span style="border-bottom: 1px solid #000; display: inline-block; min-width: 180px;">{{ $datePaid }}</span></td></tr></table>
+                <table class="row"><tr><td class="k">Date Paid</td><td class="v"><span style="border-bottom: 1px solid #000; display: inline-block; min-width: 160px;">&nbsp;</span></td></tr></table>
             </div>
         </td>
     </tr>
