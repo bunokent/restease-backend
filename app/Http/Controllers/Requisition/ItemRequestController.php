@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Requisition;
 
+use App\Actions\GenerateItemNumber;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Requisition\CreateItemRequestRequest;
 use App\Http\Requests\Requisition\UpdateRequestItemRequest;
@@ -129,6 +130,7 @@ class ItemRequestController extends ApiController
 
                             $item_detail = ItemDetail::create([
                                 'item_id' => $newItem->id,
+                                'item_number' => app(GenerateItemNumber::class)->execute(),
                                 'description' => $item['item_detail_description'],
                             ]);
 
@@ -138,6 +140,7 @@ class ItemRequestController extends ApiController
                         elseif (isset($item['item_id'])) {
                             $item_detail = ItemDetail::create([
                                 'item_id' => $item['item_id'],
+                                'item_number' => app(GenerateItemNumber::class)->execute(),
                                 'description' => $item['item_detail_description'],
                             ]);
 
@@ -424,6 +427,7 @@ class ItemRequestController extends ApiController
 
             $itemDetail = ItemDetail::create([
                 'item_id' => $newItem->id,
+                'item_number' => app(GenerateItemNumber::class)->execute(),
                 'description' => $item['item_detail_description'],
             ]);
 
@@ -434,6 +438,7 @@ class ItemRequestController extends ApiController
         if (isset($item['item_id'], $item['item_detail_description'])) {
             $itemDetail = ItemDetail::create([
                 'item_id' => $item['item_id'],
+                'item_number' => app(GenerateItemNumber::class)->execute(),
                 'description' => $item['item_detail_description'],
             ]);
 
