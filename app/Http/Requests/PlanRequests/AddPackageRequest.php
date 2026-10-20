@@ -25,7 +25,6 @@ class AddPackageRequest extends FormRequest
     {
         return [
             'service_package_id' => ['required', 'exists:service_packages,id'],
-            'quantity' => ['required', 'integer', 'min:1'],
             'payment_frequency' => ['required', Rule::in(['monthly', 'annually', 'quarterly', 'one_time_payment'])],
             'installment_term' => ['nullable', 'integer'],
             'payment_start_date' => ['required', 'date'],
@@ -49,11 +48,6 @@ class AddPackageRequest extends FormRequest
             'service_package_id.required' => 'Please select a service package.',
             'service_package_id.integer' => 'The selected service package is invalid.',
             'service_package_id.exists' => 'The selected service package does not exist.',
-
-            // Quantity
-            'quantity.required' => 'Please enter the quantity.',
-            'quantity.integer' => 'Quantity must be a whole number.',
-            'quantity.min' => 'Quantity must be at least 1.',
 
             // Payment frequency
             'payment_frequency.required' => 'Please select a mode of payment.',

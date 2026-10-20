@@ -1086,7 +1086,7 @@ class PayrollController extends ApiController
                 ->exists();
 
             if ($overlaps) {
-                $message = "This range overlaps another payroll period. Adjust the dates so they fall outside of it.";
+                $message = 'This range overlaps another payroll period. Adjust the dates so they fall outside of it.';
 
                 return [null, $this->unprocessableEntity([
                     'message' => $message,

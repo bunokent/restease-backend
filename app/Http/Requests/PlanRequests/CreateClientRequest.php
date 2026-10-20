@@ -37,7 +37,6 @@ class CreateClientRequest extends FormRequest
 
             // Package fields
             'service_package_id' => ['required', 'exists:service_packages,id'],
-            'quantity' => ['required', 'integer', 'min:1'],
             'installment_term' => ['nullable', 'integer', 'min:1'], // in years
             'payment_frequency' => [
                 'required',
