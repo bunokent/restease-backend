@@ -42,4 +42,9 @@ Route::middleware([
     'role:'.RoleName::Admin->value,
 ])->prefix('case')->group(function () {
     Route::get('/equipment/damage-loss', [FuneralCaseEquipmentController::class, 'damageLoss']);
+
+    // Editing case data from the wake schedule view is an admin-only action;
+    // frontdesk and property custodian work the board view-only.
+    Route::put('/{funeralCase}/deceased-profile', [FuneralCaseController::class, 'updateDeceasedProfile']);
+    Route::put('/{funeralCase}/internment', [FuneralCaseController::class, 'updateInternment']);
 });
