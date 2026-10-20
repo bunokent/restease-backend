@@ -35,7 +35,7 @@ class WakeScheduleResource extends JsonResource
                 ? trim($profile->f_name.' '.$profile->l_name)
                 : null,
 
-            'address' => $client?->address ?: $this->address,
+            'address' => $this->address,
 
             'internment_date' => $this->interment_date,
             'internment_time' => $this->interment_time

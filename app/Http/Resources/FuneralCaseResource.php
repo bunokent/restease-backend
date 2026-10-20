@@ -19,6 +19,7 @@ class FuneralCaseResource extends JsonResource
             'id' => $this->id,
             'deceased_profile_id' => $this->deceased_profile_id,
             'case_number' => $this->case_number,
+            'address' => $this->address,
             'interment_date' => $this->interment_date,
             'interment_time' => $this->interment_time
                 ? Carbon::parse($this->interment_time)->format('h:i A')
