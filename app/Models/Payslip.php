@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'payroll_period_id',
     'employee_id',
+    'role_id',
     'task_count',
     'gross_amount',
     'total_deductions',
@@ -30,6 +31,11 @@ class Payslip extends Model
     public function payrollPeriod(): BelongsTo
     {
         return $this->belongsTo(PayrollPeriod::class);
+    }
+
+    public function role(): BelongsTo
+    {
+        return $this->belongsTo(Role::class);
     }
 
     public function employee(): BelongsTo
