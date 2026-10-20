@@ -23,6 +23,7 @@ class UpdateInternmentRequest extends FormRequest
             'interment_time' => ['nullable', 'date_format:H:i'],
             'interment_place' => ['nullable', 'string', 'max:255'],
             'interment_type' => ['required', 'in:burial,cremation'],
+            'address' => ['nullable', 'string', 'max:255'],
         ];
     }
 
