@@ -10,6 +10,8 @@ use App\Http\Controllers\ApiController;
 use App\Http\Controllers\PlanManagement\ClientPlanController;
 use App\Http\Requests\CaseManagement\ApproveCasePaymentRequest;
 use App\Http\Requests\CaseManagement\CreateFuneralCaseRequest;
+use App\Http\Requests\CaseManagement\UpdateDeceasedProfileRequest;
+use App\Http\Requests\CaseManagement\UpdateInternmentRequest;
 use App\Http\Resources\FuneralCaseResource;
 use App\Http\Resources\WakeScheduleResource;
 use App\Models\Beneficiary;
@@ -97,17 +99,68 @@ class FuneralCaseController extends ApiController
 
     public function get(string $caseId): JsonResponse
     {
-        $case = FuneralCase::with([
+        $case = FuneralCase::findOrFail($caseId);
+
+        return $this->ok('Funeral case fetched successfully.', $this->caseResource($case));
+    }
+
+    /**
+     * Admin-only edit of the deceased profile (including the informant block)
+     * behind a case, reachable from the wake schedule detail view.
+     */
+    public function updateDeceasedProfile(
+        UpdateDeceasedProfileRequest $request,
+        FuneralCase $funeralCase): JsonResponse
+    {
+        try {
+            DB::transaction(function () use ($request, $funeralCase) {
+                $profile = $funeralCase->deceasedProfile()->lockForUpdate()->firstOrFail();
+                $profile->update($request->validated());
+            });
+
+            return $this->ok(
+                'Deceased profile updated successfully.',
+                $this->caseResource($funeralCase->refresh())
+            );
+        } catch (Throwable $e) {
+            return $this->internalServerError('Failed to update deceased profile: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Admin-only edit of a case's internment details, reachable from the
+     * wake schedule detail view.
+     */
+    public function updateInternment(
+        UpdateInternmentRequest $request,
+        FuneralCase $funeralCase): JsonResponse
+    {
+        try {
+            $funeralCase->update($request->validated());
+
+            return $this->ok(
+                'Internment details updated successfully.',
+                $this->caseResource($funeralCase->refresh())
+            );
+        } catch (Throwable $e) {
+            return $this->internalServerError('Failed to update internment details: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * The full case payload behind the wake schedule detail view.
+     */
+    private function caseResource(FuneralCase $funeralCase): FuneralCaseResource
+    {
+        $funeralCase->load([
             'deceasedProfile.client',
             'clientPackage.servicePackage.inclusions',
             'clientPackage.servicePackage.casket',
             'clientPackage.clientPackageDetails.beneficiary',
             'clientPackage.clientPackageDetails.paymentInvoices',
-        ])->findOrFail($caseId);
+        ]);
 
-        return $this->ok('Funeral case fetched successfully.',
-            new FuneralCaseResource($case)
-        );
+        return new FuneralCaseResource($funeralCase);
     }
 
     /**
@@ -118,12 +171,15 @@ class FuneralCaseController extends ApiController
     {
         try {
             $search = $request->query('search', '');
-            $status = $request->query('status', 'all');
 
             $query = FuneralCase::with([
                 'deceasedProfile.client',
                 'clientPackage.servicePackage',
             ]);
+
+            // The board only lists wakes that are currently in progress —
+            // pending and completed cases stay off it.
+            $query->where('status', 'ongoing');
 
             if (! empty($search)) {
                 $term = strtolower($search).'%';
@@ -135,10 +191,6 @@ class FuneralCaseController extends ApiController
                                 ->orWhereRaw('LOWER(l_name) LIKE ?', [$term]);
                         });
                 });
-            }
-
-            if ($status !== 'all' && ! empty($status)) {
-                $query->where('status', $status);
             }
 
             // Postgres orders ASC NULLS LAST, so dated wakes come first and
