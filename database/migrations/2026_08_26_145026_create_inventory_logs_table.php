@@ -18,7 +18,7 @@ return new class extends Migration
             $table->foreignUuid('return_slip_id')->nullable()->constrained()->cascadeOnDelete();
             $table->foreignUuid('delivery_id')->nullable()->constrained()->cascadeOnDelete();
             $table->foreignUuid('request_id')->nullable()->constrained()->cascadeOnDelete();
-            $table->foreignUuid('funeral_case_id')->nullable()->constrained('funeral_cases')->nullOnDelete();
+            $table->foreignUuid('funeral_case_id')->nullable()->constrained()->nullOnDelete();
 
             $table->decimal('quantity_change');
             $table->string('type');
