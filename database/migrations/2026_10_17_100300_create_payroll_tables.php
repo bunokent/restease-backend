@@ -11,22 +11,17 @@ return new class extends Migration
      */
     public function up(): void
     {
-        // ── Payroll periods, one per role ────────────────────────
-        // Each period covers a date range for a single role, so every role
-        // can run its own payroll window independently. Overlapping ranges
-        // for the same role are rejected at the application level.
+        // ── Payroll periods ─────────────────────────────────────
+        // One period can cover all roles for a given date range.
         Schema::create('payroll_periods', function (Blueprint $table) {
             $table->uuid('id')->primary();
-            $table->foreignId('role_id')
-                ->constrained('roles')
-                ->restrictOnDelete();
             $table->date('start_date');
             $table->date('end_date');
             $table->string('status')->default('open'); // open, closed
             $table->timestamp('closed_at')->nullable();
             $table->timestamps();
 
-            $table->unique(['role_id', 'start_date', 'end_date']);
+            $table->unique(['start_date', 'end_date']);
         });
 
         // ── Per-employee payslip for a period ────────────────────
@@ -38,6 +33,9 @@ return new class extends Migration
             $table->foreignUuid('employee_id')
                 ->constrained('employees')
                 ->cascadeOnDelete();
+            $table->foreignId('role_id')
+                ->constrained('roles')
+                ->restrictOnDelete();
 
             $table->integer('task_count')->default(0);
             $table->decimal('gross_amount', 12, 2)->default(0);

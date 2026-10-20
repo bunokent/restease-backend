@@ -25,7 +25,7 @@ class GeneratePayrollRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'role_id' => ['required', 'integer', Rule::exists('roles', 'id')->whereIn('name', RoleName::payrollRoles())],
+            'role_id' => ['nullable', 'integer'],
             'start_date' => ['required', 'date_format:Y-m-d'],
             'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
         ];
