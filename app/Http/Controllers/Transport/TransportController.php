@@ -119,11 +119,11 @@ class TransportController extends ApiController
 
             $validated = $request->validated();
 
-            // ✅ Build the per-item override map (if provided)
+            //  Build the per-item override map (if provided)
             $overrides = collect($validated['items'] ?? [])
                 ->keyBy('request_item_id');
 
-            // ✅ Validate overrides against the stock check
+            //  Validate overrides against the stock check
             foreach ($overrides as $requestItemId => $override) {
                 $line = collect($stockCheck['items'])
                     ->firstWhere('request_item_id', $requestItemId);
@@ -199,7 +199,7 @@ class TransportController extends ApiController
                     $inStock = (float) $detail->stock;
                     $autoQty = min($inStock, $remaining);
 
-                    // ✅ Use the PC's override if provided, else auto
+                    //  Use the PC's override if provided, else auto
                     $override = $overrides->get($requestItem->id);
 
                     if ($override !== null) {
@@ -212,7 +212,7 @@ class TransportController extends ApiController
                         continue;
                     }
 
-                    // ✅ Final safety: never exceed stock or remaining
+                    //  Final safety: never exceed stock or remaining
                     $dispatchQty = min($dispatchQty, $inStock, $remaining);
 
                     TransportDelivery::create([
