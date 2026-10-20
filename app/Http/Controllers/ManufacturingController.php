@@ -1,4 +1,4 @@
-<?php
+gi<?php
 
 declare(strict_types=1);
 
@@ -34,165 +34,6 @@ class ManufacturingController extends ApiController
     // ================================================================
     // DATE RANGE HELPER
     // ================================================================
-    private function getDateRange(Request $request): array
-    {
-        $from = $request->query('from');
-        $to = $request->query('to');
-
-        if ($from && $to) {
-            return [
-                Carbon::parse($from)->startOfDay(),
-                Carbon::parse($to)->endOfDay(),
-            ];
-        }
-
-        $now = Carbon::now();
-        $daysSinceSaturday = ($now->dayOfWeek - Carbon::SATURDAY + 7) % 7;
-        $weekStart = $now->copy()->subDays($daysSinceSaturday)->startOfDay();
-        $weekEnd = $now->copy()->endOfDay();
-
-        return [$weekStart, $weekEnd];
-    }
-
-    // ================================================================
-    // CASKET NAME HELPER
-    // ================================================================
-    private function getCasketName(?Casket $casket): string
-    {
-        if (! $casket) {
-            return 'Casket';
-        }
-        $parts = array_filter([$casket->color ?? null, $casket->type ?? null]);
-        $name = trim(implode(' ', $parts));
-
-        return $name !== '' ? "{$name} Casket" : 'Casket';
-    }
-
-    // ================================================================
-    // NOTIFICATION HELPERS
-    // ================================================================
-
-    private function userFromEmployee(?Employee $employee): ?User
-    {
-        if (! $employee) {
-            return null;
-        }
-
-        return $employee->user
-            ?? User::whereHas('employee', fn ($q) => $q->where('id', $employee->id))->first();
-    }
-
-    private function notifyUser(
-        ?User $user,
-        string $type,
-        string $title,
-        string $message,
-        ?string $link = null
-    ): void {
-        if (! $user) {
-            return;
-        }
-        Notification::create([
-            'user_id' => $user->id,
-            'type' => $type,
-            'title' => $title,
-            'message' => $message,
-            'link' => $link,
-            'is_read' => false,
-        ]);
-    }
-
-    /**
-     * Notify a specific worker that a job has been directly assigned to them.
-     */
-    private function notifySpecificWorker(
-        string $role,
-        string $employeeId,
-        string $serialNumber,
-        string $casketName
-    ): void {
-        $user = User::whereHas('employee', fn ($q) => $q->where('id', $employeeId))->first();
-        if (! $user) {
-            return;
-        }
-
-        $this->notifyUser(
-            $user,
-            'job_assigned',
-            'New casket assigned to you',
-            "You have been assigned to {$serialNumber} ({$casketName}).",
-            "/{$role}/job-orders"
-        );
-    }
-
-    private function notifyPainters(
-        string $serialNumber,
-        string $casketName,
-        ?string $specificPainterId = null
-    ): void {
-        $recipients = $specificPainterId
-            ? User::whereHas('employee', fn ($q) => $q->where('id', $specificPainterId))->get()
-            : User::whereHas('roles', fn ($r) => $r->where('name', 'painter'))->get();
-
-        foreach ($recipients as $painter) {
-            $this->notifyUser(
-                $painter,
-                'job_assigned',
-                'Casket ready for painting',
-                "{$serialNumber} ({$casketName}) has been carpented and is ready for paint.",
-                '/painter/job-orders'
-            );
-        }
-    }
-
-    private function notifyDesigners(
-        string $serialNumber,
-        string $casketName,
-        ?string $specificDesignerId = null
-    ): void {
-        $recipients = $specificDesignerId
-            ? User::whereHas('employee', fn ($q) => $q->where('id', $specificDesignerId))->get()
-            : User::whereHas('roles', fn ($r) => $r->where('name', 'designer'))->get();
-
-        foreach ($recipients as $designer) {
-            $this->notifyUser(
-                $designer,
-                'job_assigned',
-                'Casket ready for design',
-                "{$serialNumber} ({$casketName}) has been painted and is ready for design.",
-                '/designer/job-orders'
-            );
-        }
-    }
-
-    private function notifyCarpenters(string $serialNumber, string $casketName): void
-    {
-        $carpenters = User::whereHas('roles', fn ($r) => $r->where('name', 'carpenter'))->get();
-
-        foreach ($carpenters as $carpenter) {
-            $this->notifyUser(
-                $carpenter,
-                'job_assigned',
-                'New job available',
-                "A new casket ({$serialNumber} - {$casketName}) is available to build.",
-                '/carpenter/job-orders'
-            );
-        }
-    }
-
-    private function notifyAdmins(string $title, string $message, ?string $link = null): void
-    {
-        $admins = User::whereHas('roles', fn ($r) => $r->where('name', 'admin'))->get();
-
-        foreach ($admins as $admin) {
-            $this->notifyUser($admin, 'job_status_changed', $title, $message, $link);
-        }
-    }
-
-    // ================================================================
-    // 1. CASKET CATALOG
-    // ================================================================
-
     public function index(): JsonResponse
     {
         $caskets = Casket::latest()->paginate(15);
@@ -200,12 +41,20 @@ class ManufacturingController extends ApiController
         return CasketResource::collection($caskets)->response();
     }
 
+    // ================================================================
+    // CASKET NAME HELPER
+    // ================================================================
+
     public function options(): JsonResponse
     {
         $caskets = Casket::orderBy('type')->get();
 
         return CasketOptionResource::collection($caskets)->response();
     }
+
+    // ================================================================
+    // NOTIFICATION HELPERS
+    // ================================================================
 
     public function store(StoreCasketRequest $request): JsonResponse
     {
@@ -219,13 +68,6 @@ class ManufacturingController extends ApiController
         return (new CasketResource($casket))->response();
     }
 
-    public function update(UpdateCasketRequest $request, Casket $casket): JsonResponse
-    {
-        $casket->update($request->validated());
-
-        return (new CasketResource($casket))->response();
-    }
-
     public function destroy(Casket $casket): JsonResponse
     {
         if ($casket->casketRequests()->exists()) {
@@ -235,10 +77,6 @@ class ManufacturingController extends ApiController
 
         return response()->json(null, 204);
     }
-
-    // ================================================================
-    // 2. PRODUCTION REQUESTS
-    // ================================================================
 
     public function requestProduction(RequestProductionRequest $request, Casket $casket): JsonResponse
     {
@@ -287,6 +125,79 @@ class ManufacturingController extends ApiController
         ], 201);
     }
 
+    private function getCasketName(?Casket $casket): string
+    {
+        if (! $casket) {
+            return 'Casket';
+        }
+        $parts = array_filter([$casket->color ?? null, $casket->type ?? null]);
+        $name = trim(implode(' ', $parts));
+
+        return $name !== '' ? "{$name} Casket" : 'Casket';
+    }
+
+    private function notifyCarpenters(string $serialNumber, string $casketName): void
+    {
+        $carpenters = User::whereHas('roles', fn ($r) => $r->where('name', 'carpenter'))->get();
+
+        foreach ($carpenters as $carpenter) {
+            $this->notifyUser(
+                $carpenter,
+                'job_assigned',
+                'New job available',
+                "A new casket ({$serialNumber} - {$casketName}) is available to build.",
+                '/carpenter/job-orders'
+            );
+        }
+    }
+
+    private function notifyUser(
+        ?User $user,
+        string $type,
+        string $title,
+        string $message,
+        ?string $link = null
+    ): void {
+        if (! $user) {
+            return;
+        }
+        Notification::create([
+            'user_id' => $user->id,
+            'type' => $type,
+            'title' => $title,
+            'message' => $message,
+            'link' => $link,
+            'is_read' => false,
+        ]);
+    }
+
+    // ================================================================
+    // 1. CASKET CATALOG
+    // ================================================================
+
+    /**
+     * Notify a specific worker that a job has been directly assigned to them.
+     */
+    private function notifySpecificWorker(
+        string $role,
+        string $employeeId,
+        string $serialNumber,
+        string $casketName
+    ): void {
+        $user = User::whereHas('employee', fn ($q) => $q->where('id', $employeeId))->first();
+        if (! $user) {
+            return;
+        }
+
+        $this->notifyUser(
+            $user,
+            'job_assigned',
+            'New casket assigned to you',
+            "You have been assigned to {$serialNumber} ({$casketName}).",
+            "/{$role}/job-orders"
+        );
+    }
+
     public function productionHistory(Casket $casket): JsonResponse
     {
         $history = CasketRequest::with([
@@ -300,10 +211,6 @@ class ManufacturingController extends ApiController
 
         return ProductionRequestResource::collection($history)->response();
     }
-
-    // ================================================================
-    // 3. ADMIN JOB ORDERS
-    // ================================================================
 
     public function storeJobOrder(StoreJobOrderRequest $request): JsonResponse
     {
@@ -358,10 +265,6 @@ class ManufacturingController extends ApiController
         return (new JobOrderResource($casketRequest))->response()->setStatusCode(201);
     }
 
-    // ================================================================
-    // 4. CARPENTER BUILDS
-    // ================================================================
-
     public function carpenterBuild(StoreJobOrderRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -415,9 +318,25 @@ class ManufacturingController extends ApiController
         return (new JobOrderResource($casketRequest))->response()->setStatusCode(201);
     }
 
-    // ================================================================
-    // 5. ADMIN VIEWS
-    // ================================================================
+    private function notifyPainters(
+        string $serialNumber,
+        string $casketName,
+        ?string $specificPainterId = null
+    ): void {
+        $recipients = $specificPainterId
+            ? User::whereHas('employee', fn ($q) => $q->where('id', $specificPainterId))->get()
+            : User::whereHas('roles', fn ($r) => $r->where('name', 'painter'))->get();
+
+        foreach ($recipients as $painter) {
+            $this->notifyUser(
+                $painter,
+                'job_assigned',
+                'Casket ready for painting',
+                "{$serialNumber} ({$casketName}) has been carpented and is ready for paint.",
+                '/painter/job-orders'
+            );
+        }
+    }
 
     public function indexJobOrders(): JsonResponse
     {
@@ -432,6 +351,10 @@ class ManufacturingController extends ApiController
 
         return JobOrderResource::collection($jobOrders)->response();
     }
+
+    // ================================================================
+    // 2. PRODUCTION REQUESTS
+    // ================================================================
 
     public function showJobOrder(CasketRequest $casketRequest): JsonResponse
     {
@@ -517,6 +440,35 @@ class ManufacturingController extends ApiController
         return (new JobOrderResource($casketRequest))->response();
     }
 
+    // ================================================================
+    // 3. ADMIN JOB ORDERS
+    // ================================================================
+
+    public function update(UpdateCasketRequest $request, Casket $casket): JsonResponse
+    {
+        $casket->update($request->validated());
+
+        return (new CasketResource($casket))->response();
+    }
+
+    // ================================================================
+    // 4. CARPENTER BUILDS
+    // ================================================================
+
+    private function userFromEmployee(?Employee $employee): ?User
+    {
+        if (! $employee) {
+            return null;
+        }
+
+        return $employee->user
+            ?? User::whereHas('employee', fn ($q) => $q->where('id', $employee->id))->first();
+    }
+
+    // ================================================================
+    // 5. ADMIN VIEWS
+    // ================================================================
+
     public function destroyJobOrder(CasketRequest $casketRequest): JsonResponse
     {
         $mc = $casketRequest->manufacturedCasket;
@@ -545,10 +497,6 @@ class ManufacturingController extends ApiController
 
         return response()->json(null, 204);
     }
-
-    // ================================================================
-    // 6. WORKER DASHBOARDS (Weekly + Date Range)
-    // ================================================================
 
     public function carpenterDashboard(Request $request): JsonResponse
     {
@@ -582,6 +530,26 @@ class ManufacturingController extends ApiController
             ->get();
 
         return DashboardCasketRequest::collection($jobs)->response();
+    }
+
+    private function getDateRange(Request $request): array
+    {
+        $from = $request->query('from');
+        $to = $request->query('to');
+
+        if ($from && $to) {
+            return [
+                Carbon::parse($from)->startOfDay(),
+                Carbon::parse($to)->endOfDay(),
+            ];
+        }
+
+        $now = Carbon::now();
+        $daysSinceSaturday = ($now->dayOfWeek - Carbon::SATURDAY + 7) % 7;
+        $weekStart = $now->copy()->subDays($daysSinceSaturday)->startOfDay();
+        $weekEnd = $now->copy()->endOfDay();
+
+        return [$weekStart, $weekEnd];
     }
 
     public function painterDashboard(Request $request): JsonResponse
@@ -620,6 +588,10 @@ class ManufacturingController extends ApiController
         return DashboardCasketRequest::collection($jobs)->response();
     }
 
+    // ================================================================
+    // 6. WORKER DASHBOARDS (Weekly + Date Range)
+    // ================================================================
+
     public function designerDashboard(Request $request): JsonResponse
     {
         /** @var User|null $user */
@@ -655,10 +627,6 @@ class ManufacturingController extends ApiController
 
         return DashboardCasketRequest::collection($jobs)->response();
     }
-
-    // ================================================================
-    // 7. ACCEPT JOB
-    // ================================================================
 
     public function acceptCarpent(CarpentRequest $request, CasketRequest $casketRequest): JsonResponse
     {
@@ -710,6 +678,19 @@ class ManufacturingController extends ApiController
 
         return (new JobOrderResource($casketRequest))->response();
     }
+
+    private function notifyAdmins(string $title, string $message, ?string $link = null): void
+    {
+        $admins = User::whereHas('roles', fn ($r) => $r->where('name', 'admin'))->get();
+
+        foreach ($admins as $admin) {
+            $this->notifyUser($admin, 'job_status_changed', $title, $message, $link);
+        }
+    }
+
+    // ================================================================
+    // 7. ACCEPT JOB
+    // ================================================================
 
     public function acceptPaint(PaintRequest $request, CasketRequest $casketRequest): JsonResponse
     {
@@ -815,10 +796,6 @@ class ManufacturingController extends ApiController
         return (new JobOrderResource($casketRequest))->response();
     }
 
-    // ================================================================
-    // 8. MARK AS DONE
-    // ================================================================
-
     public function carpent(CarpentRequest $request, CasketRequest $casketRequest): JsonResponse
     {
         /** @var User|null $user */
@@ -861,6 +838,10 @@ class ManufacturingController extends ApiController
         return (new JobOrderResource($casketRequest))->response();
     }
 
+    // ================================================================
+    // 8. MARK AS DONE
+    // ================================================================
+
     public function paint(PaintRequest $request, CasketRequest $casketRequest): JsonResponse
     {
         /** @var User|null $user */
@@ -901,6 +882,26 @@ class ManufacturingController extends ApiController
         ]);
 
         return (new JobOrderResource($casketRequest))->response();
+    }
+
+    private function notifyDesigners(
+        string $serialNumber,
+        string $casketName,
+        ?string $specificDesignerId = null
+    ): void {
+        $recipients = $specificDesignerId
+            ? User::whereHas('employee', fn ($q) => $q->where('id', $specificDesignerId))->get()
+            : User::whereHas('roles', fn ($r) => $r->where('name', 'designer'))->get();
+
+        foreach ($recipients as $designer) {
+            $this->notifyUser(
+                $designer,
+                'job_assigned',
+                'Casket ready for design',
+                "{$serialNumber} ({$casketName}) has been painted and is ready for design.",
+                '/designer/job-orders'
+            );
+        }
     }
 
     public function design(DesignRequest $request, CasketRequest $casketRequest): JsonResponse
@@ -1102,7 +1103,7 @@ class ManufacturingController extends ApiController
     public function getWorkers(Request $request): JsonResponse
     {
         $role = strtolower($request->query('role', ''));
-        
+
         $users = User::with('employee')
             ->whereHas('roles', function ($q) use ($role) {
                 $q->whereRaw('LOWER(name) = ?', [$role]);
@@ -1114,7 +1115,7 @@ class ManufacturingController extends ApiController
                 'value' => (string) $user->employee?->id,
                 'label' => trim("{$user->employee?->f_name} {$user->employee?->l_name}") ?: $user->email,
             ];
-        })->filter(fn($w) => !empty($w['value']))->values();
+        })->filter(fn ($w) => ! empty($w['value']))->values();
 
         return response()->json(['data' => $workers]);
     }
