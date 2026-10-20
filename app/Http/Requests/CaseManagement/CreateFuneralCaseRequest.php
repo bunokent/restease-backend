@@ -103,6 +103,7 @@ class CreateFuneralCaseRequest extends FormRequest
             'is_plan_holder' => ['nullable', 'boolean'],
 
             // Funeral Case
+            'address' => ['required', 'string', 'max:255'],
             'interment_date' => ['nullable', 'date', 'after_or_equal:today'],
             'interment_time' => ['nullable', 'date_format:H:i'],
             'interment_place' => ['nullable', 'string', 'max:255'],
@@ -169,6 +170,10 @@ class CreateFuneralCaseRequest extends FormRequest
             'new_package.service_start_date.date' => 'The service start date must be a valid date.',
 
             /* ---------- Funeral Case ---------- */
+            'address.required' => 'The address is required.',
+            'address.string' => 'The address must be a valid text.',
+            'address.max' => 'The address must not exceed 255 characters.',
+
             'interment_type.required' => 'The interment type is required.',
             'interment_type.in' => 'The interment type must be either burial or cremation.',
 

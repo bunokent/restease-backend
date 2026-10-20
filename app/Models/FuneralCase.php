@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'deceased_profile_id',
     'client_package_id',
     'case_number',
+    'address',
     'interment_date',
     'interment_time',
     'interment_place',

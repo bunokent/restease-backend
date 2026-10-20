@@ -229,6 +229,7 @@ class FuneralCaseController extends ApiController
                     'deceased_profile_id' => $deceasedProfile->id,
                     'client_package_id' => $clientPackage->id,
                     'case_number' => 'FC-'.Str::upper(Str::random(8)),
+                    'address' => $data['address'] ?? $client->address,
                     'interment_date' => $data['interment_date'] ?? null,
                     'interment_time' => $data['interment_time'],
                     'interment_place' => $data['interment_place'] ?? null,
