@@ -31,10 +31,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[WithoutTimestamps]
 class JobFulfillment extends Model
 {
-    /** Service providers are either in-house employees or external parties. */
-    public const PROVIDER_INTERNAL = 'internal';
+    /** Service providers are either in-house employees or third parties. */
+    public const PROVIDER_IN_HOUSE = 'in-house';
 
-    public const PROVIDER_EXTERNAL = 'external';
+    public const PROVIDER_THIRD_PARTY = 'third-party';
 
     /** Lifecycle of a fulfillment record. */
     public const STATUS_IN_PROGRESS = 'in_progress';
@@ -98,8 +98,8 @@ class JobFulfillment extends Model
      */
     public function applyProvider(array $data): self
     {
-        if (($data['provider_type'] ?? null) === self::PROVIDER_INTERNAL) {
-            $this->provider_type = self::PROVIDER_INTERNAL;
+        if (($data['provider_type'] ?? null) === self::PROVIDER_IN_HOUSE) {
+            $this->provider_type = self::PROVIDER_IN_HOUSE;
             $this->provider_employee_id = $data['provider_employee_id'] ?? null;
             $this->service_provider = null;
 
@@ -107,7 +107,7 @@ class JobFulfillment extends Model
         }
 
         if (array_key_exists('provider_type', $data)) {
-            $this->provider_type = self::PROVIDER_EXTERNAL;
+            $this->provider_type = self::PROVIDER_THIRD_PARTY;
         }
         $this->provider_employee_id = null;
         $this->service_provider = $data['service_provider'] ?? $this->service_provider;
