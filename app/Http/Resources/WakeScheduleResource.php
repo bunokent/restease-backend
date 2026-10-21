@@ -10,8 +10,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * One row of the wake schedule board.
  *
  * The board intentionally reads from `funeral_cases` (the single source of
- * truth for scheduling) and flattens the six board columns:
- * Date | Name | Address | Internment | Service | Contact person.
+ * truth for scheduling) and flattens the board columns:
+ * Date (wake start date) | Name | Address | Internment | Contact person.
  */
 class WakeScheduleResource extends JsonResource
 {
@@ -25,11 +25,11 @@ class WakeScheduleResource extends JsonResource
             'id' => $this->id,
             'case_number' => $this->case_number,
 
-            // Date the wake/case was filed. Kept separate from the
-            // internment date because the board shows both.
-            'date' => $this->created_at
-                ? Carbon::parse($this->created_at)->toDateTimeString()
-                : null,
+            'date' => $this->wake_start_date
+                ? Carbon::parse($this->wake_start_date)->toDateString()
+                : ($this->created_at
+                    ? Carbon::parse($this->created_at)->toDateTimeString()
+                    : null),
 
             'name' => $profile
                 ? trim($profile->f_name.' '.$profile->l_name)
