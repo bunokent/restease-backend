@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 #[Fillable([
     'reimbursement_number',
@@ -58,6 +59,14 @@ class CashReimbursementRequest extends Model
     public function completedBy(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'completed_by');
+    }
+
+    /** History trail of the request — every edit and workflow step. */
+    public function updates(): MorphMany
+    {
+        return $this->morphMany(CashRequestUpdate::class, 'requestable')
+            ->orderBy('created_at')
+            ->orderBy('id');
     }
 
     protected function casts(): array

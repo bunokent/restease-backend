@@ -8,11 +8,14 @@ use App\Http\Requests\Requisition\ApproveCashRequestRequest;
 use App\Http\Requests\Requisition\CompleteCashRequestRequest;
 use App\Http\Requests\Requisition\RejectCashRequestRequest;
 use App\Http\Requests\Requisition\ReturnCashRequestRequest;
+use App\Models\CashRequestUpdate;
 use App\Models\Employee;
+use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -52,6 +55,15 @@ abstract class CashRequestController extends ApiController
     /** Columns matched against the free-text `search` query parameter. */
     abstract protected function searchableColumns(): array;
 
+    /**
+     * The request fields tracked in the history trail, keyed by column.
+     *
+     * Each entry describes how the value is presented in the trail:
+     *   label  – human label shown in the timeline
+     *   format – text | money | date | payment_method
+     */
+    abstract protected function historyFields(): array;
+
     /** Every status a request may hold, used for filtering and stats. */
     protected function statuses(): array
     {
@@ -81,7 +93,14 @@ abstract class CashRequestController extends ApiController
 
     protected function baseQuery(): Builder
     {
-        return $this->modelClass()::query()->with(['employee', 'reviewedBy', 'formGeneratedBy', 'completedBy']);
+        return $this->modelClass()::query()->with([
+            'employee',
+            'reviewedBy',
+            'formGeneratedBy',
+            'completedBy',
+            'updates',
+            'updates.editedBy',
+        ]);
     }
 
     protected function currentEmployee(): ?Employee
@@ -172,7 +191,146 @@ abstract class CashRequestController extends ApiController
 
     protected function loadResource(Model $model): Model
     {
-        return $model->load(['employee', 'reviewedBy', 'formGeneratedBy', 'completedBy']);
+        return $model->load([
+            'employee',
+            'reviewedBy',
+            'formGeneratedBy',
+            'completedBy',
+            'updates',
+            'updates.editedBy',
+        ]);
+    }
+
+    // ------------------------------------------------------------------
+    // History trail
+    // ------------------------------------------------------------------
+
+    /**
+     * Append an entry to the request's history trail.
+     *
+     * @param  array<int, array{field: string, label: string, from: ?string, to: ?string}>  $changes
+     */
+    protected function recordHistory(
+        Model $request,
+        string $action,
+        ?Employee $actor = null,
+        array $changes = [],
+        ?string $note = null
+    ): void {
+        CashRequestUpdate::create([
+            'requestable_type' => $request->getMorphClass(),
+            'requestable_id' => $request->getKey(),
+            'edited_by' => $actor?->id,
+            'action' => $action,
+            'status' => $request->status,
+            'changes' => $changes,
+            'note' => $note,
+        ]);
+    }
+
+    /**
+     * Compare the stored request with the incoming values and build the list
+     * of changes for the history trail. Only the fields listed in
+     * historyFields() are tracked.
+     *
+     * @param  array<string, mixed>  $values
+     * @return array<int, array{field: string, label: string, from: ?string, to: ?string}>
+     */
+    protected function historyChanges(Model $request, array $values): array
+    {
+        $changes = [];
+
+        foreach ($this->historyFields() as $field => $definition) {
+            $from = $this->formatHistoryValue($request->getAttribute($field), $definition);
+            $to = $this->formatHistoryValue(
+                array_key_exists($field, $values) ? $values[$field] : $request->getAttribute($field),
+                $definition
+            );
+
+            if ($from === $to) {
+                continue;
+            }
+
+            $changes[] = [
+                'field' => $field,
+                'label' => $definition['label'],
+                'from' => $from,
+                'to' => $to,
+            ];
+        }
+
+        return $changes;
+    }
+
+    /**
+     * Build the entry for a freshly created request — every tracked field is
+     * listed with its initial value.
+     *
+     * @return array<int, array{field: string, label: string, from: ?string, to: ?string}>
+     */
+    protected function historySnapshot(Model $request): array
+    {
+        $changes = [];
+
+        foreach ($this->historyFields() as $field => $definition) {
+            $to = $this->formatHistoryValue($request->getAttribute($field), $definition);
+
+            if ($to === null) {
+                continue;
+            }
+
+            $changes[] = [
+                'field' => $field,
+                'label' => $definition['label'],
+                'from' => null,
+                'to' => $to,
+            ];
+        }
+
+        return $changes;
+    }
+
+    /**
+     * Render a raw column value the way it reads in the trail.
+     *
+     * @param  array{label: string, format?: string}  $definition
+     */
+    protected function formatHistoryValue(mixed $value, array $definition): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return match ($definition['format'] ?? 'text') {
+            'money' => '₱'.number_format((float) $value, 2),
+            'date' => $this->formatHistoryDate($value),
+            'payment_method' => $this->paymentMethodLabel((string) $value),
+            default => (string) $value,
+        };
+    }
+
+    protected function formatHistoryDate(mixed $value): string
+    {
+        if ($value instanceof DateTimeInterface) {
+            return $value->format('M j, Y');
+        }
+
+        try {
+            return Carbon::parse((string) $value)->format('M j, Y');
+        } catch (Throwable) {
+            return (string) $value;
+        }
+    }
+
+    protected function paymentMethodLabel(string $value): string
+    {
+        return match ($value) {
+            'cash' => 'Cash',
+            'cheque' => 'Cheque',
+            'bank_transfer' => 'Bank Transfer',
+            'online' => 'Online Payment',
+            default => $value,
+        };
     }
 
     // ------------------------------------------------------------------
@@ -338,8 +496,10 @@ abstract class CashRequestController extends ApiController
         }
 
         try {
-            DB::transaction(function () use ($model) {
+            DB::transaction(function () use ($model, $employee) {
                 $model->update(['status' => 'cancelled']);
+
+                $this->recordHistory($model, 'cancelled', $employee);
             });
 
             $model = $this->loadResource($model->refresh());
@@ -450,6 +610,13 @@ abstract class CashRequestController extends ApiController
                     'return_reason' => $data['return_reason'],
                     'returned_at' => now(),
                 ]);
+
+                $this->recordHistory(
+                    $model,
+                    'returned',
+                    $this->currentEmployee(),
+                    note: $data['return_reason']
+                );
             });
 
             $model = $this->loadResource($model->refresh());
@@ -488,7 +655,7 @@ abstract class CashRequestController extends ApiController
         }
 
         try {
-            DB::transaction(function () use ($model) {
+            DB::transaction(function () use ($model, $employee) {
                 $model->update([
                     'status' => 'pending',
                     'return_reason' => null,
@@ -496,6 +663,8 @@ abstract class CashRequestController extends ApiController
                     'reviewed_by' => null,
                     'reviewed_at' => null,
                 ]);
+
+                $this->recordHistory($model, 'resubmitted', $employee);
             });
 
             $model = $this->loadResource($model->refresh());
