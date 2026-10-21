@@ -213,7 +213,7 @@ class CashReimbursementRequestController extends CashRequestController
                     'actual_reimbursed_amount' => $data['actual_reimbursed_amount'],
                     'paid_at' => $data['paid_at'],
                     'actual_payment_method' => $data['actual_payment_method'],
-                    'payment_reference_number' => $data['payment_reference_number'],
+                    'payment_reference_number' => $data['payment_reference_number'] ?? null,
                     'form_generated_at' => now(),
                     'form_generated_by' => $this->currentEmployee()?->id,
                     'awaiting_signature_at' => null,

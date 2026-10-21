@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\Requisition;
 
+use App\Models\CashDisbursementRequest;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class ReleaseCashDisbursementRequest extends FormRequest
 {
@@ -30,5 +32,41 @@ class ReleaseCashDisbursementRequest extends FormRequest
             'disbursed_at.required' => 'The disbursement date is required.',
             'actual_payment_method.in' => 'The selected payment method is invalid.',
         ];
+    }
+
+    /**
+     * The amount disbursed may never exceed the amount that was requested.
+     * Disbursing less is allowed — the employee keeps the difference.
+     */
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $v): void {
+            $amount = $this->input('actual_disbursed_amount');
+
+            if (! is_numeric($amount)) {
+                return;
+            }
+
+            $disbursement = $this->route('id');
+
+            if (! $disbursement instanceof CashDisbursementRequest) {
+                $disbursement = CashDisbursementRequest::find($disbursement);
+            }
+
+            if (! $disbursement) {
+                return;
+            }
+
+            $requested = (float) $disbursement->requested_amount;
+
+            if (round((float) $amount, 2) <= round($requested, 2)) {
+                return;
+            }
+
+            $v->errors()->add(
+                'actual_disbursed_amount',
+                'The actual disbursed amount cannot exceed the requested amount of ₱'.number_format($requested, 2).'.'
+            );
+        });
     }
 }
