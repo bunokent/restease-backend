@@ -2,10 +2,13 @@
 
 namespace App\Providers;
 
+use App\Models\CashDisbursementRequest;
+use App\Models\CashReimbursementRequest;
 use App\Models\Employee;
 use App\Models\JobRequest;
 use App\Models\Notification;
 use App\Models\Request;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -17,6 +20,16 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // ================================================================
+        // 0. MORPH MAP — the cash request history trail is shared by the
+        //    disbursement and the reimbursement tables, so both models are
+        //    registered under a short alias.
+        // ================================================================
+        Relation::morphMap([
+            'cash_disbursement_request' => CashDisbursementRequest::class,
+            'cash_reimbursement_request' => CashReimbursementRequest::class,
+        ]);
+
         // ================================================================
         // 1. LISTEN FOR ITEM REQUESTS (REQUISITIONS)
         // ================================================================

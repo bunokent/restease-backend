@@ -50,6 +50,21 @@ class CashDisbursementRequestController extends CashRequestController
         return ['request_number', 'purpose', 'expense_category'];
     }
 
+    /**
+     * The request fields tracked in the history trail.
+     */
+    protected function historyFields(): array
+    {
+        return [
+            'purpose' => ['label' => 'Purpose', 'format' => 'text'],
+            'expense_category' => ['label' => 'Category', 'format' => 'text'],
+            'requested_amount' => ['label' => 'Amount requested', 'format' => 'money'],
+            'required_disbursement_date' => ['label' => 'Required date', 'format' => 'date'],
+            'payment_method' => ['label' => 'Payment method', 'format' => 'payment_method'],
+            'remarks' => ['label' => 'Remarks', 'format' => 'text'],
+        ];
+    }
+
     public function store(CreateCashDisbursementRequest $request): JsonResponse
     {
         $employee = $this->currentEmployee();
@@ -68,7 +83,7 @@ class CashDisbursementRequestController extends CashRequestController
             );
 
             $disbursement = DB::transaction(function () use ($data, $employee, $documentPath, $documentUrl) {
-                return CashDisbursementRequest::create([
+                $disbursement = CashDisbursementRequest::create([
                     'request_number' => $this->generateNumber(),
                     'employee_id' => $employee->id,
                     'purpose' => $data['purpose'],
@@ -81,6 +96,16 @@ class CashDisbursementRequestController extends CashRequestController
                     'status' => 'pending',
                     'remarks' => $data['remarks'] ?? null,
                 ]);
+
+                // Opening entry of the history trail.
+                $this->recordHistory(
+                    $disbursement,
+                    'created',
+                    $employee,
+                    $this->historySnapshot($disbursement)
+                );
+
+                return $disbursement;
             });
 
             $disbursement = $this->loadResource($disbursement);
@@ -119,7 +144,7 @@ class CashDisbursementRequestController extends CashRequestController
         $data = $request->validated();
 
         try {
-            DB::transaction(function () use ($request, $disbursement, $data) {
+            DB::transaction(function () use ($request, $disbursement, $data, $employee) {
                 [$documentPath, $documentUrl] = $this->resolveDocumentUpdate(
                     $request,
                     'supporting_document',
@@ -130,16 +155,34 @@ class CashDisbursementRequestController extends CashRequestController
                     'supporting_document_url'
                 );
 
-                $disbursement->update([
+                $values = [
                     'purpose' => $data['purpose'] ?? $disbursement->purpose,
                     'expense_category' => $data['expense_category'] ?? $disbursement->expense_category,
                     'requested_amount' => $data['requested_amount'] ?? $disbursement->requested_amount,
                     'required_disbursement_date' => $data['required_disbursement_date'] ?? $disbursement->required_disbursement_date,
                     'payment_method' => $data['payment_method'] ?? $disbursement->payment_method,
+                    'remarks' => $data['remarks'] ?? $disbursement->remarks,
+                ];
+
+                // What the requester changed — recorded before the write.
+                $changes = $this->historyChanges($disbursement, $values);
+
+                $disbursement->update([
+                    ...$values,
                     'supporting_document_path' => $documentPath,
                     'supporting_document_url' => $documentUrl,
-                    'remarks' => $data['remarks'] ?? $disbursement->remarks,
                 ]);
+
+                if ($request->hasFile('supporting_document')) {
+                    $changes[] = [
+                        'field' => 'supporting_document_path',
+                        'label' => 'Supporting document',
+                        'from' => '—',
+                        'to' => 'Replaced',
+                    ];
+                }
+
+                $this->recordHistory($disbursement, 'updated', $employee, $changes);
             });
 
             $disbursement = $this->loadResource($disbursement->refresh());

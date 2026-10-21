@@ -43,6 +43,11 @@ class CashDisbursementRequestResource extends JsonResource
             'reviewed_by' => $this->whenLoaded('reviewedBy', fn () => new EmployeeResource($this->reviewedBy)),
             'form_generated_by' => $this->whenLoaded('formGeneratedBy', fn () => new EmployeeResource($this->formGeneratedBy)),
             'completed_by' => $this->whenLoaded('completedBy', fn () => new EmployeeResource($this->completedBy)),
+
+            // History trail — visible to the admin and the requester.
+            'updates' => CashRequestUpdateResource::collection(
+                $this->whenLoaded('updates')
+            ),
         ];
     }
 }
