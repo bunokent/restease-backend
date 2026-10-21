@@ -216,17 +216,17 @@ class ClientPlanController extends ApiController
                     'status' => 'active',
                 ]);
 
-                // Create client package
+                // Create client package (quantity column is legacy and fixed at 1)
                 $clientPackage = ClientPackage::create([
                     'client_id' => $client->id,
                     'service_package_id' => $data['service_package_id'],
-                    'quantity' => $data['quantity'],
+                    'quantity' => 1,
                     'status' => 'active',
                 ]);
 
                 // Get service package details for pricing
                 $servicePackage = ServicePackage::find($data['service_package_id']);
-                $totalAmount = $servicePackage->price * $data['quantity'];
+                $totalAmount = $servicePackage->price;
 
                 $paymentAmount = $this->calculateAmountPerPayment(
                     $totalAmount,
@@ -474,17 +474,17 @@ class ClientPlanController extends ApiController
             }
 
             $clientPackage = DB::transaction(function () use ($data, $client) {
-                // Create client package
+                // Create client package (quantity column is legacy and fixed at 1)
                 $clientPackage = ClientPackage::create([
                     'client_id' => $client->id,
                     'service_package_id' => $data['service_package_id'],
-                    'quantity' => $data['quantity'],
+                    'quantity' => 1,
                     'status' => 'active',
                 ]);
 
                 // Get service package details for pricing
                 $servicePackage = ServicePackage::find($data['service_package_id']);
-                $totalAmount = $servicePackage->price * $data['quantity'];
+                $totalAmount = $servicePackage->price;
 
                 // Calculate amount per installment
                 $amountPerPayment = $this->calculateAmountPerPayment(
@@ -564,9 +564,6 @@ class ClientPlanController extends ApiController
                 if (isset($packageData['service_package_id'])) {
                     $clientPackage->service_package_id = $packageData['service_package_id'];
                 }
-                if (isset($packageData['quantity'])) {
-                    $clientPackage->quantity = $packageData['quantity'];
-                }
                 if (isset($packageData['package_status'])) {
                     $clientPackage->status = $packageData['package_status'];
                 }
@@ -595,10 +592,10 @@ class ClientPlanController extends ApiController
                         $needsRecalculation = true;
                     }
 
-                    // Recalculate total amount if quantity or service package changed
-                    if (isset($packageData['quantity']) || isset($packageData['service_package_id'])) {
+                    // Recalculate total amount if the service package changed
+                    if (isset($packageData['service_package_id'])) {
                         $servicePackage = ServicePackage::find($clientPackage->service_package_id);
-                        $totalAmount = $servicePackage->price * $clientPackage->quantity;
+                        $totalAmount = $servicePackage->price;
                         $packageDetail->total_amount = $totalAmount;
                         $needsRecalculation = true;
                     }

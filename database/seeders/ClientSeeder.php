@@ -147,7 +147,7 @@ class ClientSeeder extends Seeder
         // 11. Create a single beneficiary
         Beneficiary::create([
             'client_package_detail_id' => $clientPackageDetail->id,
-            'name' => fake()->name(),
+            'name' => fake()->lastName().', '.fake()->firstName().', '.fake()->optional(0.7, '')?->randomLetter().'.',
             'beneficiary_birthdate' => fake()->dateTimeBetween('-60 years', '-1 year')->format('Y-m-d'),
             'beneficiary_relationship' => fake()->randomElement([
                 'spouse', 'child', 'parent', 'sibling',

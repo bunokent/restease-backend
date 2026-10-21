@@ -26,7 +26,6 @@ class UpdateClientPackageRequest extends FormRequest
         return [
             // Package fields
             'service_package_id' => ['sometimes', 'required', 'exists:service_packages,id'],
-            'quantity' => ['sometimes', 'required', 'integer', 'min:1'],
             'installment_term' => ['nullable', 'integer', 'min:1'],
             'payment_frequency' => [
                 'sometimes',
