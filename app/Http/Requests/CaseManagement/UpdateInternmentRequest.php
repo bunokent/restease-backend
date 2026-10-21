@@ -23,6 +23,14 @@ class UpdateInternmentRequest extends FormRequest
             'interment_time' => ['nullable', 'date_format:H:i'],
             'interment_place' => ['nullable', 'string', 'max:255'],
             'interment_type' => ['required', 'in:burial,cremation'],
+
+            // Wake start date drives the Date column on the wake schedule
+            // board; it may sit in the past for an already-running wake.
+            'wake_start_date' => ['nullable', 'date'],
+
+            // Sent by the "Edit Internment Details" dialog. A null would
+            // violate the NOT NULL column, so treat it as "leave unchanged".
+            'address' => ['nullable', 'string', 'max:255'],
         ];
     }
 
@@ -38,6 +46,11 @@ class UpdateInternmentRequest extends FormRequest
 
             'interment_place.string' => 'The interment place must be a valid text.',
             'interment_place.max' => 'The interment place must not exceed 255 characters.',
+
+            'wake_start_date.date' => 'The wake start date must be a valid date.',
+
+            'address.string' => 'The address must be a valid text.',
+            'address.max' => 'The address must not exceed 255 characters.',
         ];
     }
 }

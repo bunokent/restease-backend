@@ -128,15 +128,24 @@ class FuneralCaseController extends ApiController
     }
 
     /**
-     * Admin-only edit of a case's internment details, reachable from the
-     * wake schedule detail view.
+     * Admin-only edit of a case's wake start date and internment details,
+     * reachable from the wake schedule detail view.
      */
     public function updateInternment(
         UpdateInternmentRequest $request,
-        FuneralCase $funeralCase): JsonResponse
-    {
+        FuneralCase $funeralCase,
+    ): JsonResponse {
         try {
-            $funeralCase->update($request->validated());
+            $data = $request->validated();
+
+            // The dialog marks the address optional; the column is NOT NULL,
+            // so a blanked address means "leave the stored value alone".
+            if (array_key_exists('address', $data)
+                && $data['address'] === null) {
+                unset($data['address']);
+            }
+
+            $funeralCase->update($data);
 
             return $this->ok(
                 'Internment details updated successfully.',
