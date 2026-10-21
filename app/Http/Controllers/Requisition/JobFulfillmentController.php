@@ -283,6 +283,8 @@ class JobFulfillmentController extends ApiController
         $fulfillment = JobFulfillment::with([
             'jobRequest.employee',
             'jobRequest.jobType',
+            'jobRequest.reviewedBy',
+            'jobRequest.verifiedBy',
             'providerEmployee',
             'createdBy',
             'costAdjustedBy',

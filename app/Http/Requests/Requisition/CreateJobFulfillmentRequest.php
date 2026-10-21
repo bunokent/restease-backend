@@ -18,7 +18,7 @@ class CreateJobFulfillmentRequest extends FormRequest
         return [
             'job_request_id' => ['required', 'uuid', 'exists:job_requests,id'],
             'service_description' => ['required', 'string', 'max:500'],
-            'provider_type' => ['required', Rule::in([JobFulfillment::PROVIDER_INTERNAL, JobFulfillment::PROVIDER_EXTERNAL])],
+            'provider_type' => ['required', Rule::in([JobFulfillment::PROVIDER_IN_HOUSE, JobFulfillment::PROVIDER_THIRD_PARTY])],
             'provider_employee_id' => ['nullable', 'required_if:provider_type,internal', 'uuid', 'exists:employees,id'],
             'service_provider' => ['nullable', 'required_if:provider_type,external', 'string', 'max:255'],
             'service_date' => ['nullable', 'date'],
