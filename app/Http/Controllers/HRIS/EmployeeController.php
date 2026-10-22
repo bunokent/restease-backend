@@ -10,7 +10,10 @@ use App\Http\Controllers\ApiController;
 use App\Http\Requests\HRIS\CreateEmployeeRequest;
 use App\Http\Requests\HRIS\EditEmployeeRequest;
 use App\Http\Resources\EmployeeResource;
+use App\Models\Certificate;
+use App\Models\EducationalBackground;
 use App\Models\Employee;
+use App\Models\License;
 use App\Models\Role;
 use App\Models\User;
 use Carbon\Carbon;
@@ -132,13 +135,63 @@ class EmployeeController extends ApiController
                     'user_id' => $user->id,
                     'f_name' => trim($employeeData['f_name']),
                     'l_name' => trim($employeeData['l_name']),
-                    'm_name' => trim($employeeData['m_name']),
+                    'm_name' => isset($employeeData['m_name']) && $employeeData['m_name'] !== null ? trim($employeeData['m_name']) : '',
                     'sex' => trim($employeeData['sex']),
                     'dob' => Carbon::parse($employeeData['dob'])->format('Y-m-d'),
                     'civil_status' => trim($employeeData['civil_status']),
                     'contact_number' => $phone->formatNational(),
                     'address' => strtolower(trim($employeeData['address'])),
                 ]);
+
+                // An employee has at most one educational background, and it is
+                // only stored when something was actually filled in.
+                $edu = $employeeData['educational_background'] ?? [];
+
+                if (! empty($edu['highest_attainment'])) {
+                    EducationalBackground::create([
+                        'employee_id' => $employee->id,
+                        'highest_attainment' => $edu['highest_attainment'],
+                        'degree_or_program' => $edu['degree_or_program'] ?? null,
+                        'field_of_study' => $edu['field_of_study'] ?? null,
+                        'institution' => $edu['institution'] ?? null,
+                        'start_year' => ! empty($edu['start_year']) ? (int) $edu['start_year'] : null,
+                        'end_year' => ! empty($edu['end_year']) ? (int) $edu['end_year'] : null,
+                        'honors' => $edu['honors'] ?? null,
+                    ]);
+                }
+
+                if (! empty($employeeData['certificates']) && is_array($employeeData['certificates'])) {
+                    foreach ($employeeData['certificates'] as $cert) {
+                        if (empty($cert['certificate_name']) || empty($cert['issuing_organization'])) {
+                            continue;
+                        }
+                        Certificate::create([
+                            'employee_id' => $employee->id,
+                            'certificate_name' => $cert['certificate_name'],
+                            'issuing_organization' => $cert['issuing_organization'],
+                            'date_issued' => $cert['date_issued'] ?? null,
+                            'expiry_date' => $cert['expiry_date'] ?? null,
+                            'credential_id' => $cert['credential_id'] ?? null,
+                        ]);
+                    }
+                }
+
+                if (! empty($employeeData['licenses']) && is_array($employeeData['licenses'])) {
+                    foreach ($employeeData['licenses'] as $license) {
+                        if (empty($license['license_name']) || empty($license['issuing_authority']) || empty($license['license_number'])) {
+                            continue;
+                        }
+                        License::create([
+                            'employee_id' => $employee->id,
+                            'license_name' => $license['license_name'],
+                            'issuing_authority' => $license['issuing_authority'],
+                            'license_number' => $license['license_number'],
+                            'date_issued' => $license['date_issued'] ?? null,
+                            'expiry_date' => $license['expiry_date'] ?? null,
+                            'status' => $license['status'] ?? 'Active',
+                        ]);
+                    }
+                }
 
                 if (count($employeeData['roles']) > 1) {
                     $roles = [];
@@ -166,7 +219,7 @@ class EmployeeController extends ApiController
 
         $token = $generateToken->execute($user, TokenType::Setup->value);
 
-        $employee->load('user.roles');
+        $employee->load('user.roles', 'educationalBackground', 'certificates', 'licenses');
         $roles = $user->roles->pluck('name')->toArray();
 
         $sendVerificationEmail->execute($user, $token, $roles, $employee->f_name);
@@ -183,7 +236,7 @@ class EmployeeController extends ApiController
             return $this->badRequest();
         }
 
-        $employee = Employee::with('user')->find($id);
+        $employee = Employee::with('user', 'educationalBackground', 'certificates', 'licenses')->find($id);
 
         if (! $employee) {
             return $this->notFound('Employee not found.');
