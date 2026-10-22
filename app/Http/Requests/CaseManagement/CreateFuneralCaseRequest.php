@@ -4,6 +4,7 @@ namespace App\Http\Requests\CaseManagement;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class CreateFuneralCaseRequest extends FormRequest
 {
@@ -12,11 +13,33 @@ class CreateFuneralCaseRequest extends FormRequest
         return true;
     }
 
+    /**
+     * A client created inline cannot own a package that already exists, so
+     * the package id is dropped whenever the client is created inline.
+     */
+    protected function prepareForValidation(): void
+    {
+        if (! empty($this->input('new_client'))) {
+            $this->replace($this->except('client_package_id'));
+        }
+    }
+
     public function rules(): array
     {
         $client = $this->route('client');
 
         return [
+            /* ----------------------------------------------------------
+             * Body retrieval record — optional. When one is picked it
+             * owns the deceased profile; otherwise the details come
+             * with the request.
+             * ---------------------------------------------------------- */
+            'body_retrieval_record_id' => [
+                'nullable',
+                'uuid',
+                'exists:body_retrieval_records,id',
+            ],
+
             // Client Profile (Inline client creation
             'new_client' => [
                 'nullable',
@@ -57,20 +80,25 @@ class CreateFuneralCaseRequest extends FormRequest
                 'in:single,married,widowed',
             ],
 
-            // Deceased Profile
-            'f_name' => ['required', 'string', 'max:255'],
-            'l_name' => ['required', 'string', 'max:255'],
-            'm_name' => ['nullable', 'string', 'max:255'],
-            'sex' => ['required', 'in:male,female'],
-            'dob' => ['required', 'date', 'before:today'],
-            'place_of_death' => ['nullable', 'string', 'max:255'],
-            'civil_status' => ['nullable', 'in:single,married,widow,separated'],
-            'religion' => ['nullable', 'string', 'max:100'],
-            'nationality' => ['nullable', 'string', 'max:100'],
-            'occupation' => ['nullable', 'string', 'max:255'],
-            'name_of_father' => ['nullable', 'string', 'max:255'],
-            'mother_maid_name' => ['nullable', 'string', 'max:255'],
-            'relationship' => ['nullable', 'string', 'max:100'],
+            /* ----------------------------------------------------------
+             * Deceased Profile — optional corrections on top of the
+             * profile that came with the body retrieval record.
+             * ---------------------------------------------------------- */
+            'f_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'l_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'm_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'sex' => ['sometimes', 'nullable', 'in:male,female'],
+            'dob' => ['sometimes', 'nullable', 'date', 'before:today'],
+            'place_of_death' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'civil_status' => ['sometimes', 'nullable', 'in:single,married,widow,separated'],
+            'religion' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'nationality' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'occupation' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'name_of_father' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'mother_maid_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'informant_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'relationship' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'phone_number' => ['sometimes', 'nullable', 'string', 'max:20'],
 
             // Package
             'client_package_id' => [
@@ -100,6 +128,7 @@ class CreateFuneralCaseRequest extends FormRequest
                 'exists:beneficiaries,id',
             ],
 
+            // True when the deceased is the client / plan holder themselves.
             'is_plan_holder' => ['nullable', 'boolean'],
 
             // Funeral Case
@@ -111,25 +140,50 @@ class CreateFuneralCaseRequest extends FormRequest
         ];
     }
 
+    /**
+     * Without a body retrieval record there is no deceased profile to copy
+     * from, so the details of the deceased have to come with the request.
+     */
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $v): void {
+            if ($this->filled('body_retrieval_record_id')) {
+                return;
+            }
+
+            $required = [
+                'f_name' => 'The first name of the deceased is required.',
+                'l_name' => 'The last name of the deceased is required.',
+                'sex' => 'The sex of the deceased is required.',
+            ];
+
+            foreach ($required as $field => $message) {
+                if (blank($this->input($field))) {
+                    $v->errors()->add($field, $message);
+                }
+            }
+        });
+    }
+
     public function messages(): array
     {
         return [
+            /* ---------- Body Retrieval Record ---------- */
+            'body_retrieval_record_id.uuid' => 'The selected body retrieval record is invalid.',
+            'body_retrieval_record_id.exists' => 'The selected body retrieval record does not exist.',
+
             /* ---------- Deceased Profile ---------- */
-            'f_name.required' => 'The first name is required.',
             'f_name.string' => 'The first name must be a valid text.',
             'f_name.max' => 'The first name must not exceed 255 characters.',
 
-            'l_name.required' => 'The last name is required.',
             'l_name.string' => 'The last name must be a valid text.',
             'l_name.max' => 'The last name must not exceed 255 characters.',
 
             'm_name.string' => 'The middle name must be a valid text.',
             'm_name.max' => 'The middle name must not exceed 255 characters.',
 
-            'sex.required' => 'The sex is required.',
             'sex.in' => 'The sex must be either male or female.',
 
-            'dob.required' => 'The date of birth is required.',
             'dob.date' => 'The date of birth must be a valid date.',
             'dob.before' => 'The date of birth must be a date before today.',
 
@@ -153,8 +207,14 @@ class CreateFuneralCaseRequest extends FormRequest
             'mother_maid_name.string' => "The mother's maiden name must be a valid text.",
             'mother_maid_name.max' => "The mother's maiden name must not exceed 255 characters.",
 
+            'informant_name.string' => 'The informant name must be a valid text.',
+            'informant_name.max' => 'The informant name must not exceed 255 characters.',
+
             'relationship.string' => 'The relationship must be a valid text.',
             'relationship.max' => 'The relationship must not exceed 100 characters.',
+
+            'phone_number.string' => 'The phone number must be a valid text.',
+            'phone_number.max' => 'The phone number must not exceed 20 characters.',
 
             /* ---------- Package ---------- */
             'client_package_id.required_without' => 'Either an existing package or a new package is required.',

@@ -41,4 +41,13 @@ class DeceasedProfile extends Model
     {
         return $this->hasMany(BodyRetrievalRecord::class);
     }
+
+    /**
+     * The case filed for this deceased. A profile can back several cases
+     * (one per package), so this is the most recent one.
+     */
+    public function funeralCases(): HasMany
+    {
+        return $this->hasMany(FuneralCase::class);
+    }
 }

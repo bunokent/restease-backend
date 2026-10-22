@@ -16,6 +16,7 @@ Route::middleware([
     Route::get('/', [BodyRetrievalController::class, 'index']);
     Route::get('/drivers', [BodyRetrievalController::class, 'drivers']);
     Route::get('/check-duplicate', [BodyRetrievalController::class, 'checkDuplicate']);
+    Route::get('/available', [BodyRetrievalController::class, 'available']);
 
     Route::post('/', [BodyRetrievalController::class, 'store']);
 

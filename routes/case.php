@@ -4,7 +4,10 @@ use App\Enums\RoleName;
 use App\Http\Controllers\CaseManagement\FuneralCaseController;
 use App\Http\Controllers\CaseManagement\FuneralCaseEquipmentController;
 
-Route::prefix('case')->group(function () {
+Route::middleware([
+    'auth:sanctum',
+    'role:'.RoleName::Admin->value.','.RoleName::Frontdesk->value,
+])->prefix('case')->group(function () {
     Route::get('/', [FuneralCaseController::class, 'index']);
     Route::get('/get/{caseId}', [FuneralCaseController::class, 'get']);
     Route::post('/store/new-client', [FuneralCaseController::class, 'storeWithNewClient']);
