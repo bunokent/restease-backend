@@ -69,23 +69,13 @@ class ItemInventoryController extends ApiController
         ]);
     }
 
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
         if (! Str::isUuid($id)) {
             return $this->badRequest('Item detail id invalid.');
         }
 
-        $itemDetail = ItemDetail::with([
-            'item',
-            'casket',
-            'itemInventoryLogs' => function ($builder) {
-                $builder->orderByDesc('created_at')->orderByDesc('id');
-            },
-            'itemInventoryLogs.request',
-            'itemInventoryLogs.delivery',
-            'itemInventoryLogs.returnSlip',
-            'itemInventoryLogs.purchaseOrder',
-        ])->find($id);
+        $itemDetail = ItemDetail::with(['item', 'casket'])->find($id);
 
         if (! $itemDetail) {
             return $this->notFound('Item detail does not exist.');
@@ -94,6 +84,31 @@ class ItemInventoryController extends ApiController
         if ($itemDetail->item && $itemDetail->item->type === ItemType::Casket->value) {
             return $this->notFound('Item detail does not exist.');
         }
+
+        $logsQuery = $itemDetail->itemInventoryLogs()
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->with(['request', 'delivery', 'returnSlip', 'purchaseOrder']);
+
+        if ($request->filled('month') && $request->query('month') !== 'all') {
+            $monthVal = $request->query('month');
+            $monthMap = [
+                'january' => 1, 'february' => 2, 'march' => 3, 'april' => 4,
+                'may' => 5, 'june' => 6, 'july' => 7, 'august' => 8,
+                'september' => 9, 'october' => 10, 'november' => 11, 'december' => 12,
+            ];
+            $monthNum = $monthMap[strtolower(trim($monthVal))] ?? (is_numeric($monthVal) ? (int)$monthVal : null);
+            if ($monthNum) {
+                $logsQuery->whereMonth('created_at', $monthNum);
+            }
+        }
+        if ($request->filled('year') && $request->query('year') !== 'all') {
+            $logsQuery->whereYear('created_at', $request->query('year'));
+        }
+
+        $logs = $logsQuery->paginate(8);
+
+        $itemDetail->setRelation('itemInventoryLogs', $logs);
 
         return $this->ok('Item detail fetched successfully.', $itemDetail);
     }
