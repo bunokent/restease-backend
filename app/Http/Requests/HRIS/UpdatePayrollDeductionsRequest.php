@@ -27,7 +27,7 @@ class UpdatePayrollDeductionsRequest extends FormRequest
         return [
             'deductions' => ['present', 'array'],
             'deductions.*.id' => ['sometimes', 'nullable', 'uuid'],
-            'deductions.*.note' => ['required', 'string', 'max:255'],
+            'deductions.*.name' => ['required', 'string', 'max:255'],
             'deductions.*.amount' => ['required', 'numeric', 'gt:0'],
         ];
     }
@@ -40,7 +40,7 @@ class UpdatePayrollDeductionsRequest extends FormRequest
     public function attributes(): array
     {
         return [
-            'deductions.*.note' => 'note',
+            'deductions.*.name' => 'name',
             'deductions.*.amount' => 'amount',
         ];
     }

@@ -8,6 +8,7 @@ use App\Http\Requests\HRIS\EditEmployeeRoleRequest;
 use App\Http\Resources\EmployeeResource;
 use App\Models\Employee;
 use App\Models\Role;
+use App\Support\EmployeeRoleFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,6 +29,7 @@ class EmployeeRoleController extends ApiController
         }
 
         $search = trim((string) $request->query('search', ''));
+        $roleId = EmployeeRoleFilter::roleId($request);
 
         $base = Employee::query();
         if ($user->hasRoleName(RoleName::HRPersonnel->value)) {
@@ -57,6 +59,8 @@ class EmployeeRoleController extends ApiController
             $query->whereRaw('LOWER(f_name) LIKE ?', [strtolower($search).'%']);
         }
 
+        EmployeeRoleFilter::apply($query, $roleId);
+
         $employees = $query->paginate(8);
         $employees->setPath(config('app.frontend_url').'/roles');
         $employees->getCollection()->transform(
@@ -66,6 +70,7 @@ class EmployeeRoleController extends ApiController
         return $this->ok('Employees roles fetched successfully.', [
             ...$employees->toArray(),
             'stats' => $stats,
+            'roles' => EmployeeRoleFilter::options($user),
         ]);
     }
 

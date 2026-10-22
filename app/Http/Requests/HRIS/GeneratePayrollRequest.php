@@ -5,6 +5,10 @@ namespace App\Http\Requests\HRIS;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
+/**
+ * Generates the draft payslips of every payroll role that has an active pay
+ * rate over the given period.
+ */
 class GeneratePayrollRequest extends FormRequest
 {
     /**
@@ -23,7 +27,6 @@ class GeneratePayrollRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'role_id' => ['nullable', 'integer'],
             'start_date' => ['required', 'date_format:Y-m-d'],
             'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
         ];
@@ -32,7 +35,6 @@ class GeneratePayrollRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'role_id.exists' => 'The selected role is not eligible for task-based payroll.',
             'start_date.required' => 'The period start date is required.',
             'end_date.required' => 'The period end date is required.',
             'end_date.after_or_equal' => 'The period end date must be on or after its start date.',

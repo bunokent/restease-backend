@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'user_id',
@@ -77,6 +78,21 @@ class Employee extends Model
     public function returnSlips(): HasMany
     {
         return $this->hasMany(ReturnSlip::class, 'prepared_by');
+    }
+
+    public function educationalBackground(): HasOne
+    {
+        return $this->hasOne(EducationalBackground::class);
+    }
+
+    public function certificates(): HasMany
+    {
+        return $this->hasMany(Certificate::class);
+    }
+
+    public function licenses(): HasMany
+    {
+        return $this->hasMany(License::class);
     }
 
     protected function casts(): array

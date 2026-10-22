@@ -43,7 +43,6 @@ return new class extends Migration
             $table->decimal('net_amount', 12, 2)->default(0);
             $table->string('status')->default('draft'); // draft, finalized, paid, void
             $table->string('payslip_number')->nullable()->unique(); // PYN-YYYY-000001
-            $table->string('acknowledgement_number')->nullable()->unique(); // ACKPY-YYYY-000001
             $table->date('date_paid')->nullable(); // set when the payslip is marked as paid
             $table->text('deduction_notes')->nullable();
             $table->timestamps();

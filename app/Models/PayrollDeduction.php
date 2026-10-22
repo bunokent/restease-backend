@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'payroll_id',
-    'note',
+    'name',
     'amount',
 ])]
 class PayrollDeduction extends Model
