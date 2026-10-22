@@ -11,7 +11,6 @@ use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\HRIS\GeneratePayrollRequest;
-use App\Http\Requests\HRIS\RefreshPayrollRequest;
 use App\Http\Requests\HRIS\UpdatePayrollDeductionsRequest;
 use App\Models\BodyRetrievalRecord;
 use App\Models\ManufacturedCasket;
@@ -55,12 +54,7 @@ class PayrollController extends ApiController
             return $this->unauthorized();
         }
 
-        $roleOrder = array_flip(RoleName::payrollRoles());
-
-        $roles = Role::whereIn('name', RoleName::payrollRoles())
-            ->get()
-            ->sortBy(fn (Role $role) => $roleOrder[$role->name] ?? PHP_INT_MAX)
-            ->values();
+        $roles = $this->payrollRoles();
 
         $roleId = (int) $request->query('role_id');
         $startDate = $request->query('start_date');
@@ -207,13 +201,24 @@ class PayrollController extends ApiController
             ->orderByDesc('gross_amount')
             ->get();
 
+        $start = Carbon::parse($period->start_date)->startOfDay();
+        $end = Carbon::parse($period->end_date)->endOfDay();
+
         return $this->ok('Payroll period fetched successfully.', [
             'period' => $period,
             'payslips' => $payslips,
+            'roles_without_pay_rate' => $this->rolesWithoutPayRate($start, $end),
         ]);
     }
 
-    public function refreshByRole(RefreshPayrollRequest $request, string $id): JsonResponse
+    /**
+     * Refresh the draft payslips of every payroll role in the period.
+     *
+     * Roles without a pay rate covering the period cannot be priced, so they
+     * are skipped and reported back — the period details page shows them as a
+     * note so the user knows why they have no payslip.
+     */
+    public function refresh(string $id): JsonResponse
     {
         if (! $this->canManagePayroll()) {
             return $this->unauthorized();
@@ -228,33 +233,27 @@ class PayrollController extends ApiController
             return $this->notFound('Payroll period not found.');
         }
 
-        $validated = $request->validated();
-        $roleName = $validated['role_name'];
-
-        $role = Role::where('name', $roleName)->first();
-        if (! $role || ! in_array($role->name, RoleName::payrollRoles(), true)) {
-            return $this->unprocessableEntity([
-                'errors' => ['role_name' => ['The selected role is not eligible for task-based payroll.']],
-            ]);
-        }
-
         $start = Carbon::parse($period->start_date)->startOfDay();
         $end = Carbon::parse($period->end_date)->endOfDay();
 
-        $noRateResponse = $this->payRateMissingResponse($role, $start, $end);
-        if ($noRateResponse !== null) {
-            return $noRateResponse;
-        }
+        $rolesWithoutPayRate = [];
+        $payslips = collect();
 
         try {
-            $payslips = $this->syncDraftPayrolls($role, $period);
+            foreach ($this->payrollRoles() as $role) {
+                if (! $this->roleHasPayRate($role, $start, $end)) {
+                    $rolesWithoutPayRate[] = $this->roleSummary($role);
+                    continue;
+                }
+
+                $payslips = $payslips->merge($this->syncDraftPayrolls($role, $period));
+            }
         } catch (CustomValidationException $exception) {
             return $this->payRateUnprocessable($exception);
         } catch (Throwable $throwable) {
             Log::error('Failed to refresh payslip drafts', [
                 'message' => $throwable->getMessage(),
                 'period_id' => $id,
-                'role_id' => $role->id,
             ]);
 
             return $this->internalServerError('Something went wrong while refreshing the payslip drafts.');
@@ -262,7 +261,8 @@ class PayrollController extends ApiController
 
         return $this->ok('Payslip items refreshed successfully.', [
             'period' => $period,
-            'payslips' => $payslips,
+            'payslips' => $payslips->values(),
+            'roles_without_pay_rate' => $rolesWithoutPayRate,
         ]);
     }
 
@@ -347,9 +347,11 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Generate the first draft payslips for a role over the selected period.
+     * Generate the draft payslips of every payroll role that has an active
+     * pay rate over the selected period.
      *
-     * Use {@see refresh()} afterwards to pull in tasks that finish later on.
+     * Roles without a pay rate are skipped and reported back so the caller can
+     * tell the user which roles will not produce a payslip.
      */
     public function generate(GeneratePayrollRequest $request): JsonResponse
     {
@@ -378,18 +380,20 @@ class PayrollController extends ApiController
             );
         }
 
-        try {
-            $roles = Role::whereIn('name', RoleName::payrollRoles())->get();
-            $allPayslips = collect();
+        $rolesWithoutPayRate = [];
+        $allPayslips = collect();
 
-            foreach ($roles as $role) {
-                $noRateResponse = $this->payRateMissingResponse($role, $start, $end);
-                if ($noRateResponse !== null) {
+        try {
+            foreach ($this->payrollRoles() as $role) {
+                if (! $this->roleHasPayRate($role, $start, $end)) {
+                    $rolesWithoutPayRate[] = $this->roleSummary($role);
                     continue;
                 }
-                $payslips = $this->syncDraftPayrolls($role, $period);
-                $allPayslips = $allPayslips->merge($payslips);
+
+                $allPayslips = $allPayslips->merge($this->syncDraftPayrolls($role, $period));
             }
+        } catch (CustomValidationException $exception) {
+            return $this->payRateUnprocessable($exception);
         } catch (Throwable $throwable) {
             Log::error('Failed to generate payslip drafts', [
                 'message' => $throwable->getMessage(),
@@ -403,10 +407,9 @@ class PayrollController extends ApiController
         return $this->created('Payslip drafts generated successfully.', [
             'period' => $period,
             'payslips' => $allPayslips->values(),
+            'roles_without_pay_rate' => $rolesWithoutPayRate,
         ]);
     }
-
-    // refresh() removed; use refreshByRole() via payroll period.
 
     /**
      * Replace the deduction line items of a draft payslip with the submitted list.
@@ -689,28 +692,6 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Generate the primary draft payslips for a role over the period from
-     * $start to $end, creating the period when it does not exist yet.
-     *
-     * @return array{period: PayrollPeriod, payslips: Collection<int, Payslip>}
-     */
-    private function generateDraftsForRole(Role $role, Carbon $start, Carbon $end): array
-    {
-        $period = PayrollPeriod::firstOrCreate(
-            [
-                'start_date' => $start->toDateString(),
-                'end_date' => $end->toDateString(),
-            ],
-            ['status' => PayrollPeriodStatus::Open->value],
-        );
-
-        return [
-            'period' => $period,
-            'payslips' => $this->syncDraftPayrolls($role, $period),
-        ];
-    }
-
-    /**
      * Add any missing task items to a role's draft payslips for a period.
      *
      * Tasks are collected per worker from the period's date range: a draft
@@ -718,7 +699,7 @@ class PayrollController extends ApiController
      * are appended and each payslip's totals are recalculated. Tasks that have
      * already been priced (unique source_type + source_id + role_id) are
      * skipped, so the call is idempotent. Finalized or paid payslips are locked
-     * and left untouched.
+     * and left untouched. Only the role's own payslips are returned.
      *
      * @return Collection<int, Payslip>
      */
@@ -765,7 +746,7 @@ class PayrollController extends ApiController
 
             return Payslip::with(self::PAYSLIP_RELATIONS)
                 ->where('payroll_period_id', $period->id)
-                ->orderBy('role_id')
+                ->where('role_id', $role->id)
                 ->orderByDesc('gross_amount')
                 ->get();
         });
@@ -1029,35 +1010,64 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Drafts can only be priced from a pay rate, so the selected period must
-     * be covered by one: a rate for the role whose effective window spans the
-     * whole [start, end] range.
+     * The payroll roles in their canonical order: driver, carpenter, painter,
+     * designer.
      *
-     * Returns a toastable 422 when none does, or null when generation may
-     * proceed.
+     * @return Collection<int, Role>
      */
-    private function payRateMissingResponse(Role $role, Carbon $start, Carbon $end): ?JsonResponse
+    private function payrollRoles(): Collection
     {
-        $coversRange = PayRate::where('role_id', $role->id)
+        $order = array_flip(RoleName::payrollRoles());
+
+        return Role::whereIn('name', RoleName::payrollRoles())
+            ->get()
+            ->sortBy(fn (Role $role) => $order[$role->name] ?? PHP_INT_MAX)
+            ->values();
+    }
+
+    /**
+     * A role's identity, as sent to the frontend.
+     *
+     * @return array{id: int, name: string, display_name: string}
+     */
+    private function roleSummary(Role $role): array
+    {
+        return [
+            'id' => $role->id,
+            'name' => $role->name,
+            'display_name' => $role->display_name ?? (RoleName::tryFrom($role->name)?->displayName() ?? $role->name),
+        ];
+    }
+
+    /**
+     * Whether the role has a pay rate whose effective window spans the whole
+     * [start, end] range — the condition for its drafts to be priceable.
+     */
+    private function roleHasPayRate(Role $role, Carbon $start, Carbon $end): bool
+    {
+        return PayRate::where('role_id', $role->id)
             ->whereDate('effective_from', '<=', $start->toDateString())
             ->where(function ($query) use ($end) {
                 $query->whereNull('effective_to')
                     ->orWhereDate('effective_to', '>=', $end->toDateString());
             })
             ->exists();
+    }
 
-        if ($coversRange) {
-            return null;
-        }
-
-        $roleName = RoleName::tryFrom($role->name)?->displayName() ?? $role->name;
-        $range = $start->format('M j, Y').' - '.$end->format('M j, Y');
-        $message = "No pay rate covers {$roleName} for {$range}. Add or adjust a pay rate's effective dates before generating payroll.";
-
-        return $this->unprocessableEntity([
-            'message' => $message,
-            'errors' => ['pay_rate' => [$message]],
-        ]);
+    /**
+     * The payroll roles that have no pay rate covering the range.
+     *
+     * They cannot be priced, so no payslip is generated for them.
+     *
+     * @return array<int, array{id: int, name: string, display_name: string}>
+     */
+    private function rolesWithoutPayRate(Carbon $start, Carbon $end): array
+    {
+        return $this->payrollRoles()
+            ->reject(fn (Role $role) => $this->roleHasPayRate($role, $start, $end))
+            ->map(fn (Role $role) => $this->roleSummary($role))
+            ->values()
+            ->all();
     }
 
     /**
