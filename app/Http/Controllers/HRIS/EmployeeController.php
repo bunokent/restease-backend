@@ -16,6 +16,7 @@ use App\Models\Employee;
 use App\Models\License;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\EmployeeRoleFilter;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,6 +39,7 @@ class EmployeeController extends ApiController
         }
 
         $search = trim((string) $request->query('search', ''));
+        $roleId = EmployeeRoleFilter::roleId($request);
 
         $base = Employee::query();
         if ($user->hasRoleName(RoleName::HRPersonnel->value)) {
@@ -66,6 +68,8 @@ class EmployeeController extends ApiController
             $query->whereRaw('LOWER(f_name) LIKE ?', [strtolower($search).'%']);
         }
 
+        EmployeeRoleFilter::apply($query, $roleId);
+
         $employees = $query->paginate(8);
         $employees->setPath(config('app.frontend_url').'/employees');
         $employees->getCollection()->transform(
@@ -75,6 +79,7 @@ class EmployeeController extends ApiController
         return $this->ok('Employees fetched successfully.', [
             ...$employees->toArray(),
             'stats' => $stats,
+            'roles' => EmployeeRoleFilter::options($user),
         ]);
     }
 
