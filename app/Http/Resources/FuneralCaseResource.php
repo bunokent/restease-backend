@@ -18,6 +18,7 @@ class FuneralCaseResource extends JsonResource
         return [
             'id' => $this->id,
             'deceased_profile_id' => $this->deceased_profile_id,
+            'body_retrieval_record_id' => $this->body_retrieval_record_id,
             'case_number' => $this->case_number,
             'wake_start_date' => $this->wake_start_date,
             'address' => $this->address,
@@ -31,6 +32,12 @@ class FuneralCaseResource extends JsonResource
 
             // relationship
             'deceased_profile' => $this->whenLoaded('deceasedProfile', fn () => new DeceasedProfileResource($this->deceasedProfile)),
+            'body_retrieval_record' => $this->whenLoaded(
+                'bodyRetrievalRecord',
+                fn () => $this->bodyRetrievalRecord
+                    ? new BodyRetrievalResource($this->bodyRetrievalRecord)
+                    : null
+            ),
             'client_package' => $this->whenLoaded(
                 'clientPackage',
                 fn () => new ClientPackageResource($this->clientPackage)

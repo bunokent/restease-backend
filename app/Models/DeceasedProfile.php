@@ -43,8 +43,8 @@ class DeceasedProfile extends Model
     }
 
     /**
-     * Funeral cases filed under this profile. A profile only becomes
-     * eligible for a body retrieval once it sits behind a case.
+     * The case filed for this deceased. A profile can back several cases
+     * (one per package), so this is the most recent one.
      */
     public function funeralCases(): HasMany
     {

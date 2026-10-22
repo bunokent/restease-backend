@@ -15,6 +15,7 @@ use App\Http\Requests\CaseManagement\UpdateInternmentRequest;
 use App\Http\Resources\FuneralCaseResource;
 use App\Http\Resources\WakeScheduleResource;
 use App\Models\Beneficiary;
+use App\Models\BodyRetrievalRecord;
 use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\ClientPackageDetail;
@@ -23,16 +24,31 @@ use App\Models\FuneralCase;
 use App\Models\Role;
 use App\Models\ServicePackage;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class FuneralCaseController extends ApiController
 {
+    /**
+     * The relations of a body-retrieval record that the case payloads expose.
+     *
+     * `driver` and `createdBy` sit below the retrieval record, so they need
+     * their own chain — loading `bodyRetrievalRecord` alone leaves them out
+     * of the response and the case detail view renders empty fields.
+     */
+    private const BODY_RETRIEVAL_RELATIONS = [
+        'bodyRetrievalRecord.driver',
+        'bodyRetrievalRecord.createdBy',
+    ];
+
     public function index(Request $request): JsonResponse
     {
         try {
@@ -41,6 +57,7 @@ class FuneralCaseController extends ApiController
 
             $query = FuneralCase::with([
                 'deceasedProfile.client',
+                ...self::BODY_RETRIEVAL_RELATIONS,
                 'clientPackage.servicePackage.inclusions',
                 'clientPackage.servicePackage.casket',
                 'clientPackage.clientPackageDetails.beneficiary',
@@ -163,6 +180,7 @@ class FuneralCaseController extends ApiController
     {
         $funeralCase->load([
             'deceasedProfile.client',
+            ...self::BODY_RETRIEVAL_RELATIONS,
             'clientPackage.servicePackage.inclusions',
             'clientPackage.servicePackage.casket',
             'clientPackage.clientPackageDetails.beneficiary',
@@ -227,28 +245,48 @@ class FuneralCaseController extends ApiController
         return $this->handleStore($request, null);
     }
 
+    /**
+     * Files a funeral case.
+     *
+     * The case may be filed from a recorded body retrieval — the retrieval
+     * owns the deceased profile — or straight from the details of the
+     * deceased. The client may be an existing one (with an existing package
+     * or a package created inline) or a brand-new one.
+     */
     public function handleStore(
         CreateFuneralCaseRequest $request,
         ?Client $client = null): JsonResponse
     {
         $data = $request->validated();
 
+        // The deceased may be the client / plan holder themselves.
+        $isPlanHolder = (bool) ($data['is_plan_holder'] ?? false);
+
         try {
-            $funeralCase = DB::transaction(function () use ($data, &$client) {
+            $funeralCase = DB::transaction(function () use ($data, $isPlanHolder, &$client) {
 
                 /* ----------------------------------------------------------
-                 * 0. Resolve client — existing OR create inline
+                 * 0. Body retrieval record — the source of the deceased.
+                 *    Optional: without one the deceased is described by the
+                 *    request itself.
+                 * ---------------------------------------------------------- */
+                [$record, $deceasedProfile] = $this->resolveBodyRetrieval($data);
+
+                /* ----------------------------------------------------------
+                 * 1. Resolve client — existing OR create inline
                  * ---------------------------------------------------------- */
                 if (! empty($data['new_client'])) {
-                    $client = $this->createInlineClient($data['new_client']);
+                    $client = $this->createInlineClient($data['new_client'], $isPlanHolder);
                 }
 
                 if (! $client) {
-                    return $this->dump('A client is required to create a funeral case.');
+                    throw ValidationException::withMessages([
+                        'client' => 'A client is required to create a funeral case.',
+                    ]);
                 }
 
                 /* ----------------------------------------------------------
-                 * 1. Resolve the package — existing OR create inline
+                 * 2. Resolve the package — existing OR create inline
                  * ---------------------------------------------------------- */
                 if (! empty($data['new_package'])) {
                     $clientPackage = $this->createInlinePackage(
@@ -262,71 +300,93 @@ class FuneralCaseController extends ApiController
                 }
 
                 /* ----------------------------------------------------------
-                 * 2. Deceased profile
+                 * 3. Resolve the beneficiary — optional, but it has to
+                 *    belong to the package the case is filed on.
                  * ---------------------------------------------------------- */
-                $deceasedProfile = DeceasedProfile::create([
-                    'client_id' => $client->id,
-                    'f_name' => $data['f_name'],
-                    'l_name' => $data['l_name'],
-                    'm_name' => $data['m_name'] ?? null,
-                    'sex' => $data['sex'],
-                    'dob' => $data['dob'],
-                    'place_of_death' => $data['place_of_death'] ?? null,
-                    'civil_status' => $data['civil_status'] ?? null,
-                    'religion' => $data['religion'] ?? null,
-                    'nationality' => $data['nationality'] ?? null,
-                    'occupation' => $data['occupation'] ?? null,
-                    'name_of_father' => $data['name_of_father'] ?? null,
-                    'mother_maid_name' => $data['mother_maid_name'] ?? null,
-                    'informant_name' => trim(($client->f_name ?? '').' '.($client->l_name ?? '')) ?: 'Unknown',
-                    'relationship' => $data['relationship'] ?? null,
-                    'phone_number' => $client->contact_number ?? '',
-                ]);
+                $beneficiary = null;
+
+                if (! empty($data['beneficiary_id'])) {
+                    $beneficiary = Beneficiary::where('id', $data['beneficiary_id'])
+                        ->whereHas('clientPackageDetail', function ($q) use ($clientPackage) {
+                            $q->where('client_package_id', $clientPackage->id);
+                        })
+                        ->first();
+
+                    if (! $beneficiary) {
+                        throw ValidationException::withMessages([
+                            'beneficiary_id' => 'The selected beneficiary does not belong to the selected client package.',
+                        ]);
+                    }
+                }
 
                 /* ----------------------------------------------------------
-                 * 3. Funeral case
+                 * 4. The deceased on the retrieval record has to be the
+                 *    person the case is linked to. Checked against the
+                 *    record as it was filed — the corrections below are
+                 *    data fixes, not a change of person.
+                 * ---------------------------------------------------------- */
+                if ($record) {
+                    $this->assertDeceasedMatchesLinkedPerson(
+                        $deceasedProfile,
+                        $client,
+                        $beneficiary,
+                        $isPlanHolder,
+                    );
+                }
+
+                /* ----------------------------------------------------------
+                 * 5. Deceased profile — the one from the retrieval record,
+                 *    with the corrections made while filing the case, or a
+                 *    fresh one built from the request.
+                 * ---------------------------------------------------------- */
+                if ($deceasedProfile) {
+                    $this->attachDeceasedProfile($deceasedProfile, $client, $data);
+                } else {
+                    $deceasedProfile = $this->createDeceasedProfile($data, $client);
+                }
+
+                /* ----------------------------------------------------------
+                 * 6. Funeral case
                  * ---------------------------------------------------------- */
                 $funeralCase = FuneralCase::create([
                     'deceased_profile_id' => $deceasedProfile->id,
+                    'body_retrieval_record_id' => $record?->id,
                     'client_package_id' => $clientPackage->id,
                     'case_number' => 'FC-'.Str::upper(Str::random(8)),
                     'address' => $data['address'] ?? $client->address,
                     'interment_date' => $data['interment_date'] ?? null,
-                    'interment_time' => $data['interment_time'],
+                    'interment_time' => $data['interment_time'] ?? null,
                     'interment_place' => $data['interment_place'] ?? null,
                     'interment_type' => $data['interment_type'],
                     'status' => 'pending',
                 ]);
 
                 /* ----------------------------------------------------------
-                 * 4. Update Client Package Detail and Beneficiary Statuses
+                 * 7. Update Client Package Detail and Beneficiary Statuses
                  * ---------------------------------------------------------- */
                 if (empty($data['new_package'])) {
                     $clientPackage->update(['status' => 'subject_for_approval']);
                     $clientPackage->clientPackageDetails()
                         ->update(['service_status' => 'ongoing']);
 
-                    // Case A: a real beneficiary was chosen
-                    if (! empty($data['beneficiary_id'])) {
-                        $updated = Beneficiary::where('id', $data['beneficiary_id'])
-                            ->whereHas('clientPackageDetail', function ($q) use ($clientPackage) {
-                                $q->where('client_package_id', $clientPackage->id);
-                            })
-                            ->update(['status' => 'deceased']);
-
-                        if ($updated === 0) {
-                            return $this->dump('Beneficiary does not belong to the selected client package.');
-                        }
+                    // The chosen beneficiary is the one who died.
+                    if ($beneficiary) {
+                        $beneficiary->update(['status' => 'deceased']);
                     }
+                }
 
-                    // Case B: the plan holder themselves is the deceased
-                    if (! empty($data['is_plan_holder'])) {
-                        $client->update(['status' => 'deceased']);
-                    }
+                /* ----------------------------------------------------------
+                 * 8. Case B: the plan holder themselves is the deceased.
+                 *    The plan holder status becomes "deceased" whichever way
+                 *    the case was linked (existing or new client/package).
+                 * ---------------------------------------------------------- */
+                if ($isPlanHolder) {
+                    $client->update(['status' => 'deceased']);
                 }
 
                 $funeralCase->load([
                     'deceasedProfile.client',
+                    ...self::BODY_RETRIEVAL_RELATIONS,
                     'clientPackage.servicePackage',
                 ]);
 
@@ -337,8 +397,249 @@ class FuneralCaseController extends ApiController
                 'Funeral case created successfully.',
                 new FuneralCaseResource($funeralCase),
             );
+        } catch (ValidationException $e) {
+            // Field level failures are reported through the standard
+            // validation envelope instead of a generic error.
+            throw $e;
         } catch (Throwable $e) {
-            return $this->dump($e->getMessage());
+            return $this->internalServerError('Failed to create funeral case: '.$e->getMessage());
+        }
+    }
+
+    /* ================================================================
+     * Helper — resolve the body retrieval record behind the case
+     *
+     * The record is optional. Without one there is no deceased profile
+     * yet — it is built from the request instead.
+     * ================================================================ */
+    private function resolveBodyRetrieval(array $data): array
+    {
+        if (empty($data['body_retrieval_record_id'])) {
+            return [null, null];
+        }
+
+        $record = BodyRetrievalRecord::with('deceasedProfile')->find($data['body_retrieval_record_id']);
+
+        if (! $record || ! $record->deceasedProfile) {
+            throw ValidationException::withMessages([
+                'body_retrieval_record_id' => 'The selected body retrieval record has no deceased profile.',
+            ]);
+        }
+
+        if ($record->funeralCase()->exists()) {
+            throw ValidationException::withMessages([
+                'body_retrieval_record_id' => 'This body retrieval record has already been used to file a funeral case.',
+            ]);
+        }
+
+        return [$record, $record->deceasedProfile];
+    }
+
+    /* ================================================================
+     * Helper — link the deceased profile to the client and apply the
+     * corrections made while filing the case.
+     * ================================================================ */
+    private function attachDeceasedProfile(
+        DeceasedProfile $profile,
+        Client $client,
+        array $data
+    ): void {
+        // A profile belongs to a single client — it may not be re-pointed
+        // at somebody else once it has been filed.
+        if ($profile->client_id && $profile->client_id !== $client->id) {
+            throw ValidationException::withMessages([
+                'body_retrieval_record_id' => 'This deceased profile is already linked to another client.',
+            ]);
+        }
+
+        $overrides = Arr::only($data, [
+            'f_name',
+            'l_name',
+            'm_name',
+            'sex',
+            'dob',
+            'place_of_death',
+            'civil_status',
+            'religion',
+            'nationality',
+            'occupation',
+            'name_of_father',
+            'mother_maid_name',
+            'informant_name',
+            'relationship',
+            'phone_number',
+        ]);
+
+        // Only the values that were actually sent are applied — an empty
+        // field means "keep what the retrieval recorded".
+        $profile->fill(array_filter(
+            $overrides,
+            fn ($value) => $value !== null && $value !== ''
+        ));
+
+        $profile->client_id = $client->id;
+
+        $this->fillContactFallbacks($profile, $client);
+
+        $profile->save();
+    }
+
+    /* ================================================================
+     * Helper — build the deceased profile for a case that was filed
+     * without a body retrieval record.
+     * ================================================================ */
+    private function createDeceasedProfile(array $data, Client $client): DeceasedProfile
+    {
+        $profile = DeceasedProfile::create([
+            'client_id' => $client->id,
+            'f_name' => $data['f_name'],
+            'l_name' => $data['l_name'],
+            'm_name' => $data['m_name'] ?? null,
+            'sex' => $data['sex'],
+            'dob' => $data['dob'] ?? null,
+            'place_of_death' => $data['place_of_death'] ?? null,
+            'civil_status' => $data['civil_status'] ?? null,
+            'religion' => $data['religion'] ?? null,
+            'nationality' => $data['nationality'] ?? null,
+            'occupation' => $data['occupation'] ?? null,
+            'name_of_father' => $data['name_of_father'] ?? null,
+            'mother_maid_name' => $data['mother_maid_name'] ?? null,
+            'informant_name' => $data['informant_name'] ?? null,
+            'relationship' => $data['relationship'] ?? null,
+            'phone_number' => $data['phone_number'] ?? null,
+        ]);
+
+        $this->fillContactFallbacks($profile, $client);
+
+        $profile->save();
+
+        return $profile;
+    }
+
+    /* ================================================================
+     * Helper — the informant and the contact number fall back to the
+     * client when they are not known.
+     * ================================================================ */
+    private function fillContactFallbacks(DeceasedProfile $profile, Client $client): void
+    {
+        // The retrieval could not capture an informant — the client is the
+        // one arranging the funeral, so fall back to their details.
+        if (empty($profile->informant_name)) {
+            $profile->informant_name = trim(($client->f_name ?? '').' '.($client->l_name ?? '')) ?: null;
+        }
+
+        if (empty($profile->phone_number)) {
+            $profile->phone_number = $client->contact_number ?? null;
+        }
+    }
+
+    /* ================================================================
+     * Helper — the deceased on the retrieval record has to be the person
+     * the case is linked to.
+     *
+     * A case may be linked to a beneficiary of the package or to the client
+     * as the plan holder. Whoever is linked has to be the deceased on the
+     * record — otherwise the death would be filed against the wrong person.
+     * A client that is neither is just the owner of the package, so it may
+     * be somebody else entirely.
+     * ================================================================ */
+    private function assertDeceasedMatchesLinkedPerson(
+        DeceasedProfile $profile,
+        Client $client,
+        ?Beneficiary $beneficiary,
+        bool $isPlanHolder
+    ): void {
+        $deceased = [
+            'f_name' => $profile->f_name,
+            'l_name' => $profile->l_name,
+            'dob' => $profile->dob,
+        ];
+
+        // A beneficiary was chosen — they have to be the deceased.
+        if ($beneficiary) {
+            [$l_name, $f_name] = $this->parseFullName($beneficiary->name);
+
+            $matches = $this->isSamePerson($deceased, [
+                'f_name' => $f_name,
+                'l_name' => $l_name,
+                'dob' => $beneficiary->beneficiary_birthdate,
+            ]);
+
+            if (! $matches) {
+                throw ValidationException::withMessages([
+                    'beneficiary_id' => 'The selected beneficiary does not match the deceased on the body retrieval record.',
+                ]);
+            }
+        }
+
+        // The client is only the deceased when they are marked as the plan
+        // holder. Otherwise the client merely owns the package and may be
+        // somebody else — filing a case for their beneficiary is normal.
+        if ($isPlanHolder) {
+            $matches = $this->isSamePerson($deceased, [
+                'f_name' => $client->f_name,
+                'l_name' => $client->l_name,
+                'dob' => $client->dob,
+            ]);
+
+            if (! $matches) {
+                throw ValidationException::withMessages([
+                    'client' => 'The client is marked as the plan holder but does not match the deceased on the body retrieval record.',
+                ]);
+            }
+        }
+    }
+
+    /* ================================================================
+     * Helper — are both identities the same person?
+     *
+     * The first and last names have to line up. When both sides carry a
+     * date of birth it has to line up as well. The middle name is not
+     * compared — it is regularly missing on one of the two sides.
+     * ================================================================ */
+    private function isSamePerson(array $a, array $b): bool
+    {
+        if (! $this->sameName($a['f_name'] ?? null, $b['f_name'] ?? null)) {
+            return false;
+        }
+
+        if (! $this->sameName($a['l_name'] ?? null, $b['l_name'] ?? null)) {
+            return false;
+        }
+
+        $dobA = $this->normalizeDate($a['dob'] ?? null);
+        $dobB = $this->normalizeDate($b['dob'] ?? null);
+
+        if ($dobA && $dobB) {
+            return $dobA === $dobB;
+        }
+
+        return true;
+    }
+
+    private function sameName(?string $a, ?string $b): bool
+    {
+        $a = $this->normalizeName($a);
+        $b = $this->normalizeName($b);
+
+        return $a !== '' && $a === $b;
+    }
+
+    private function normalizeName(?string $value): string
+    {
+        return mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) $value)));
+    }
+
+    private function normalizeDate(mixed $value): ?string
+    {
+        if (empty($value)) {
+            return null;
+        }
+
+        try {
+            return Carbon::parse($value)->toDateString();
+        } catch (Throwable) {
+            return null;
         }
     }
 
@@ -426,6 +727,7 @@ class FuneralCaseController extends ApiController
                 new FuneralCaseResource(
                     $funeralCase->fresh()->load([
                         'deceasedProfile.client',
+                        ...self::BODY_RETRIEVAL_RELATIONS,
                         'clientPackage.servicePackage.inclusions',
                         'clientPackage.servicePackage.casket',
                         'clientPackage.clientPackageDetails.beneficiaries',
@@ -474,12 +776,13 @@ class FuneralCaseController extends ApiController
     /* ================================================================
      * Helper — create a client inline from the new_client payload
      * ================================================================ */
-    private function createInlineClient(array $newClient): Client
+    private function createInlineClient(array $newClient, bool $isPlanHolder = false): Client
     {
         $user = null;
 
-        // Create user account for client portal (if email provided)
-        if (! empty($newClient['email'])) {
+        // A client that is the deceased themselves never gets a portal
+        // account — there is nobody left to sign in.
+        if (! $isPlanHolder && ! empty($newClient['email'])) {
             $tmpPass = Str::random(64);
 
             $user = User::create([
@@ -510,7 +813,7 @@ class FuneralCaseController extends ApiController
             'contact_number' => $newClient['contact_number'],
             'email' => $newClient['email'] ?? null,
             'civil_status' => $newClient['civil_status'],
-            'status' => 'active',
+            'status' => $isPlanHolder ? 'deceased' : 'active',
         ]);
 
         // Send setup/verification email to client

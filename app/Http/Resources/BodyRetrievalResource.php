@@ -29,11 +29,22 @@ class BodyRetrievalResource extends JsonResource
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
 
+            // True once the record has been used to file a funeral case.
+            'has_case' => $this->whenLoaded(
+                'funeralCase',
+                fn () => $this->funeralCase !== null
+            ),
+
             // relationships
             'deceased_profile' => $this->whenLoaded(
                 'deceasedProfile',
                 fn () => new DeceasedProfileResource($this->deceasedProfile)
             ),
+            'funeral_case' => $this->whenLoaded('funeralCase', fn () => $this->funeralCase ? [
+                'id' => $this->funeralCase->id,
+                'case_number' => $this->funeralCase->case_number,
+                'status' => $this->funeralCase->status,
+            ] : null),
             'driver' => $this->whenLoaded('driver', fn () => $this->driver ? [
                 'id' => $this->driver->id,
                 'f_name' => $this->driver->f_name,

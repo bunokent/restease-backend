@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'deceased_profile_id',
+    'body_retrieval_record_id',
     'client_package_id',
     'case_number',
     'wake_start_date',
@@ -30,6 +31,16 @@ class FuneralCase extends Model
     public function deceasedProfile(): BelongsTo
     {
         return $this->belongsTo(DeceasedProfile::class);
+    }
+
+    /**
+     * The retrieval record this case was filed from. A case always starts
+     * from a recorded body retrieval, so this is the source of the
+     * deceased profile attached to the case.
+     */
+    public function bodyRetrievalRecord(): BelongsTo
+    {
+        return $this->belongsTo(BodyRetrievalRecord::class);
     }
 
     public function clientPackage(): BelongsTo

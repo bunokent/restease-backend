@@ -35,6 +35,7 @@ class BodyRetrievalController extends ApiController
                 'deceasedProfile',
                 'driver',
                 'createdBy',
+                'funeralCase',
             ]);
 
             if ($search !== '') {
@@ -67,6 +68,46 @@ class BodyRetrievalController extends ApiController
             return $this->ok('Body retrieval records fetched successfully.', $paginator);
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch body retrieval records: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Retrieval records that are still free to file a funeral case from.
+     *
+     * A retrieval record backs at most one case, so the records already
+     * used by a case are left out of this list.
+     */
+    public function available(Request $request): JsonResponse
+    {
+        try {
+            $search = trim((string) $request->query('search', ''));
+
+            $query = BodyRetrievalRecord::with([
+                'deceasedProfile',
+                'driver',
+            ])->whereDoesntHave('funeralCase');
+
+            if ($search !== '') {
+                $term = strtolower($search).'%';
+                $query->where(function ($q) use ($term) {
+                    $q->whereHas('deceasedProfile', function ($sub) use ($term) {
+                        $sub->whereRaw('LOWER(f_name) LIKE ?', [$term])
+                            ->orWhereRaw('LOWER(l_name) LIKE ?', [$term]);
+                    })->orWhereRaw('LOWER(hospital_or_morgue) LIKE ?', [$term]);
+                });
+            }
+
+            $records = $query
+                ->orderByDesc('arrived_at')
+                ->orderByDesc('created_at')
+                ->limit(50)
+                ->get();
+
+            return $this->ok('Available body retrieval records fetched successfully.', [
+                'body_retrievals' => BodyRetrievalResource::collection($records)->resolve(),
+            ]);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch available body retrieval records: '.$e->getMessage());
         }
     }
 

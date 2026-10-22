@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'deceased_profile_id',
@@ -26,6 +27,15 @@ class BodyRetrievalRecord extends Model
     public function deceasedProfile(): BelongsTo
     {
         return $this->belongsTo(DeceasedProfile::class);
+    }
+
+    /**
+     * The case filed from this retrieval. A retrieval record can back at
+     * most one case.
+     */
+    public function funeralCase(): HasOne
+    {
+        return $this->hasOne(FuneralCase::class, 'body_retrieval_record_id');
     }
 
     public function driver(): BelongsTo
