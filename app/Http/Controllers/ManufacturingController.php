@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Actions\UpdateCasketStock;
+use App\Enums\CasketInventoryLogType;
 use App\Http\Requests\CasketRequests\CarpentRequest;
 use App\Http\Requests\CasketRequests\DesignRequest;
 use App\Http\Requests\CasketRequests\PaintRequest;
@@ -933,6 +935,16 @@ class ManufacturingController extends ApiController
         ]);
 
         $casketRequest->load(['casket', 'manufacturedCasket']);
+
+        if ($casketRequest->casket) {
+            app(UpdateCasketStock::class)->execute(
+                casket: $casketRequest->casket,
+                stockChange: 1,
+                logType: CasketInventoryLogType::Manufacture,
+                manufacturedCasket: $mc,
+                note: "Manufactured casket completed ({$mc->serial_num})"
+            );
+        }
 
         $casketName = $this->getCasketName($casketRequest->casket);
 

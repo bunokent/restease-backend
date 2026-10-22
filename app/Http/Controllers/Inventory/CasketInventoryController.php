@@ -93,6 +93,7 @@ class CasketInventoryController extends ApiController
             },
             'casketInventoryLogs.delivery',
             'casketInventoryLogs.returnSlip',
+            'casketInventoryLogs.manufacturedCasket',
         ])->findOrFail($id);
 
         return $this->ok('Casket fetched successfully.', $casket);
@@ -158,7 +159,7 @@ class CasketInventoryController extends ApiController
         }
 
         $casket->load(['casketInventoryLogs' => function ($builder) {
-            $builder->orderByDesc('created_at');
+            $builder->orderByDesc('created_at')->with('manufacturedCasket');
         }]);
 
         return $this->ok('Casket inventory updated successfully.', $casket);

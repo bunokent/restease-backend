@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'quantity_change',
     'delivery_id',
     'return_slip_id',
+    'manufactured_casket_id',
     'type',
     'note',
 ])]
@@ -31,5 +32,10 @@ class CasketInventoryLog extends Model
     public function returnSlip(): BelongsTo
     {
         return $this->belongsTo(ReturnSlip::class);
+    }
+
+    public function manufacturedCasket(): BelongsTo
+    {
+        return $this->belongsTo(ManufacturedCasket::class);
     }
 }

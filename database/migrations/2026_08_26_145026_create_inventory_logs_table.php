@@ -31,6 +31,7 @@ return new class extends Migration
             $table->foreignId('casket_id')->constrained()->cascadeOnDelete();
             $table->foreignUuid('delivery_id')->nullable()->constrained()->cascadeOnDelete();
             $table->foreignUuid('return_slip_id')->nullable()->constrained()->cascadeOnDelete();
+            $table->foreignId('manufactured_casket_id')->nullable()->constrained('manufactured_caskets')->cascadeOnDelete();
 
             $table->decimal('quantity_change');
             $table->string('type');
