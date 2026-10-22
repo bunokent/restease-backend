@@ -15,6 +15,7 @@ Route::middleware([
 ])->prefix('body-retrieval')->group(function () {
     Route::get('/', [BodyRetrievalController::class, 'index']);
     Route::get('/drivers', [BodyRetrievalController::class, 'drivers']);
+    Route::get('/available-profiles', [BodyRetrievalController::class, 'availableProfiles']);
     Route::get('/check-duplicate', [BodyRetrievalController::class, 'checkDuplicate']);
     Route::get('/available', [BodyRetrievalController::class, 'available']);
 

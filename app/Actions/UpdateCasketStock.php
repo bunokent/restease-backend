@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Enums\CasketInventoryLogType;
 use App\Models\Casket;
 use App\Models\Delivery;
+use App\Models\ManufacturedCasket;
 use App\Models\ReturnSlip;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -18,6 +19,7 @@ class UpdateCasketStock
         CasketInventoryLogType $logType,
         ?Delivery $delivery = null,
         ?ReturnSlip $returnSlip = null,
+        ?ManufacturedCasket $manufacturedCasket = null,
         ?string $note = null
     ): void {
         try {
@@ -27,6 +29,7 @@ class UpdateCasketStock
                 $logType,
                 $delivery,
                 $returnSlip,
+                $manufacturedCasket,
                 $note
             ) {
                 $casket->increment('stock', $stockChange);
@@ -34,6 +37,7 @@ class UpdateCasketStock
                 $casket->casketInventoryLogs()->create([
                     'delivery_id' => $delivery?->id,
                     'return_slip_id' => $returnSlip?->id,
+                    'manufactured_casket_id' => $manufacturedCasket?->id,
                     'casket_id' => $casket->id,
                     'type' => $logType->value,
                     'quantity_change' => $stockChange,

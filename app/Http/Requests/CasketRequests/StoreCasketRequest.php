@@ -19,7 +19,9 @@ class StoreCasketRequest extends FormRequest
             'type' => 'required|string|max:255',
             'color' => 'required|string|max:255',
             'size' => 'required|string|max:255',
-            'price' => 'required|numeric|min:0|max:999999.99',
+            'price' => 'required|numeric|min:0',
+            'mfg_point' => 'nullable|integer|min:0',
+            'is_purchasable' => 'required|boolean',
         ];
     }
 }

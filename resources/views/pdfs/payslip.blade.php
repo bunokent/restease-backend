@@ -217,17 +217,6 @@
         }
         .totals .grand .k { color: #1a1a2e; }
 
-        /* ── Acknowledgement statement ── */
-        .statement {
-            margin-top: 6px;
-            padding: 14px 16px;
-            background: #f9fafb;
-            border-left: 3px solid #1a1a2e;
-            border-radius: 3px;
-            font-size: 11.5px;
-            line-height: 1.7;
-        }
-
         /* ── Signatures ── */
         .signatures { width: 100%; border-collapse: collapse; margin-top: 60px; }
         .signatures td { width: 100%; vertical-align: bottom; text-align: center; padding: 0 60px; }
@@ -260,13 +249,10 @@
             font-size: 8.5px;
             color: #9ca3af;
         }
-
-        .page-break { page-break-after: always; }
     </style>
 </head>
 <body>
 
-{{-- ══════════ PAGE 1 — PAYSLIP ══════════ --}}
 <table class="header">
     <tr>
         <td class="logo">
@@ -307,7 +293,6 @@
             <div class="card">
                 <div class="card-title">Payslip Details</div>
                 <table class="row"><tr><td class="k">Payslip No.</td><td class="v">{{ $payslip->payslip_number ?? '—' }}</td></tr></table>
-                <table class="row"><tr><td class="k">Acknowledgement No.</td><td class="v">{{ $payslip->acknowledgement_number ?? '—' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Tasks Completed</td><td class="v">{{ $payslip->task_count }}</td></tr></table>
                 <table class="row"><tr><td class="k">Date Paid</td><td class="v"><span style="border-bottom: 1px solid #000; display: inline-block; min-width: 160px;">&nbsp;</span></td></tr></table>
             </div>
@@ -315,57 +300,19 @@
     </tr>
 </table>
 
-<div class="section-title">Task Breakdown</div>
-<table class="items">
-    <thead>
-        <tr>
-            <th style="width: 30px;">#</th>
-            <th>Task</th>
-            <th>Reference</th>
-            <th>Date</th>
-            <th class="c">Rate Type</th>
-            @if ($isHourly)
-                <th class="num">Hours</th>
-            @endif
-            <th class="num">Rate{{ $isHourly ? '/hr' : '' }}</th>
-            <th class="num">Amount</th>
-        </tr>
-    </thead>
-    <tbody>
-        @forelse ($items as $index => $item)
-            <tr>
-                <td>{{ $index + 1 }}</td>
-                <td>{{ $taskType($item) }}</td>
-                <td>{{ $taskReference($item) }}</td>
-                <td>{{ $taskDate($item)?->format('M j, Y') ?? '—' }}</td>
-                <td class="c">{{ strtoupper($item->rate_type) }}</td>
-                @if ($isHourly)
-                    <td class="num">{{ $item->hours_worked !== null ? number_format((float) $item->hours_worked, 2) : '—' }}</td>
-                @endif
-                <td class="num">₱{{ $fmt($item->rate) }}</td>
-                <td class="num">₱{{ $fmt($item->amount) }}</td>
-            </tr>
-        @empty
-            <tr>
-                <td colspan="{{ $isHourly ? 8 : 7 }}" class="c" style="color: #9ca3af;">No tasks recorded for this period.</td>
-            </tr>
-        @endforelse
-    </tbody>
-</table>
-
 @if ($payslip->deductions->isNotEmpty())
     <div class="section-title">Deductions</div>
     <table class="items">
         <thead>
             <tr>
-                <th>Note</th>
+                <th>Name</th>
                 <th class="num">Amount</th>
             </tr>
         </thead>
         <tbody>
             @foreach ($payslip->deductions as $deduction)
                 <tr>
-                    <td>{{ $deduction->note }}</td>
+                    <td>{{ $deduction->name }}</td>
                     <td class="num">₱{{ $fmt($deduction->amount) }}</td>
                 </tr>
             @endforeach
@@ -389,77 +336,6 @@
         </tr>
     </table>
 </div>
-
-<table class="signatures">
-    <tr>
-        <td>
-            <div class="sig-space">&nbsp;</div>
-            <div class="sig-name">{{ $employeeName }}</div>
-            <div class="sig-line">&nbsp;</div>
-            <div class="sig-role">Employee Name</div>
-        </td>
-    </tr>
-</table>
-
-<div class="footer">
-    This is a system-generated document · Restease · Generated {{ now()->format('F j, Y · g:i A') }}
-</div>
-
-<div class="page-break"></div>
-
-{{-- ══════════ PAGE 2 — ACKNOWLEDGEMENT ══════════ --}}
-<table class="header">
-    <tr>
-        <td class="logo">
-            <table>
-                <tr>
-                    <td>SW</td>
-                </tr>
-            </table>
-        </td>
-        <td class="company">
-            <div class="name">ST. WILLIAM FUNERAL HOMES</div>
-            <div class="tagline">Restease ERP Management System</div>
-            <div class="contact">
-                Osmeña Avenue, Poblacion Dalaguete, Cebu &nbsp;·&nbsp; (032) 420-8689
-            </div>
-        </td>
-        <td class="doc">
-            <div class="label">Acknowledgement No.</div>
-            <div class="number">{{ $payslip->acknowledgement_number ?? '—' }}</div>
-        </td>
-    </tr>
-</table>
-
-<div class="title">Acknowledgement of Payment</div>
-
-<div class="statement">
-    I hereby acknowledge receipt from <strong>ST. WILLIAM FUNERAL HOMES</strong> of the amount
-    indicated below, representing my net pay for the pay period stated, issued under payslip
-    number <strong>{{ $payslip->payslip_number ?? '—' }}</strong>.
-</div>
-
-<table class="panels" style="margin-top: 18px;">
-    <tr>
-        <td class="panel panel-l" style="width: 50%;">
-            <div class="card">
-                <div class="card-title">Employee</div>
-                <table class="row"><tr><td class="k">Employee Name</td><td class="v">{{ $employeeName }}</td></tr></table>
-                <table class="row"><tr><td class="k">Role</td><td class="v">{{ $roleName }}</td></tr></table>
-                <table class="row"><tr><td class="k">Pay Period</td><td class="v">{{ $periodRange }}</td></tr></table>
-            </div>
-        </td>
-        <td class="panel panel-r" style="width: 50%;">
-            <div class="card">
-                <div class="card-title">Payment Details</div>
-                <table class="row"><tr><td class="k">Payslip No.</td><td class="v">{{ $payslip->payslip_number ?? '—' }}</td></tr></table>
-                <table class="row"><tr><td class="k">Acknowledgement No.</td><td class="v">{{ $payslip->acknowledgement_number ?? '—' }}</td></tr></table>
-                <table class="row"><tr><td class="k">Amount Received</td><td class="v">₱{{ $fmt($payslip->net_amount) }}</td></tr></table>
-                <table class="row"><tr><td class="k">Date Paid</td><td class="v"><span style="border-bottom: 1px solid #000; display: inline-block; min-width: 160px;">&nbsp;</span></td></tr></table>
-            </div>
-        </td>
-    </tr>
-</table>
 
 <table class="signatures">
     <tr>

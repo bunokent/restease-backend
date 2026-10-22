@@ -84,16 +84,34 @@ class CasketInventoryController extends ApiController
         ]);
     }
 
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
-        $casket = Casket::with([
-            'itemDetail',
-            'casketInventoryLogs' => function ($builder) {
-                $builder->orderByDesc('created_at')->orderByDesc('id');
-            },
-            'casketInventoryLogs.delivery',
-            'casketInventoryLogs.returnSlip',
-        ])->findOrFail($id);
+        $casket = Casket::with('itemDetail')->findOrFail($id);
+
+        $logsQuery = $casket->casketInventoryLogs()
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->with(['delivery', 'returnSlip', 'manufacturedCasket']);
+
+        if ($request->filled('month') && $request->query('month') !== 'all') {
+            $monthVal = $request->query('month');
+            $monthMap = [
+                'january' => 1, 'february' => 2, 'march' => 3, 'april' => 4,
+                'may' => 5, 'june' => 6, 'july' => 7, 'august' => 8,
+                'september' => 9, 'october' => 10, 'november' => 11, 'december' => 12,
+            ];
+            $monthNum = $monthMap[strtolower(trim($monthVal))] ?? (is_numeric($monthVal) ? (int)$monthVal : null);
+            if ($monthNum) {
+                $logsQuery->whereMonth('created_at', $monthNum);
+            }
+        }
+        if ($request->filled('year') && $request->query('year') !== 'all') {
+            $logsQuery->whereYear('created_at', $request->query('year'));
+        }
+
+        $logs = $logsQuery->paginate(8);
+
+        $casket->setRelation('casketInventoryLogs', $logs);
 
         return $this->ok('Casket fetched successfully.', $casket);
     }
@@ -158,7 +176,7 @@ class CasketInventoryController extends ApiController
         }
 
         $casket->load(['casketInventoryLogs' => function ($builder) {
-            $builder->orderByDesc('created_at');
+            $builder->orderByDesc('created_at')->with('manufacturedCasket');
         }]);
 
         return $this->ok('Casket inventory updated successfully.', $casket);

@@ -1,7 +1,5 @@
 <?php
 
-declare(strict_types=1);
-
 namespace App\Http\Resources\Manufacturing;
 
 use Illuminate\Http\Request;
@@ -16,9 +14,12 @@ class CasketResource extends JsonResource
             'type' => $this->type,
             'color' => $this->color,
             'size' => $this->size,
-            'price' => number_format((float) $this->price, 2),
-            'created_at' => $this->created_at?->format('Y-m-d H:i:s'),
-            'updated_at' => $this->updated_at?->format('Y-m-d H:i:s'),
+            'price' => $this->price,
+            'mfg_point' => $this->mfg_point,
+            'stock' => $this->stock,
+            'is_purchasable' => (bool) $this->is_purchasable,
+            'created_at' => $this->created_at,
+            'updated_at' => $this->updated_at,
         ];
     }
 }
