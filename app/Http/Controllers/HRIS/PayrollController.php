@@ -243,6 +243,7 @@ class PayrollController extends ApiController
             foreach ($this->payrollRoles() as $role) {
                 if (! $this->roleHasPayRate($role, $start, $end)) {
                     $rolesWithoutPayRate[] = $this->roleSummary($role);
+
                     continue;
                 }
 
@@ -387,6 +388,7 @@ class PayrollController extends ApiController
             foreach ($this->payrollRoles() as $role) {
                 if (! $this->roleHasPayRate($role, $start, $end)) {
                     $rolesWithoutPayRate[] = $this->roleSummary($role);
+
                     continue;
                 }
 

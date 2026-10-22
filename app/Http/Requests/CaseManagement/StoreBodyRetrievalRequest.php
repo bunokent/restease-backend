@@ -15,10 +15,14 @@ class StoreBodyRetrievalRequest extends FormRequest
     {
         return [
             /* ---------- Deceased profile ---------- */
-            'f_name' => ['required', 'string', 'max:255'],
-            'l_name' => ['required', 'string', 'max:255'],
+            // When set, the retrieval is linked to an existing profile
+            // (one that already sits behind a funeral case) and the profile
+            // fields below are not submitted.
+            'deceased_profile_id' => ['nullable', 'uuid', 'exists:deceased_profiles,id'],
+            'f_name' => ['required_without:deceased_profile_id', 'string', 'max:255'],
+            'l_name' => ['required_without:deceased_profile_id', 'string', 'max:255'],
             'm_name' => ['nullable', 'string', 'max:255'],
-            'sex' => ['required', 'in:male,female'],
+            'sex' => ['required_without:deceased_profile_id', 'in:male,female'],
             'dob' => ['nullable', 'date', 'before:today'],
             'place_of_death' => ['nullable', 'string', 'max:255'],
             'civil_status' => ['nullable', 'in:single,married,widow,separated'],
@@ -48,9 +52,13 @@ class StoreBodyRetrievalRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'deceased_profile_id.exists' => 'The selected deceased profile does not exist.',
             'f_name.required' => 'The first name is required.',
+            'f_name.required_without' => 'The first name is required.',
             'l_name.required' => 'The last name is required.',
+            'l_name.required_without' => 'The last name is required.',
             'sex.required' => 'The sex is required.',
+            'sex.required_without' => 'The sex is required.',
             'sex.in' => 'The sex must be either male or female.',
             'dob.before' => 'The date of birth must be a date before today.',
             'driver_id.exists' => 'The selected driver does not exist.',

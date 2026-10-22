@@ -1,10 +1,10 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Manufacturing\CasketController;
+use App\Http\Controllers\Manufacturing\DashboardController;
 use App\Http\Controllers\Manufacturing\JobOrderController;
 use App\Http\Controllers\Manufacturing\WorkerActionController;
-use App\Http\Controllers\Manufacturing\DashboardController;
+use Illuminate\Support\Facades\Route;
 
 Route::prefix('manufacturing')->group(function () {
     // =============================================
@@ -23,14 +23,14 @@ Route::prefix('manufacturing')->group(function () {
     // =============================================
     // Production request triggers job order creation
     Route::post('/caskets/{casket}/request-production', [JobOrderController::class, 'requestProduction']);
-    
+
     Route::get('/job-orders', [JobOrderController::class, 'indexJobOrders']);
     Route::post('/job-orders', [JobOrderController::class, 'storeJobOrder']);
     Route::get('/job-orders/{casketRequest}', [JobOrderController::class, 'showJobOrder']);
     Route::put('/job-orders/{casketRequest}', [JobOrderController::class, 'updateJobOrder']);
     Route::delete('/job-orders/{casketRequest}', [JobOrderController::class, 'destroyJobOrder']);
     Route::post('/job-orders/bulk-delete', [JobOrderController::class, 'bulkDestroyJobOrders']);
-    
+
     Route::get('/workers', [JobOrderController::class, 'getWorkers']);
 
     // =============================================

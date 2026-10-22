@@ -41,4 +41,13 @@ class DeceasedProfile extends Model
     {
         return $this->hasMany(BodyRetrievalRecord::class);
     }
+
+    /**
+     * Funeral cases filed under this profile. A profile only becomes
+     * eligible for a body retrieval once it sits behind a case.
+     */
+    public function funeralCases(): HasMany
+    {
+        return $this->hasMany(FuneralCase::class);
+    }
 }

@@ -28,16 +28,22 @@ class WorkerActionController extends ApiController
     public function carpenterBuild(StoreJobOrderRequest $request): JsonResponse
     {
         $validated = $request->validated();
-        
+
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user) return $this->unauthorized('Unauthenticated.');
+        if (! $user) {
+            return $this->unauthorized('Unauthenticated.');
+        }
 
         $employee = $user->employee;
-        if (! $employee || ! $user->hasRoleName('carpenter')) return $this->unauthorized('Only carpenters can build caskets.');
+        if (! $employee || ! $user->hasRoleName('carpenter')) {
+            return $this->unauthorized('Only carpenters can build caskets.');
+        }
 
         $casket = Casket::find($validated['casket_id']);
-        if (! $casket) return $this->badRequest('Casket not found.');
+        if (! $casket) {
+            return $this->badRequest('Casket not found.');
+        }
 
         $casketRequest = CasketRequest::create([
             'casket_id' => $validated['casket_id'],
@@ -69,15 +75,25 @@ class WorkerActionController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user) return $this->unauthorized('Unauthenticated.');
-        
+        if (! $user) {
+            return $this->unauthorized('Unauthenticated.');
+        }
+
         $employee = $user->employee;
-        if (! $employee || ! $user->hasRoleName('carpenter')) return $this->unauthorized('Only carpenters can accept this job.');
+        if (! $employee || ! $user->hasRoleName('carpenter')) {
+            return $this->unauthorized('Only carpenters can accept this job.');
+        }
 
         $mc = $casketRequest->manufacturedCasket;
-        if (! $mc) return $this->badRequest('No manufactured casket found.');
-        if ($mc->status !== ManufacturedCasket::STATUS_PENDING) return $this->badRequest('This casket is not in pending state.');
-        if (! is_null($mc->created_by) && $mc->created_by !== $employee->id) return $this->unauthorized('This job is assigned to another carpenter.');
+        if (! $mc) {
+            return $this->badRequest('No manufactured casket found.');
+        }
+        if ($mc->status !== ManufacturedCasket::STATUS_PENDING) {
+            return $this->badRequest('This casket is not in pending state.');
+        }
+        if (! is_null($mc->created_by) && $mc->created_by !== $employee->id) {
+            return $this->unauthorized('This job is assigned to another carpenter.');
+        }
 
         $mc->update(['status' => ManufacturedCasket::STATUS_CARPENTER_ACCEPTED, 'carpenter_accepted_at' => now(), 'created_by' => $employee->id]);
         $casketRequest->load(['casket', 'manufacturedCasket']);
@@ -86,6 +102,7 @@ class WorkerActionController extends ApiController
         $this->notifyAdmins('Carpenter accepted a job', "{$employee->f_name} {$employee->l_name} accepted {$mc->serial_num} ({$casketName}).", '/admin/manufacturing/job-orders');
 
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
+
         return (new JobOrderResource($casketRequest))->response();
     }
 
@@ -93,14 +110,22 @@ class WorkerActionController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user) return $this->unauthorized('Unauthenticated.');
-        
+        if (! $user) {
+            return $this->unauthorized('Unauthenticated.');
+        }
+
         $employee = $user->employee;
-        if (! $employee || ! $user->hasRoleName('carpenter')) return $this->unauthorized('Only carpenters can do this action.');
+        if (! $employee || ! $user->hasRoleName('carpenter')) {
+            return $this->unauthorized('Only carpenters can do this action.');
+        }
 
         $mc = $casketRequest->manufacturedCasket;
-        if (! $mc) return $this->badRequest('No manufactured casket found.');
-        if ($mc->status !== ManufacturedCasket::STATUS_CARPENTER_ACCEPTED) return $this->badRequest('You must accept the job before marking it done.');
+        if (! $mc) {
+            return $this->badRequest('No manufactured casket found.');
+        }
+        if ($mc->status !== ManufacturedCasket::STATUS_CARPENTER_ACCEPTED) {
+            return $this->badRequest('You must accept the job before marking it done.');
+        }
 
         $mc->update(['status' => ManufacturedCasket::STATUS_CARPENTED, 'created_by' => $employee->id, 'carpented' => now()]);
         $casketRequest->load(['casket', 'manufacturedCasket']);
@@ -108,6 +133,7 @@ class WorkerActionController extends ApiController
         $this->notifyPainters($mc->serial_num, $this->getCasketName($casketRequest->casket));
 
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
+
         return (new JobOrderResource($casketRequest))->response();
     }
 
@@ -115,15 +141,25 @@ class WorkerActionController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user) return $this->unauthorized('Unauthenticated.');
-        
+        if (! $user) {
+            return $this->unauthorized('Unauthenticated.');
+        }
+
         $employee = $user->employee;
-        if (! $employee || ! $user->hasRoleName('painter')) return $this->unauthorized('Only painters can accept this job.');
+        if (! $employee || ! $user->hasRoleName('painter')) {
+            return $this->unauthorized('Only painters can accept this job.');
+        }
 
         $mc = $casketRequest->manufacturedCasket;
-        if (! $mc) return $this->badRequest('No manufactured casket found.');
-        if ($mc->status !== ManufacturedCasket::STATUS_CARPENTED) return $this->badRequest('Carpentry is not finished yet.');
-        if (! is_null($mc->painted_by) && $mc->painted_by !== $employee->id) return $this->unauthorized('This job is assigned to another painter.');
+        if (! $mc) {
+            return $this->badRequest('No manufactured casket found.');
+        }
+        if ($mc->status !== ManufacturedCasket::STATUS_CARPENTED) {
+            return $this->badRequest('Carpentry is not finished yet.');
+        }
+        if (! is_null($mc->painted_by) && $mc->painted_by !== $employee->id) {
+            return $this->unauthorized('This job is assigned to another painter.');
+        }
 
         $mc->update(['status' => ManufacturedCasket::STATUS_PAINTER_ACCEPTED, 'painter_accepted_at' => now(), 'painted_by' => $employee->id]);
         $casketRequest->load(['casket', 'manufacturedCasket']);
@@ -131,6 +167,7 @@ class WorkerActionController extends ApiController
         $this->notifyUser($this->userFromEmployee($mc->carpenter), 'job_accepted', 'Your casket was accepted for painting', "{$mc->serial_num} was accepted by painter {$employee->f_name} {$employee->l_name}.", '/carpenter/history');
 
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
+
         return (new JobOrderResource($casketRequest))->response();
     }
 
@@ -138,14 +175,22 @@ class WorkerActionController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user) return $this->unauthorized('Unauthenticated.');
-        
+        if (! $user) {
+            return $this->unauthorized('Unauthenticated.');
+        }
+
         $employee = $user->employee;
-        if (! $employee || ! $user->hasRoleName('painter')) return $this->unauthorized('Only painters can do this action.');
+        if (! $employee || ! $user->hasRoleName('painter')) {
+            return $this->unauthorized('Only painters can do this action.');
+        }
 
         $mc = $casketRequest->manufacturedCasket;
-        if (! $mc) return $this->badRequest('No manufactured casket found.');
-        if ($mc->status !== ManufacturedCasket::STATUS_PAINTER_ACCEPTED) return $this->badRequest('You must accept the job before marking it done.');
+        if (! $mc) {
+            return $this->badRequest('No manufactured casket found.');
+        }
+        if ($mc->status !== ManufacturedCasket::STATUS_PAINTER_ACCEPTED) {
+            return $this->badRequest('You must accept the job before marking it done.');
+        }
 
         $mc->update(['status' => ManufacturedCasket::STATUS_PAINTED, 'painted_by' => $employee->id, 'painted' => now()]);
         $casketRequest->load(['casket', 'manufacturedCasket']);
@@ -153,6 +198,7 @@ class WorkerActionController extends ApiController
         $this->notifyDesigners($mc->serial_num, $this->getCasketName($casketRequest->casket));
 
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
+
         return (new JobOrderResource($casketRequest))->response();
     }
 
@@ -160,15 +206,25 @@ class WorkerActionController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user) return $this->unauthorized('Unauthenticated.');
-        
+        if (! $user) {
+            return $this->unauthorized('Unauthenticated.');
+        }
+
         $employee = $user->employee;
-        if (! $employee || ! $user->hasRoleName('designer')) return $this->unauthorized('Only designers can accept this job.');
+        if (! $employee || ! $user->hasRoleName('designer')) {
+            return $this->unauthorized('Only designers can accept this job.');
+        }
 
         $mc = $casketRequest->manufacturedCasket;
-        if (! $mc) return $this->badRequest('No manufactured casket found.');
-        if ($mc->status !== ManufacturedCasket::STATUS_PAINTED) return $this->badRequest('Painting is not finished yet.');
-        if (! is_null($mc->designed_by) && $mc->designed_by !== $employee->id) return $this->unauthorized('This job is assigned to another designer.');
+        if (! $mc) {
+            return $this->badRequest('No manufactured casket found.');
+        }
+        if ($mc->status !== ManufacturedCasket::STATUS_PAINTED) {
+            return $this->badRequest('Painting is not finished yet.');
+        }
+        if (! is_null($mc->designed_by) && $mc->designed_by !== $employee->id) {
+            return $this->unauthorized('This job is assigned to another designer.');
+        }
 
         $mc->update(['status' => ManufacturedCasket::STATUS_DESIGNER_ACCEPTED, 'designer_accepted_at' => now(), 'designed_by' => $employee->id]);
         $casketRequest->load(['casket', 'manufacturedCasket']);
@@ -176,6 +232,7 @@ class WorkerActionController extends ApiController
         $this->notifyUser($this->userFromEmployee($mc->painter), 'job_accepted', 'Your casket was accepted for design', "{$mc->serial_num} was accepted by designer {$employee->f_name} {$employee->l_name}.", '/painter/history');
 
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
+
         return (new JobOrderResource($casketRequest))->response();
     }
 
@@ -183,14 +240,22 @@ class WorkerActionController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user) return $this->unauthorized('Unauthenticated.');
-        
+        if (! $user) {
+            return $this->unauthorized('Unauthenticated.');
+        }
+
         $employee = $user->employee;
-        if (! $employee || ! $user->hasRoleName('designer')) return $this->unauthorized('Only designers can do this action.');
+        if (! $employee || ! $user->hasRoleName('designer')) {
+            return $this->unauthorized('Only designers can do this action.');
+        }
 
         $mc = $casketRequest->manufacturedCasket;
-        if (! $mc) return $this->badRequest('No manufactured casket found.');
-        if ($mc->status !== ManufacturedCasket::STATUS_DESIGNER_ACCEPTED) return $this->badRequest('You must accept the job before marking it done.');
+        if (! $mc) {
+            return $this->badRequest('No manufactured casket found.');
+        }
+        if ($mc->status !== ManufacturedCasket::STATUS_DESIGNER_ACCEPTED) {
+            return $this->badRequest('You must accept the job before marking it done.');
+        }
 
         $mc->update(['status' => ManufacturedCasket::STATUS_DONE, 'designed_by' => $employee->id, 'designed' => now()]);
 
@@ -215,6 +280,7 @@ class WorkerActionController extends ApiController
         $this->notifyAdmins('Job order fully completed', "{$mc->serial_num} ({$casketName}) has completed the entire pipeline.", '/admin/manufacturing/job-orders');
 
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
+
         return (new JobOrderResource($casketRequest))->response();
     }
 }

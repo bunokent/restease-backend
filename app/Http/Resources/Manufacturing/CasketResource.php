@@ -17,7 +17,7 @@ class CasketResource extends JsonResource
             'price' => $this->price,
             'mfg_point' => $this->mfg_point,
             'stock' => $this->stock,
-            'is_purchasable' => (bool) $this->is_purchasable, 
+            'is_purchasable' => (bool) $this->is_purchasable,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];

@@ -19,7 +19,7 @@ class UpdateCasketRequest extends FormRequest
             'size' => 'sometimes|string|max:255',
             'price' => 'sometimes|numeric|min:0',
             'mfg_point' => 'nullable|integer|min:0',
-            'is_purchasable' => 'sometimes|boolean', 
+            'is_purchasable' => 'sometimes|boolean',
         ];
     }
 }
