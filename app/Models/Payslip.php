@@ -21,7 +21,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'net_amount',
     'status',
     'payslip_number',
-    'acknowledgement_number',
     'date_paid',
 ])]
 class Payslip extends Model

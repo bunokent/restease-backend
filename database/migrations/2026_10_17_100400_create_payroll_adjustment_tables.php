@@ -21,7 +21,7 @@ return new class extends Migration
             $table->foreignUuid('payroll_id')
                 ->constrained('payslips')
                 ->cascadeOnDelete();
-            $table->string('note');
+            $table->string('name');
             $table->decimal('amount', 12, 2);
             $table->timestamps();
         });
@@ -45,7 +45,7 @@ return new class extends Migration
                 DB::table('payroll_deductions')->insert([
                     'id' => (string) Str::uuid(),
                     'payroll_id' => $payroll->id,
-                    'note' => 'Carried-over deductions',
+                    'name' => 'Carried-over deductions',
                     'amount' => $payroll->total_deductions,
                     'created_at' => $now,
                     'updated_at' => $now,

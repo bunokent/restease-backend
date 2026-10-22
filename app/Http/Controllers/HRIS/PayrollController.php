@@ -429,7 +429,7 @@ class PayrollController extends ApiController
      * Only draft payslips can change, row ids must belong to this payslip, and
      * the cached totals and net pay are recomputed from the saved rows.
      *
-     * @param  array<int, array{id?: string|null, note: string, amount: float|int|string}>  $rows
+     * @param  array<int, array{id?: string|null, name: string, amount: float|int|string}>  $rows
      */
     private function updateAdjustments(string $id, array $rows, string $message): JsonResponse
     {
@@ -482,7 +482,7 @@ class PayrollController extends ApiController
      * rows are created and anything left out of the list is removed — which is
      * how the dialog both adds several rows and deletes one.
      *
-     * @param  array<int, array{id?: string|null, note: string, amount: float|int|string}>  $rows
+     * @param  array<int, array{id?: string|null, name: string, amount: float|int|string}>  $rows
      */
     private function syncAdjustments(Payslip $payslip, array $rows): void
     {
@@ -490,7 +490,7 @@ class PayrollController extends ApiController
 
         foreach ($rows as $row) {
             $attributes = [
-                'note' => trim((string) $row['note']),
+                'name' => trim((string) $row['name']),
                 'amount' => round((float) $row['amount'], 2),
             ];
 
@@ -526,8 +526,7 @@ class PayrollController extends ApiController
 
     /**
      * Finalize a draft payslip so it becomes read-only and assign its unique
-     * payslip number (PYN-YYYY-000001) together with the acknowledgement number
-     * (ACKPY-YYYY-000001) that its acknowledgement of payment carries.
+     * payslip number (PYN-YYYY-000001).
      */
     public function finalize(string $id): JsonResponse
     {
@@ -557,10 +556,6 @@ class PayrollController extends ApiController
             $payslip->payslip_number = $this->generateUniqueNumber('payslip_number', 'PYN-');
         }
 
-        if ($payslip->acknowledgement_number === null) {
-            $payslip->acknowledgement_number = $this->generateUniqueNumber('acknowledgement_number', 'ACKPY-');
-        }
-
         $payslip->save();
 
         return $this->ok('Payslip finalized successfully.', $payslip->load(self::PAYSLIP_RELATIONS));
@@ -568,8 +563,7 @@ class PayrollController extends ApiController
 
     /**
      * Mark a finalized payslip as paid, recording the date it was settled (the
-     * caller may pass one; it defaults to today). Since the acknowledgement is
-     * received physically, no payment record is stored — the payslip simply
+     * caller may pass one; it defaults to today). The payslip simply
      * flips to "paid". Once every payslip in the period is settled, the period
      * closes.
      */
@@ -602,13 +596,6 @@ class PayrollController extends ApiController
         DB::transaction(function () use ($payslip, $validated) {
             $payslip->status = PayrollStatus::Paid->value;
             $payslip->date_paid = $validated['date_paid'] ?? now()->toDateString();
-
-            // Safety net for payslips finalized before the acknowledgement
-            // number was issued at finalize time.
-            if ($payslip->acknowledgement_number === null) {
-                $payslip->acknowledgement_number = $this->generateUniqueNumber('acknowledgement_number', 'ACKPY-');
-            }
-
             $payslip->save();
 
             $this->closePeriodIfSettled($payslip->payrollPeriod);
@@ -618,8 +605,7 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Download a payslip as a two-page PDF: page 1 is the payslip itself,
-     * page 2 the acknowledgement of payment.
+     * Download a payslip as a PDF.
      */
     public function downloadPdf(string $id): Response
     {
@@ -649,8 +635,8 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Build a unique reference number such as PYN-2026-000001 or
-     * ACKPY-2026-000001 — sequences are derived from how many already exist and
+     * Build a unique reference number such as PYN-2026-000001 —
+     * sequences are derived from how many already exist and
      * a do/while loop keeps re-issuing until the number is free.
      */
     private function generateUniqueNumber(string $column, string $prefix): string
