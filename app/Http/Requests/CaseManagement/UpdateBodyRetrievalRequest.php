@@ -18,6 +18,13 @@ class UpdateBodyRetrievalRequest extends StoreBodyRetrievalRequest
 
         unset($rules['death_certificate']);
 
+        // A record is never re-pointed at another deceased profile on update,
+        // so the profile fields stay unconditionally required.
+        unset($rules['deceased_profile_id']);
+        $rules['f_name'] = ['required', 'string', 'max:255'];
+        $rules['l_name'] = ['required', 'string', 'max:255'];
+        $rules['sex'] = ['required', 'in:male,female'];
+
         return $rules;
     }
 

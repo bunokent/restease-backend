@@ -119,6 +119,7 @@ class JobOrderController extends ApiController
     public function showJobOrder(CasketRequest $casketRequest): JsonResponse
     {
         $casketRequest->load(['casket', 'manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
+
         return (new JobOrderResource($casketRequest))->response();
     }
 
@@ -143,9 +144,15 @@ class JobOrderController extends ApiController
         ]);
 
         if ($mc) {
-            if (isset($validated['carpenter_id'])) $mc->created_by = $validated['carpenter_id'];
-            if (isset($validated['painter_id'])) $mc->painted_by = $validated['painter_id'];
-            if (isset($validated['designer_id'])) $mc->designed_by = $validated['designer_id'];
+            if (isset($validated['carpenter_id'])) {
+                $mc->created_by = $validated['carpenter_id'];
+            }
+            if (isset($validated['painter_id'])) {
+                $mc->painted_by = $validated['painter_id'];
+            }
+            if (isset($validated['designer_id'])) {
+                $mc->designed_by = $validated['designer_id'];
+            }
             $mc->save();
         }
 
@@ -170,6 +177,7 @@ class JobOrderController extends ApiController
         }
 
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
+
         return (new JobOrderResource($casketRequest))->response();
     }
 
@@ -206,11 +214,14 @@ class JobOrderController extends ApiController
 
         foreach ($validated['ids'] as $id) {
             $casketRequest = CasketRequest::with('manufacturedCasket')->find($id);
-            if (! $casketRequest) continue;
+            if (! $casketRequest) {
+                continue;
+            }
 
             $mc = $casketRequest->manufacturedCasket;
             if ($mc && ! is_null($mc->carpenter_accepted_at)) {
                 $blocked[] = $mc->serial_num;
+
                 continue;
             }
 

@@ -22,7 +22,9 @@ class DashboardController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user || ! $user->hasRoleName('carpenter')) return $this->unauthorized('Only carpenters can access this dashboard.');
+        if (! $user || ! $user->hasRoleName('carpenter')) {
+            return $this->unauthorized('Only carpenters can access this dashboard.');
+        }
         $employee = $user->employee;
         [$from, $to] = $this->getDateRange($request);
 
@@ -43,7 +45,9 @@ class DashboardController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user || ! $user->hasRoleName('painter')) return $this->unauthorized('Only painters can access this dashboard.');
+        if (! $user || ! $user->hasRoleName('painter')) {
+            return $this->unauthorized('Only painters can access this dashboard.');
+        }
         $employee = $user->employee;
         [$from, $to] = $this->getDateRange($request);
 
@@ -65,7 +69,9 @@ class DashboardController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user || ! $user->hasRoleName('designer')) return $this->unauthorized('Only designers can access this dashboard.');
+        if (! $user || ! $user->hasRoleName('designer')) {
+            return $this->unauthorized('Only designers can access this dashboard.');
+        }
         $employee = $user->employee;
         [$from, $to] = $this->getDateRange($request);
 
@@ -87,7 +93,9 @@ class DashboardController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user || ! $user->hasRoleName('carpenter')) return $this->unauthorized('Only carpenters can view their history.');
+        if (! $user || ! $user->hasRoleName('carpenter')) {
+            return $this->unauthorized('Only carpenters can view their history.');
+        }
         $employee = $user->employee;
         [$from, $to] = $this->getDateRange($request);
 
@@ -105,7 +113,9 @@ class DashboardController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user || ! $user->hasRoleName('painter')) return $this->unauthorized('Only painters can view their history.');
+        if (! $user || ! $user->hasRoleName('painter')) {
+            return $this->unauthorized('Only painters can view their history.');
+        }
         $employee = $user->employee;
         [$from, $to] = $this->getDateRange($request);
 
@@ -123,7 +133,9 @@ class DashboardController extends ApiController
     {
         /** @var User|null $user */
         $user = Auth::user();
-        if (! $user || ! $user->hasRoleName('designer')) return $this->unauthorized('Only designers can view their history.');
+        if (! $user || ! $user->hasRoleName('designer')) {
+            return $this->unauthorized('Only designers can view their history.');
+        }
         $employee = $user->employee;
         [$from, $to] = $this->getDateRange($request);
 

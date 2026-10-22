@@ -19,18 +19,21 @@ class CasketController extends ApiController
     public function index(): JsonResponse
     {
         $caskets = Casket::latest()->paginate(15);
+
         return CasketResource::collection($caskets)->response();
     }
 
     public function options(): JsonResponse
     {
         $caskets = Casket::orderBy('type')->get();
+
         return CasketOptionResource::collection($caskets)->response();
     }
 
     public function store(StoreCasketRequest $request): JsonResponse
     {
         $casket = Casket::create($request->validated());
+
         return (new CasketResource($casket))->response()->setStatusCode(201);
     }
 
@@ -42,6 +45,7 @@ class CasketController extends ApiController
     public function update(UpdateCasketRequest $request, Casket $casket): JsonResponse
     {
         $casket->update($request->validated());
+
         return (new CasketResource($casket))->response();
     }
 
@@ -51,6 +55,7 @@ class CasketController extends ApiController
             return $this->badRequest('Cannot delete casket with existing production requests.');
         }
         $casket->delete();
+
         return response()->json(null, 204);
     }
 

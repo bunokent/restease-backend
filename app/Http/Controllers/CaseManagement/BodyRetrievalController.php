@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\CaseManagement;
 
 use App\Enums\RoleName;
+use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\CaseManagement\StoreBodyRetrievalRequest;
 use App\Http\Requests\CaseManagement\UpdateBodyRetrievalRequest;
@@ -52,6 +53,11 @@ class BodyRetrievalController extends ApiController
 
             $stats = [
                 'total' => BodyRetrievalRecord::count(),
+                // Profiles behind a funeral case that still await a retrieval.
+                'pending_profiles' => DeceasedProfile::query()
+                    ->whereHas('funeralCases')
+                    ->whereDoesntHave('bodyRetrievals')
+                    ->count(),
             ];
 
             $paginator = $records->toArray();
@@ -85,6 +91,64 @@ class BodyRetrievalController extends ApiController
             return $this->ok('Drivers fetched successfully.', $drivers);
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch drivers: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Deceased profiles that can still receive a body retrieval record:
+     * they already sit behind a funeral case and have no retrieval yet.
+     *
+     * Used by the retrieval form to link a retrieval to an existing
+     * profile instead of creating a duplicate one.
+     */
+    public function availableProfiles(Request $request): JsonResponse
+    {
+        try {
+            $search = trim((string) $request->query('search', ''));
+
+            $query = DeceasedProfile::query()
+                ->whereHas('funeralCases')
+                ->whereDoesntHave('bodyRetrievals');
+
+            if ($search !== '') {
+                // Contains-match so typing a surname fragment while the
+                // picker lists "Last, First" still finds the profile.
+                $term = '%'.strtolower($search).'%';
+                $query->where(function ($q) use ($term) {
+                    $q->whereRaw('LOWER(f_name) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(l_name) LIKE ?', [$term])
+                        ->orWhereRaw("LOWER(COALESCE(m_name, '')) LIKE ?", [$term]);
+                });
+            }
+
+            $profiles = $query
+                ->with(['funeralCases' => fn ($cases) => $cases->orderByDesc('created_at')])
+                ->orderByRaw('LOWER(l_name) ASC')
+                ->orderByRaw('LOWER(f_name) ASC')
+                ->limit(50)
+                ->get();
+
+            $data = $profiles->map(function (DeceasedProfile $profile) {
+                $case = $profile->funeralCases->first();
+
+                return [
+                    'id' => $profile->id,
+                    'f_name' => $profile->f_name,
+                    'l_name' => $profile->l_name,
+                    'm_name' => $profile->m_name,
+                    'sex' => $profile->sex,
+                    'dob' => $profile->dob,
+                    'place_of_death' => $profile->place_of_death,
+                    'case_id' => $case?->id,
+                    'case_number' => $case?->case_number,
+                    'case_status' => $case?->status,
+                    'case_count' => $profile->funeralCases->count(),
+                ];
+            })->values();
+
+            return $this->ok('Deceased profiles available for retrieval fetched successfully.', $data);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch available deceased profiles: '.$e->getMessage());
         }
     }
 
@@ -153,7 +217,13 @@ class BodyRetrievalController extends ApiController
     }
 
     /**
-     * Record a retrieval: creates the deceased profile + retrieval record.
+     * Record a retrieval.
+     *
+     * Two paths:
+     *  - a brand new deceased profile is created from the submitted details;
+     *  - when `deceased_profile_id` is given, the retrieval is linked to an
+     *    existing profile that already sits behind a funeral case.
+     *
      * No funeral case or service-package processing happens here.
      */
     public function store(StoreBodyRetrievalRequest $request): JsonResponse
@@ -162,23 +232,7 @@ class BodyRetrievalController extends ApiController
 
         try {
             $record = DB::transaction(function () use ($data, $request) {
-                $profile = DeceasedProfile::create([
-                    'f_name' => $data['f_name'],
-                    'l_name' => $data['l_name'],
-                    'm_name' => $data['m_name'] ?? null,
-                    'sex' => $data['sex'],
-                    'dob' => $data['dob'] ?? null,
-                    'place_of_death' => $data['place_of_death'] ?? null,
-                    'civil_status' => $data['civil_status'] ?? null,
-                    'religion' => $data['religion'] ?? null,
-                    'nationality' => $data['nationality'] ?? null,
-                    'occupation' => $data['occupation'] ?? null,
-                    'name_of_father' => $data['name_of_father'] ?? null,
-                    'mother_maid_name' => $data['mother_maid_name'] ?? null,
-                    'informant_name' => $data['informant_name'] ?? null,
-                    'relationship' => $data['relationship'] ?? null,
-                    'phone_number' => $data['phone_number'] ?? null,
-                ]);
+                $profile = $this->resolveDeceasedProfile($data);
 
                 $certificatePath = null;
                 if ($request->hasFile('death_certificate')) {
@@ -210,9 +264,77 @@ class BodyRetrievalController extends ApiController
                 'Body retrieval recorded successfully.',
                 new BodyRetrievalResource($record)
             );
+        } catch (CustomValidationException $e) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $e->getField() => [$e->getErrorMessage()],
+                ],
+            ]);
         } catch (Throwable $e) {
             return $this->dump($e->getMessage());
         }
+    }
+
+    /**
+     * Resolve the deceased profile the retrieval points at.
+     *
+     * Without `deceased_profile_id` a new profile is created from the
+     * submitted details. With it, the existing profile is reused — it must
+     * already sit behind a funeral case and must not have a retrieval yet.
+     *
+     * @throws CustomValidationException
+     */
+    private function resolveDeceasedProfile(array $data): DeceasedProfile
+    {
+        $profileId = $data['deceased_profile_id'] ?? null;
+
+        if (empty($profileId)) {
+            return DeceasedProfile::create([
+                'f_name' => $data['f_name'],
+                'l_name' => $data['l_name'],
+                'm_name' => $data['m_name'] ?? null,
+                'sex' => $data['sex'],
+                'dob' => $data['dob'] ?? null,
+                'place_of_death' => $data['place_of_death'] ?? null,
+                'civil_status' => $data['civil_status'] ?? null,
+                'religion' => $data['religion'] ?? null,
+                'nationality' => $data['nationality'] ?? null,
+                'occupation' => $data['occupation'] ?? null,
+                'name_of_father' => $data['name_of_father'] ?? null,
+                'mother_maid_name' => $data['mother_maid_name'] ?? null,
+                'informant_name' => $data['informant_name'] ?? null,
+                'relationship' => $data['relationship'] ?? null,
+                'phone_number' => $data['phone_number'] ?? null,
+            ]);
+        }
+
+        /** @var DeceasedProfile|null $profile */
+        $profile = DeceasedProfile::with('funeralCases')
+            ->lockForUpdate()
+            ->find($profileId);
+
+        if (! $profile) {
+            throw new CustomValidationException(
+                'deceased_profile_id',
+                'The selected deceased profile no longer exists.'
+            );
+        }
+
+        if ($profile->funeralCases->isEmpty()) {
+            throw new CustomValidationException(
+                'deceased_profile_id',
+                'Only deceased profiles with a funeral case can be linked to a body retrieval.'
+            );
+        }
+
+        if ($profile->bodyRetrievals()->exists()) {
+            throw new CustomValidationException(
+                'deceased_profile_id',
+                'This deceased profile already has a body retrieval record.'
+            );
+        }
+
+        return $profile;
     }
 
     /**

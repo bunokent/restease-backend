@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Manufacturing\Concerns;
 
 use App\Models\Casket;
+use App\Models\Employee;
 use App\Models\Notification;
 use App\Models\User;
-use App\Models\Employee;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
@@ -15,15 +15,20 @@ trait HandlesManufacturing
 {
     private function getCasketName(?Casket $casket): string
     {
-        if (! $casket) return 'Casket';
+        if (! $casket) {
+            return 'Casket';
+        }
         $parts = array_filter([$casket->color ?? null, $casket->type ?? null]);
         $name = trim(implode(' ', $parts));
+
         return $name !== '' ? "{$name} Casket" : 'Casket';
     }
 
     private function notifyUser(?User $user, string $type, string $title, string $message, ?string $link = null): void
     {
-        if (! $user) return;
+        if (! $user) {
+            return;
+        }
         Notification::create([
             'user_id' => $user->id,
             'type' => $type,
@@ -45,7 +50,9 @@ trait HandlesManufacturing
     private function notifySpecificWorker(string $role, string $employeeId, string $serialNumber, string $casketName): void
     {
         $user = User::whereHas('employee', fn ($q) => $q->where('id', $employeeId))->first();
-        if (! $user) return;
+        if (! $user) {
+            return;
+        }
         $this->notifyUser($user, 'job_assigned', 'New casket assigned to you', "You have been assigned to {$serialNumber} ({$casketName}).", "/{$role}/job-orders");
     }
 
@@ -81,7 +88,10 @@ trait HandlesManufacturing
 
     private function userFromEmployee(?Employee $employee): ?User
     {
-        if (! $employee) return null;
+        if (! $employee) {
+            return null;
+        }
+
         return $employee->user ?? User::whereHas('employee', fn ($q) => $q->where('id', $employee->id))->first();
     }
 
