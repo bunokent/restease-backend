@@ -17,6 +17,7 @@ return new class extends Migration
             $table->string('highest_attainment');
             $table->string('degree_or_program')->nullable();
             $table->string('field_of_study')->nullable();
+            $table->string('strand')->nullable();
             $table->string('institution')->nullable();
             $table->smallInteger('start_year')->nullable();
             $table->smallInteger('end_year')->nullable();

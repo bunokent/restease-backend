@@ -42,12 +42,47 @@ class CreateEmployeeRequest extends FormRequest
             // most one. Once the section is filled in, its required fields are
             // validated like any other row.
             'educational_background' => ['nullable', 'array'],
-            'educational_background.highest_attainment' => ['sometimes', 'required', 'string', Rule::when(filled($this->input('educational_background.highest_attainment')), Rule::in(['None', 'Elementary', 'High School', 'Senior High School', 'Vocational', 'College', 'Post Graduate']))],
-            'educational_background.degree_or_program' => ['nullable', 'string', 'max:255'],
-            'educational_background.field_of_study' => ['nullable', 'string', 'max:255'],
-            'educational_background.institution' => ['nullable', 'string', 'max:255'],
-            'educational_background.start_year' => ['nullable', 'integer', 'min:1900', 'max:2100'],
-            'educational_background.end_year' => ['nullable', 'integer', 'min:1900', 'max:2100'],
+            'educational_background.highest_attainment' => ['sometimes', 'required', 'string', Rule::in(['None', 'Elementary', 'High School', 'Senior High School', 'Vocational', 'College', 'Post Graduate'])],
+            'educational_background.degree_or_program' => [
+                Rule::requiredIf(fn () => in_array($this->input('educational_background.highest_attainment'), ['Vocational', 'College', 'Post Graduate'])),
+                'nullable',
+                'string',
+                'max:255',
+                Rule::when($this->input('educational_background.highest_attainment') === 'College', Rule::in(['Associate', 'Bachelor'])),
+                Rule::when($this->input('educational_background.highest_attainment') === 'Post Graduate', Rule::in(["Master's", 'Doctorate'])),
+            ],
+            'educational_background.field_of_study' => [
+                Rule::requiredIf(fn () => in_array($this->input('educational_background.highest_attainment'), ['Vocational', 'College', 'Post Graduate'])),
+                'nullable',
+                'string',
+                'max:255',
+            ],
+            'educational_background.strand' => [
+                Rule::requiredIf(fn () => $this->input('educational_background.highest_attainment') === 'Senior High School'),
+                'nullable',
+                'string',
+                'max:255',
+            ],
+            'educational_background.institution' => [
+                Rule::requiredIf(fn () => in_array($this->input('educational_background.highest_attainment'), ['Elementary', 'High School', 'Senior High School', 'Vocational', 'College', 'Post Graduate'])),
+                'nullable',
+                'string',
+                'max:255',
+            ],
+            'educational_background.start_year' => [
+                Rule::requiredIf(fn () => in_array($this->input('educational_background.highest_attainment'), ['Elementary', 'High School', 'Senior High School', 'Vocational', 'College', 'Post Graduate'])),
+                'nullable',
+                'integer',
+                'min:1900',
+                'max:2100',
+            ],
+            'educational_background.end_year' => [
+                Rule::requiredIf(fn () => in_array($this->input('educational_background.highest_attainment'), ['Elementary', 'High School', 'Senior High School', 'Vocational', 'College', 'Post Graduate'])),
+                'nullable',
+                'integer',
+                'min:1900',
+                'max:2100',
+            ],
             'educational_background.honors' => ['nullable', 'string', 'max:255'],
 
             'certificates' => ['nullable', 'array'],
@@ -64,6 +99,12 @@ class CreateEmployeeRequest extends FormRequest
             'licenses.*.date_issued' => ['nullable', 'date_format:Y-m-d'],
             'licenses.*.expiry_date' => ['nullable', 'date_format:Y-m-d'],
             'licenses.*.status' => ['nullable', 'string', Rule::in(['Active', 'Expired', 'Renewed'])],
+
+            'referrals' => ['nullable', 'array'],
+            'referrals.*.type' => ['required', 'string', Rule::in(['internal', 'external'])],
+            'referrals.*.referred_employee_id' => ['required_if:referrals.*.type,internal', 'nullable', 'uuid', 'exists:employees,id'],
+            'referrals.*.referral_name' => ['required_if:referrals.*.type,external', 'nullable', 'string', 'max:255'],
+            'referrals.*.referral_contact_number' => ['required_if:referrals.*.type,external', 'nullable', 'string', 'phone:PH'],
         ];
     }
 
@@ -135,6 +176,16 @@ class CreateEmployeeRequest extends FormRequest
             'licenses.*.date_issued.date_format' => 'Date issued must be YYYY-MM-DD.',
             'licenses.*.expiry_date.date_format' => 'Expiry date must be YYYY-MM-DD.',
             'licenses.*.status.in' => 'Status is not a valid option.',
+
+            'referrals.*.type.required' => 'Referral type is required.',
+            'referrals.*.type.in' => 'Referral type must be internal or external.',
+            'referrals.*.referred_employee_id.required_if' => 'Select an employee to refer.',
+            'referrals.*.referred_employee_id.uuid' => 'Select a valid employee.',
+            'referrals.*.referred_employee_id.exists' => 'Select a valid employee.',
+            'referrals.*.referral_name.required_if' => 'Referral name is required.',
+            'referrals.*.referral_name.max' => 'Referral name is too long.',
+            'referrals.*.referral_contact_number.required_if' => 'Referral contact number is required.',
+            'referrals.*.referral_contact_number.phone' => 'Enter a valid contact number.',
         ];
     }
 
@@ -165,6 +216,10 @@ class CreateEmployeeRequest extends FormRequest
             'licenses.*.date_issued' => 'date issued',
             'licenses.*.expiry_date' => 'expiry date',
             'licenses.*.status' => 'status',
+            'referrals.*.type' => 'referral type',
+            'referrals.*.referred_employee_id' => 'referred employee',
+            'referrals.*.referral_name' => 'referral name',
+            'referrals.*.referral_contact_number' => 'referral contact number',
         ];
     }
 }

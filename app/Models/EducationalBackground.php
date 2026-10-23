@@ -16,6 +16,7 @@ class EducationalBackground extends Model
         'highest_attainment',
         'degree_or_program',
         'field_of_study',
+        'strand',
         'institution',
         'start_year',
         'end_year',

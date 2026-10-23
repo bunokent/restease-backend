@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'user_id',
+    'code',
     'status',
     'employment_status',
     'f_name',
@@ -30,6 +31,17 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Employee extends Model
 {
     use HasUuids;
+
+    protected static function boot()
+    {
+        parent::boot();
+
+        static::creating(function ($employee) {
+            if (empty($employee->code)) {
+                $employee->code = (new \App\Actions\GenerateEmployeeCode)->execute();
+            }
+        });
+    }
 
     public function hasRoleName(string $roleName): bool
     {
@@ -93,6 +105,11 @@ class Employee extends Model
     public function licenses(): HasMany
     {
         return $this->hasMany(License::class);
+    }
+
+    public function referrals(): HasMany
+    {
+        return $this->hasMany(EmployeeReferral::class);
     }
 
     protected function casts(): array
