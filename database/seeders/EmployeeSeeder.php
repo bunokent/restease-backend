@@ -2,8 +2,12 @@
 
 namespace Database\Seeders;
 
+use App\Actions\GenerateEmployeeCode;
 use App\Enums\RoleName;
+use App\Models\EducationalBackground;
 use App\Models\Employee;
+use App\Models\EmployeeReferral;
+use App\Models\License;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -23,8 +27,10 @@ class EmployeeSeeder extends Seeder
         }
 
         $roleEnumValues = array_column(RoleName::cases(), 'value');
+        $codeAction = new GenerateEmployeeCode();
+        $createdEmployees = [];
 
-        DB::transaction(function () use ($roles, $roleEnumValues) {
+        DB::transaction(function () use ($roles, $roleEnumValues, $codeAction, &$createdEmployees) {
             // --- 1. Create 10 random employees with a single random role each ---
             for ($i = 0; $i < 10; $i++) {
                 $sex = fake()->randomElement(['male', 'female']);
@@ -36,8 +42,9 @@ class EmployeeSeeder extends Seeder
                     'password' => Hash::make('123'),
                 ]);
 
-                Employee::create([
+                $employee = Employee::create([
                     'user_id' => $user->id,
+                    'code' => $codeAction->execute(),
                     'f_name' => $firstName,
                     'l_name' => $lastName,
                     'm_name' => fake()->lastName(),
@@ -47,6 +54,33 @@ class EmployeeSeeder extends Seeder
                     'contact_number' => '09171234567',
                     'address' => fake()->address(),
                 ]);
+
+                $createdEmployees[] = $employee;
+
+                // Seed Educational Background
+                EducationalBackground::create([
+                    'employee_id' => $employee->id,
+                    'highest_attainment' => 'College',
+                    'degree_or_program' => fake()->randomElement(['Bachelor of Science in Business Administration', 'Bachelor of Science in Information Technology', 'Bachelor of Science in Accountancy']),
+                    'field_of_study' => 'General',
+                    'institution' => fake()->company() . ' University',
+                    'start_year' => 2010,
+                    'end_year' => 2014,
+                    'honors' => fake()->optional(0.3)->randomElement(['Cum Laude', 'Dean Lister']),
+                ]);
+
+                // Seed License
+                if ($i % 2 === 0) {
+                    License::create([
+                        'employee_id' => $employee->id,
+                        'license_name' => 'Professional Driver License',
+                        'issuing_authority' => 'LTO',
+                        'license_number' => 'N01-' . fake()->numerify('########'),
+                        'date_issued' => '2020-01-01',
+                        'expiry_date' => '2025-01-01',
+                        'status' => 'Active',
+                    ]);
+                }
 
                 // Pick 1 random role
                 $selectedRoleName = fake()->randomElement($roleEnumValues);
@@ -80,7 +114,6 @@ class EmployeeSeeder extends Seeder
                 RoleName::Designer->value => 'designer',
                 RoleName::Driver->value => 'driver',
                 RoleName::Rider->value => 'rider',
-                // ClientSeeder owns client@gmail.com
             ];
 
             foreach ($emailPrefixes as $roleValue => $emailLocal) {
@@ -106,8 +139,9 @@ class EmployeeSeeder extends Seeder
                     'active_role' => $roleValue,
                 ]);
 
-                Employee::create([
+                $employee = Employee::create([
                     'user_id' => $user->id,
+                    'code' => $codeAction->execute(),
                     'f_name' => $firstName,
                     'l_name' => $lastName,
                     'm_name' => fake()->lastName(),
@@ -118,11 +152,21 @@ class EmployeeSeeder extends Seeder
                     'address' => fake()->address(),
                 ]);
 
+                $createdEmployees[] = $employee;
+
+                // Seed Educational Background
+                EducationalBackground::create([
+                    'employee_id' => $employee->id,
+                    'highest_attainment' => 'College',
+                    'degree_or_program' => 'Bachelor of Science in Management',
+                    'institution' => 'University of Cebu',
+                    'start_year' => 2012,
+                    'end_year' => 2016,
+                ]);
+
                 $user->markEmailAsVerified();
-                // Role (default = true)
                 $user->roles()->attach($role->id, ['default' => true]);
 
-                // All permissions belonging to that role, attached directly to the user
                 $permissionIds = $role->permissions->pluck('id')->toArray();
                 if (! empty($permissionIds)) {
                     $user->permissions()->sync($permissionIds);
@@ -132,6 +176,33 @@ class EmployeeSeeder extends Seeder
                     "Created demo user: {$emailLocal}@gmail.com ({$roleValue}) with "
                     .count($permissionIds).' permission(s).'
                 );
+            }
+
+            // --- 3. Seed Referrals (Internal and External) ---
+            foreach ($createdEmployees as $index => $employee) {
+                // Internal referral (if there are other employees)
+                if (count($createdEmployees) > 1) {
+                    $otherEmployees = array_filter($createdEmployees, fn($e) => $e->id !== $employee->id);
+                    if (!empty($otherEmployees)) {
+                        $referredEmployee = fake()->randomElement($otherEmployees);
+                        EmployeeReferral::create([
+                            'employee_id' => $employee->id,
+                            'type' => 'internal',
+                            'referred_employee_id' => $referredEmployee->id,
+                            'referral_name' => null,
+                            'referral_contact_number' => null,
+                        ]);
+                    }
+                }
+
+                // External referral
+                EmployeeReferral::create([
+                    'employee_id' => $employee->id,
+                    'type' => 'external',
+                    'referred_employee_id' => null,
+                    'referral_name' => fake()->name(),
+                    'referral_contact_number' => '09181234567',
+                ]);
             }
         });
     }
