@@ -31,6 +31,7 @@ class UpdateItemRequest extends FormRequest
             'type' => ['sometimes', 'nullable', 'string', Rule::enum(ItemType::class)],
             'rop' => ['required', 'numeric', 'decimal:0,2', 'min:0'],
             'unit' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'is_wake_item' => ['sometimes', 'boolean'],
         ];
     }
 }

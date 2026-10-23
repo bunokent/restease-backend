@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'name',
     'type',
     'unit',
-    'description',
+    'is_wake_item',
 ])]
 #[WithoutTimestamps]
 class Item extends Model
@@ -27,6 +27,7 @@ class Item extends Model
     protected function casts(): array
     {
         return [
+            'is_wake_item' => 'boolean',
             'created_at' => 'date',
         ];
     }
