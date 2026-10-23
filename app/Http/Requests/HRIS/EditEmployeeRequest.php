@@ -86,6 +86,13 @@ class EditEmployeeRequest extends FormRequest
             'licenses.*.date_issued' => ['nullable', 'date_format:Y-m-d'],
             'licenses.*.expiry_date' => ['nullable', 'date_format:Y-m-d'],
             'licenses.*.status' => ['nullable', 'string', Rule::in(['Active', 'Expired', 'Renewed'])],
+
+            'referrals' => ['nullable', 'array'],
+            'referrals.*.id' => ['nullable', 'integer'],
+            'referrals.*.type' => ['required', 'string', Rule::in(['internal', 'external'])],
+            'referrals.*.referred_employee_id' => ['required_if:referrals.*.type,internal', 'nullable', 'uuid', 'exists:employees,id'],
+            'referrals.*.referral_name' => ['required_if:referrals.*.type,external', 'nullable', 'string', 'max:255'],
+            'referrals.*.referral_contact_number' => ['required_if:referrals.*.type,external', 'nullable', 'string', 'phone:PH'],
         ];
     }
 
@@ -178,6 +185,10 @@ class EditEmployeeRequest extends FormRequest
             'licenses.*.date_issued' => 'date issued',
             'licenses.*.expiry_date' => 'expiry date',
             'licenses.*.status' => 'status',
+            'referrals.*.type' => 'referral type',
+            'referrals.*.referred_employee_id' => 'referred employee',
+            'referrals.*.referral_name' => 'referral name',
+            'referrals.*.referral_contact_number' => 'referral contact number',
         ];
     }
 }

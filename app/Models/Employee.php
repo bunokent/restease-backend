@@ -95,6 +95,11 @@ class Employee extends Model
         return $this->hasMany(License::class);
     }
 
+    public function referrals(): HasMany
+    {
+        return $this->hasMany(EmployeeReferral::class);
+    }
+
     protected function casts(): array
     {
         return [

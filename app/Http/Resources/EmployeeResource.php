@@ -14,6 +14,27 @@ class EmployeeResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $referrals = $this->whenLoaded('referrals', function () {
+            return $this->referrals->map(function ($referral) {
+                $referred = $referral->referredEmployee;
+
+                return [
+                    'id' => $referral->id,
+                    'type' => $referral->type,
+                    'referred_employee_id' => $referral->referred_employee_id,
+                    'referral_name' => $referral->referral_name,
+                    'referral_contact_number' => $referral->referral_contact_number,
+                    'referred_employee' => $referred ? [
+                        'id' => $referred->id,
+                        'code' => $referred->code,
+                        'f_name' => $referred->f_name,
+                        'l_name' => $referred->l_name,
+                        'm_name' => $referred->m_name,
+                    ] : null,
+                ];
+            });
+        });
+
         return [
             'id' => $this->id,
             'user_id' => $this->user_id,
@@ -34,6 +55,7 @@ class EmployeeResource extends JsonResource
             'educational_background' => $this->whenLoaded('educationalBackground', fn () => $this->educationalBackground),
             'certificates' => $this->whenLoaded('certificates', $this->certificates),
             'licenses' => $this->whenLoaded('licenses', $this->licenses),
+            'referrals' => $referrals,
         ];
     }
 }

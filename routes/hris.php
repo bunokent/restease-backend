@@ -17,6 +17,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
     Route::patch('/{id}/roles/edit', [EmployeeRoleController::class, 'update']);
 
     Route::get('/', [EmployeeController::class, 'index']);
+    Route::get('/referral-options', [EmployeeController::class, 'referralOptions']);
     Route::post('/create', [EmployeeController::class, 'create']);
     Route::get('/{id}', [EmployeeController::class, 'show']);
     Route::patch('/{id}/edit', [EmployeeController::class, 'update']);
