@@ -57,6 +57,41 @@ class ItemSeeder extends Seeder
                 'is_wake_item' => false,
                 'description' => 'A4 bond paper for office documentation',
             ],
+            [
+                'name' => 'Condolence Book',
+                'type' => ItemType::Standard->value,
+                'unit' => 'piece',
+                'is_wake_item' => true,
+                'description' => 'Guest book for wake attendees to sign',
+            ],
+            [
+                'name' => 'Funeral Wreath',
+                'type' => ItemType::Standard->value,
+                'unit' => 'piece',
+                'is_wake_item' => true,
+                'description' => 'Fresh flower wreath for funeral service',
+            ],
+            [
+                'name' => 'Register Stand',
+                'type' => ItemType::Standard->value,
+                'unit' => 'piece',
+                'is_wake_item' => true,
+                'description' => 'Stand for condolence book at chapel entrance',
+            ],
+            [
+                'name' => 'Ballpoint Pen',
+                'type' => ItemType::Standard->value,
+                'unit' => 'box',
+                'is_wake_item' => false,
+                'description' => 'Box of black ballpoint pens for office use',
+            ],
+            [
+                'name' => 'Cleaning Supplies Set',
+                'type' => ItemType::Standard->value,
+                'unit' => 'set',
+                'is_wake_item' => false,
+                'description' => 'Sanitation and cleaning supplies for facilities',
+            ],
         ];
 
         foreach ($items as $itemData) {
