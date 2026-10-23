@@ -30,7 +30,95 @@ class EmployeeSeeder extends Seeder
         $codeAction = new GenerateEmployeeCode();
         $createdEmployees = [];
 
-        DB::transaction(function () use ($roles, $roleEnumValues, $codeAction, &$createdEmployees) {
+        $attainmentLevels = [
+            'None',
+            'Elementary',
+            'High School',
+            'Senior High School',
+            'Vocational',
+            'College',
+            'Post Graduate',
+        ];
+
+        $seedEducation = function ($employee, $attainment) {
+            switch ($attainment) {
+                case 'None':
+                    EducationalBackground::create([
+                        'employee_id' => $employee->id,
+                        'highest_attainment' => 'None',
+                    ]);
+                    break;
+                case 'Elementary':
+                    EducationalBackground::create([
+                        'employee_id' => $employee->id,
+                        'highest_attainment' => 'Elementary',
+                        'institution' => 'Springfield Elementary School',
+                        'start_year' => 2000,
+                        'end_year' => 2006,
+                        'honors' => 'With Honors',
+                    ]);
+                    break;
+                case 'High School':
+                    EducationalBackground::create([
+                        'employee_id' => $employee->id,
+                        'highest_attainment' => 'High School',
+                        'institution' => 'Springfield High School',
+                        'start_year' => 2006,
+                        'end_year' => 2010,
+                        'honors' => 'With Honors',
+                    ]);
+                    break;
+                case 'Senior High School':
+                    EducationalBackground::create([
+                        'employee_id' => $employee->id,
+                        'highest_attainment' => 'Senior High School',
+                        'strand' => 'STEM',
+                        'institution' => 'Springfield Senior High School',
+                        'start_year' => 2010,
+                        'end_year' => 2012,
+                        'honors' => 'High Honors',
+                    ]);
+                    break;
+                case 'Vocational':
+                    EducationalBackground::create([
+                        'employee_id' => $employee->id,
+                        'highest_attainment' => 'Vocational',
+                        'degree_or_program' => 'Certificate in Culinary Arts',
+                        'field_of_study' => 'Culinary',
+                        'institution' => 'ABC Technical Institute',
+                        'start_year' => 2012,
+                        'end_year' => 2014,
+                        'honors' => 'Best in Practical',
+                    ]);
+                    break;
+                case 'College':
+                    EducationalBackground::create([
+                        'employee_id' => $employee->id,
+                        'highest_attainment' => 'College',
+                        'degree_or_program' => 'Bachelor',
+                        'field_of_study' => 'Information Technology',
+                        'institution' => 'University of the Philippines',
+                        'start_year' => 2014,
+                        'end_year' => 2018,
+                        'honors' => 'Cum Laude',
+                    ]);
+                    break;
+                case 'Post Graduate':
+                    EducationalBackground::create([
+                        'employee_id' => $employee->id,
+                        'highest_attainment' => 'Post Graduate',
+                        'degree_or_program' => "Master's",
+                        'field_of_study' => 'Business Administration',
+                        'institution' => 'Harvard University',
+                        'start_year' => 2018,
+                        'end_year' => 2020,
+                        'honors' => 'With Highest Honors',
+                    ]);
+                    break;
+            }
+        };
+
+        DB::transaction(function () use ($roles, $roleEnumValues, $codeAction, &$createdEmployees, $attainmentLevels, $seedEducation) {
             // --- 1. Create 10 random employees with a single random role each ---
             for ($i = 0; $i < 10; $i++) {
                 $sex = fake()->randomElement(['male', 'female']);
@@ -57,17 +145,9 @@ class EmployeeSeeder extends Seeder
 
                 $createdEmployees[] = $employee;
 
-                // Seed Educational Background
-                EducationalBackground::create([
-                    'employee_id' => $employee->id,
-                    'highest_attainment' => 'College',
-                    'degree_or_program' => fake()->randomElement(['Bachelor of Science in Business Administration', 'Bachelor of Science in Information Technology', 'Bachelor of Science in Accountancy']),
-                    'field_of_study' => 'General',
-                    'institution' => fake()->company() . ' University',
-                    'start_year' => 2010,
-                    'end_year' => 2014,
-                    'honors' => fake()->optional(0.3)->randomElement(['Cum Laude', 'Dean Lister']),
-                ]);
+                // Seed Educational Background covering all levels
+                $attainment = $attainmentLevels[$i % count($attainmentLevels)];
+                $seedEducation($employee, $attainment);
 
                 // Seed License
                 if ($i % 2 === 0) {
@@ -116,6 +196,7 @@ class EmployeeSeeder extends Seeder
                 RoleName::Rider->value => 'rider',
             ];
 
+            $demoIndex = 0;
             foreach ($emailPrefixes as $roleValue => $emailLocal) {
                 $role = $roles->get($roleValue);
 
@@ -155,14 +236,9 @@ class EmployeeSeeder extends Seeder
                 $createdEmployees[] = $employee;
 
                 // Seed Educational Background
-                EducationalBackground::create([
-                    'employee_id' => $employee->id,
-                    'highest_attainment' => 'College',
-                    'degree_or_program' => 'Bachelor of Science in Management',
-                    'institution' => 'University of Cebu',
-                    'start_year' => 2012,
-                    'end_year' => 2016,
-                ]);
+                $attainment = $attainmentLevels[$demoIndex % count($attainmentLevels)];
+                $seedEducation($employee, $attainment);
+                $demoIndex++;
 
                 $user->markEmailAsVerified();
                 $user->roles()->attach($role->id, ['default' => true]);
