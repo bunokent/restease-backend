@@ -42,8 +42,8 @@ class EmployeeSeeder extends Seeder
                     'l_name' => $lastName,
                     'm_name' => fake()->lastName(),
                     'sex' => $sex,
-                    'dob' => fake()->date(),
-                    'civil_status' => fake()->randomElement(['single', 'married', 'divorced', 'widowed']),
+                    'dob' => fake()->dateTimeBetween('-65 years', '-18 years')->format('Y-m-d'),
+                    'civil_status' => fake()->randomElement(['single', 'married', 'widowed', 'separated']),
                     'contact_number' => '09171234567',
                     'address' => fake()->address(),
                 ]);
@@ -112,8 +112,8 @@ class EmployeeSeeder extends Seeder
                     'l_name' => $lastName,
                     'm_name' => fake()->lastName(),
                     'sex' => $sex,
-                    'dob' => fake()->date(),
-                    'civil_status' => fake()->randomElement(['single', 'married', 'divorced', 'widowed']),
+                    'dob' => fake()->dateTimeBetween('-65 years', '-18 years')->format('Y-m-d'),
+                    'civil_status' => fake()->randomElement(['single', 'married', 'widowed', 'separated']),
                     'contact_number' => '09171234567',
                     'address' => fake()->address(),
                 ]);

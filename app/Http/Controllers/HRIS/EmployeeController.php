@@ -18,6 +18,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Support\EmployeeRoleFilter;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -269,16 +270,6 @@ class EmployeeController extends ApiController
         $currentEmail = strtolower(trim($employee->user->email));
         $emailChanged = $currentEmail !== $newEmail;
 
-        if ($emailChanged && User::where('email', $newEmail)
-            ->where('id', '!=', $employee->user->id)
-            ->exists()) {
-            return $this->unprocessableEntity([
-                'errors' => [
-                    'email' => ['Email already exists.'],
-                ],
-            ]);
-        }
-
         try {
             DB::transaction(function () use ($employee, $data, $emailChanged, $newEmail) {
                 $user = $employee->user;
@@ -307,7 +298,7 @@ class EmployeeController extends ApiController
                 $employee->update([
                     'f_name' => trim($data['f_name']),
                     'l_name' => trim($data['l_name']),
-                    'm_name' => trim($data['m_name']),
+                    'm_name' => trim($data['m_name'] ?? ''),
                     'sex' => trim($data['sex']),
                     'dob' => Carbon::parse($data['dob'])->format('Y-m-d'),
                     'civil_status' => trim($data['civil_status']),
@@ -315,6 +306,8 @@ class EmployeeController extends ApiController
                     'contact_number' => $phone->formatNational(),
                     'address' => strtolower(trim($data['address'])),
                 ]);
+
+                $this->syncQualifications($employee, $data);
             });
         } catch (Throwable $throwable) {
             report($throwable);
@@ -324,7 +317,121 @@ class EmployeeController extends ApiController
 
         return $this->ok(
             'Employee updated successfully',
-            new EmployeeResource($employee->fresh()->load('user'))
+            new EmployeeResource($employee->fresh()->load('user', 'educationalBackground', 'certificates', 'licenses'))
         );
+    }
+
+    /**
+     * Persist the education, certificate and license sections of the employee.
+     *
+     * The educational background is a single row: null removes it, an object
+     * replaces it. Certificates and licenses are synced by id so a row that is
+     * still present keeps its identity.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function syncQualifications(Employee $employee, array $data): void
+    {
+        if (array_key_exists('educational_background', $data)) {
+            $education = $data['educational_background'];
+
+            if ($education === null || ! filled($education['highest_attainment'] ?? null)) {
+                $employee->educationalBackground()->delete();
+            } else {
+                $attributes = [
+                    'highest_attainment' => trim($education['highest_attainment']),
+                    'degree_or_program' => $this->nullableString($education['degree_or_program'] ?? null),
+                    'field_of_study' => $this->nullableString($education['field_of_study'] ?? null),
+                    'institution' => $this->nullableString($education['institution'] ?? null),
+                    'start_year' => $this->nullableYear($education['start_year'] ?? null),
+                    'end_year' => $this->nullableYear($education['end_year'] ?? null),
+                    'honors' => $this->nullableString($education['honors'] ?? null),
+                ];
+
+                $existing = $employee->educationalBackground()->first();
+
+                if ($existing) {
+                    $existing->update($attributes);
+                } else {
+                    $employee->educationalBackground()->create($attributes);
+                }
+            }
+        }
+
+        if (array_key_exists('certificates', $data)) {
+            $this->syncRows($employee->certificates(), $data['certificates'] ?? [], [
+                'certificate_name',
+                'issuing_organization',
+                'date_issued',
+                'expiry_date',
+                'credential_id',
+            ]);
+        }
+
+        if (array_key_exists('licenses', $data)) {
+            $this->syncRows($employee->licenses(), $data['licenses'] ?? [], [
+                'license_name',
+                'issuing_authority',
+                'license_number',
+                'date_issued',
+                'expiry_date',
+                'status',
+            ]);
+        }
+    }
+
+    /**
+     * Replace the rows of a one-to-many qualification section, keeping the
+     * rows that were submitted with an id.
+     *
+     * @param  HasMany<Certificate|License, Employee>  $relation
+     * @param  array<int, array<string, mixed>>  $rows
+     * @param  array<int, string>  $columns
+     */
+    private function syncRows(HasMany $relation, array $rows, array $columns): void
+    {
+        $keep = [];
+
+        foreach ($rows as $row) {
+            $attributes = [];
+
+            foreach ($columns as $column) {
+                $attributes[$column] = $this->nullableString($row[$column] ?? null);
+            }
+
+            $id = isset($row['id']) && is_numeric($row['id']) ? (int) $row['id'] : null;
+            $existing = $id !== null ? $relation->whereKey($id)->first() : null;
+
+            if ($existing) {
+                $existing->update($attributes);
+                $keep[] = $existing->getKey();
+            } else {
+                $keep[] = $relation->create($attributes)->getKey();
+            }
+        }
+
+        if ($keep === []) {
+            $relation->delete();
+        } else {
+            $relation->whereNotIn('id', $keep)->delete();
+        }
+    }
+
+    private function nullableString(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return trim((string) $value);
+    }
+
+    private function nullableYear(mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return (int) $value;
     }
 }
