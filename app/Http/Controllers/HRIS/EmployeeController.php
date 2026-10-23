@@ -13,11 +13,13 @@ use App\Http\Resources\EmployeeResource;
 use App\Models\Certificate;
 use App\Models\EducationalBackground;
 use App\Models\Employee;
+use App\Models\EmployeeReferral;
 use App\Models\License;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\EmployeeRoleFilter;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -158,6 +160,7 @@ class EmployeeController extends ApiController
                         'highest_attainment' => $edu['highest_attainment'],
                         'degree_or_program' => $edu['degree_or_program'] ?? null,
                         'field_of_study' => $edu['field_of_study'] ?? null,
+                        'strand' => $edu['strand'] ?? null,
                         'institution' => $edu['institution'] ?? null,
                         'start_year' => ! empty($edu['start_year']) ? (int) $edu['start_year'] : null,
                         'end_year' => ! empty($edu['end_year']) ? (int) $edu['end_year'] : null,
@@ -198,6 +201,41 @@ class EmployeeController extends ApiController
                     }
                 }
 
+                if (! empty($employeeData['referrals']) && is_array($employeeData['referrals'])) {
+                    foreach ($employeeData['referrals'] as $referral) {
+                        if (empty($referral['type'])) {
+                            continue;
+                        }
+
+                        if ($referral['type'] === 'internal') {
+                            $referredId = $referral['referred_employee_id'] ?? null;
+                            if (! $referredId) {
+                                continue;
+                            }
+                            EmployeeReferral::create([
+                                'employee_id' => $employee->id,
+                                'type' => 'internal',
+                                'referred_employee_id' => $referredId,
+                                'referral_name' => null,
+                                'referral_contact_number' => null,
+                            ]);
+                        } elseif ($referral['type'] === 'external') {
+                            $name = trim($referral['referral_name'] ?? '');
+                            $phone = trim($referral['referral_contact_number'] ?? '');
+                            if ($name === '' || $phone === '') {
+                                continue;
+                            }
+                            EmployeeReferral::create([
+                                'employee_id' => $employee->id,
+                                'type' => 'external',
+                                'referred_employee_id' => null,
+                                'referral_name' => $name,
+                                'referral_contact_number' => $phone,
+                            ]);
+                        }
+                    }
+                }
+
                 if (count($employeeData['roles']) > 1) {
                     $roles = [];
                     $first = true;
@@ -224,12 +262,34 @@ class EmployeeController extends ApiController
 
         $token = $generateToken->execute($user, TokenType::Setup->value);
 
-        $employee->load('user.roles', 'educationalBackground', 'certificates', 'licenses');
+        $employee->load('user.roles', 'educationalBackground', 'certificates', 'licenses', 'referrals.referredEmployee');
         $roles = $user->roles->pluck('name')->toArray();
 
         $sendVerificationEmail->execute($user, $token, $roles, $employee->f_name);
 
         return $this->created('Employee added successfully.', new EmployeeResource($employee));
+    }
+
+    /**
+     * The slice of every employee the referral picker needs: an internal
+     * referral links to another employee, so the dialog only needs names.
+     */
+    public function referralOptions(): JsonResponse
+    {
+        $employees = Employee::query()
+            ->orderBy('l_name')
+            ->get(['id', 'code', 'f_name', 'm_name', 'l_name', 'employment_status']);
+
+        return $this->ok('Employees fetched successfully.', [
+            'employees' => $employees->map(fn (Employee $employee) => [
+                'id' => $employee->id,
+                'code' => $employee->code,
+                'f_name' => $employee->f_name,
+                'm_name' => $employee->m_name,
+                'l_name' => $employee->l_name,
+                'employment_status' => $employee->employment_status,
+            ])->values(),
+        ]);
     }
 
     /**
@@ -241,7 +301,7 @@ class EmployeeController extends ApiController
             return $this->badRequest();
         }
 
-        $employee = Employee::with('user', 'educationalBackground', 'certificates', 'licenses')->find($id);
+        $employee = Employee::with('user', 'educationalBackground', 'certificates', 'licenses', 'referrals.referredEmployee')->find($id);
 
         if (! $employee) {
             return $this->notFound('Employee not found.');
@@ -268,16 +328,6 @@ class EmployeeController extends ApiController
         $newEmail = strtolower(trim($data['email']));
         $currentEmail = strtolower(trim($employee->user->email));
         $emailChanged = $currentEmail !== $newEmail;
-
-        if ($emailChanged && User::where('email', $newEmail)
-            ->where('id', '!=', $employee->user->id)
-            ->exists()) {
-            return $this->unprocessableEntity([
-                'errors' => [
-                    'email' => ['Email already exists.'],
-                ],
-            ]);
-        }
 
         try {
             DB::transaction(function () use ($employee, $data, $emailChanged, $newEmail) {
@@ -307,7 +357,7 @@ class EmployeeController extends ApiController
                 $employee->update([
                     'f_name' => trim($data['f_name']),
                     'l_name' => trim($data['l_name']),
-                    'm_name' => trim($data['m_name']),
+                    'm_name' => trim($data['m_name'] ?? ''),
                     'sex' => trim($data['sex']),
                     'dob' => Carbon::parse($data['dob'])->format('Y-m-d'),
                     'civil_status' => trim($data['civil_status']),
@@ -315,6 +365,8 @@ class EmployeeController extends ApiController
                     'contact_number' => $phone->formatNational(),
                     'address' => strtolower(trim($data['address'])),
                 ]);
+
+                $this->syncQualifications($employee, $data);
             });
         } catch (Throwable $throwable) {
             report($throwable);
@@ -324,7 +376,182 @@ class EmployeeController extends ApiController
 
         return $this->ok(
             'Employee updated successfully',
-            new EmployeeResource($employee->fresh()->load('user'))
+            new EmployeeResource($employee->fresh()->load('user', 'educationalBackground', 'certificates', 'licenses', 'referrals.referredEmployee'))
         );
+    }
+
+    /**
+     * Persist the education, certificate and license sections of the employee.
+     *
+     * The educational background is a single row: null removes it, an object
+     * replaces it. Certificates and licenses are synced by id so a row that is
+     * still present keeps its identity.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function syncQualifications(Employee $employee, array $data): void
+    {
+        if (array_key_exists('educational_background', $data)) {
+            $education = $data['educational_background'];
+
+            if ($education === null || ! filled($education['highest_attainment'] ?? null)) {
+                $employee->educationalBackground()->delete();
+            } else {
+                $attributes = [
+                    'highest_attainment' => trim($education['highest_attainment']),
+                    'degree_or_program' => $this->nullableString($education['degree_or_program'] ?? null),
+                    'field_of_study' => $this->nullableString($education['field_of_study'] ?? null),
+                    'strand' => $this->nullableString($education['strand'] ?? null),
+                    'institution' => $this->nullableString($education['institution'] ?? null),
+                    'start_year' => $this->nullableYear($education['start_year'] ?? null),
+                    'end_year' => $this->nullableYear($education['end_year'] ?? null),
+                    'honors' => $this->nullableString($education['honors'] ?? null),
+                ];
+
+                $existing = $employee->educationalBackground()->first();
+
+                if ($existing) {
+                    $existing->update($attributes);
+                } else {
+                    $employee->educationalBackground()->create($attributes);
+                }
+            }
+        }
+
+        if (array_key_exists('certificates', $data)) {
+            $this->syncRows($employee->certificates(), $data['certificates'] ?? [], [
+                'certificate_name',
+                'issuing_organization',
+                'date_issued',
+                'expiry_date',
+                'credential_id',
+            ]);
+        }
+
+        if (array_key_exists('licenses', $data)) {
+            $this->syncRows($employee->licenses(), $data['licenses'] ?? [], [
+                'license_name',
+                'issuing_authority',
+                'license_number',
+                'date_issued',
+                'expiry_date',
+                'status',
+            ]);
+        }
+
+        if (array_key_exists('referrals', $data)) {
+            $this->syncReferrals($employee, $data['referrals'] ?? []);
+        }
+    }
+
+    /**
+     * Replace the rows of a one-to-many qualification section, keeping the
+     * rows that were submitted with an id.
+     *
+     * @param  HasMany<Certificate|License, Employee>  $relation
+     * @param  array<int, array<string, mixed>>  $rows
+     * @param  array<int, string>  $columns
+     */
+    private function syncRows(HasMany $relation, array $rows, array $columns): void
+    {
+        $keep = [];
+
+        foreach ($rows as $row) {
+            $attributes = [];
+
+            foreach ($columns as $column) {
+                $attributes[$column] = $this->nullableString($row[$column] ?? null);
+            }
+
+            $id = isset($row['id']) && is_numeric($row['id']) ? (int) $row['id'] : null;
+            $existing = $id !== null ? $relation->whereKey($id)->first() : null;
+
+            if ($existing) {
+                $existing->update($attributes);
+                $keep[] = $existing->getKey();
+            } else {
+                $keep[] = $relation->create($attributes)->getKey();
+            }
+        }
+
+        if ($keep === []) {
+            $relation->delete();
+        } else {
+            $relation->whereNotIn('id', $keep)->delete();
+        }
+    }
+
+    private function nullableString(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return trim((string) $value);
+    }
+
+    private function syncReferrals(Employee $employee, array $rows): void
+    {
+        $keep = [];
+
+        foreach ($rows as $row) {
+            $type = $row['type'] ?? null;
+
+            if ($type === 'internal') {
+                $referredId = $row['referred_employee_id'] ?? null;
+                if (! $referredId) {
+                    continue;
+                }
+                $referral = EmployeeReferral::firstOrCreate(
+                    [
+                        'employee_id' => $employee->id,
+                        'type' => 'internal',
+                        'referred_employee_id' => $referredId,
+                    ],
+                    [
+                        'referral_name' => null,
+                        'referral_contact_number' => null,
+                    ]
+                );
+                $referral->update([
+                    'referred_employee_id' => $referredId,
+                    'referral_name' => null,
+                    'referral_contact_number' => null,
+                ]);
+                $keep[] = $referral->getKey();
+            } elseif ($type === 'external') {
+                $name = $this->nullableString($row['referral_name'] ?? null);
+                $phone = $this->nullableString($row['referral_contact_number'] ?? null);
+                if (! $name || ! $phone) {
+                    continue;
+                }
+                $id = isset($row['id']) && is_numeric($row['id']) ? (int) $row['id'] : null;
+                $existing = $id !== null ? $employee->referrals()->whereKey($id)->first() : null;
+
+                if ($existing) {
+                    $existing->update([
+                        'type' => 'external',
+                        'referred_employee_id' => null,
+                        'referral_name' => $name,
+                        'referral_contact_number' => $phone,
+                    ]);
+                    $keep[] = $existing->getKey();
+                } else {
+                    $keep[] = EmployeeReferral::create([
+                        'employee_id' => $employee->id,
+                        'type' => 'external',
+                        'referred_employee_id' => null,
+                        'referral_name' => $name,
+                        'referral_contact_number' => $phone,
+                    ])->getKey();
+                }
+            }
+        }
+
+        if ($keep === []) {
+            $employee->referrals()->delete();
+        } else {
+            $employee->referrals()->whereNotIn('id', $keep)->delete();
+        }
     }
 }

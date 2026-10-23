@@ -12,6 +12,12 @@ use App\Models\PayrollPeriod;
 use App\Models\Payslip;
 use App\Models\Request;
 use App\Models\User;
+use App\Models\CashDisbursementRequest;
+use App\Models\CashReimbursementRequest;
+use App\Models\Announcement;
+use App\Models\Client;                  // 🚨 ADDED
+use App\Models\FuneralCase;             // 🚨 ADDED
+use App\Models\BodyRetrievalRecord;     // 🚨 ADDED
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\ServiceProvider;
 
@@ -244,6 +250,130 @@ class AppServiceProvider extends ServiceProvider
                     ]);
                 }
             }
+        });
+
+        // ================================================================
+        // 7. ANNOUNCEMENTS (Notify everyone or specific roles)
+        // ================================================================
+        
+        $sendAnnouncementNotifications = function ($announcement) {
+            // Only send if the announcement is active
+            if ($announcement->status !== 'active') return;
+
+            $query = User::query();
+
+            // If not global, filter by selected roles
+            if (! $announcement->is_global) {
+                $roleIds = $announcement->roles->pluck('id');
+                $query->whereHas('roles', function ($q) use ($roleIds) {
+                    $q->whereIn('roles.id', $roleIds);
+                });
+            }
+
+            // Eager load roles to check them directly and prevent N+1 queries
+            $users = $query->with('roles')->get();
+
+            foreach ($users as $user) {
+                // 🚨 FIX: Added Frontdesk check to route correctly
+                $isHr = $user->roles->contains('name', 'hr_personnel') || 
+                        $user->roles->contains('name', 'hr') ||
+                        strtolower($user->active_role ?? '') === 'hr_personnel';
+
+                $isFrontdesk = $user->roles->contains('name', 'frontdesk') || 
+                               strtolower($user->active_role ?? '') === 'frontdesk';
+
+                // Determine the correct link based on the user's role
+                $link = $isHr ? '/hr/announcements' : ($isFrontdesk ? '/frontdesk/announcements' : '/announcements');
+
+                Notification::create([
+                    'user_id' => $user->id,
+                    'type'    => 'announcement',
+                    'title'   => 'New Announcement: ' . $announcement->title,
+                    'message' => $announcement->content,
+                    'link'    => $link,
+                    'is_read' => false,
+                ]);
+            }
+        };
+
+        // Trigger when a new announcement is created
+        Announcement::created(function ($announcement) use ($sendAnnouncementNotifications) {
+            $announcement->load('roles');
+            $sendAnnouncementNotifications($announcement);
+        });
+
+        // Trigger when an announcement is updated (e.g. Draft -> Active)
+        Announcement::updated(function ($announcement) use ($sendAnnouncementNotifications) {
+            if ($announcement->wasChanged('status') && $announcement->status === 'active') {
+                $announcement->load('roles');
+                $sendAnnouncementNotifications($announcement);
+            }
+        });
+
+        // ================================================================
+        // 8. FRONTDESK MODULE NOTIFICATIONS
+        // ================================================================
+
+        // Helper to notify Frontdesk and Admin
+        $notifyFrontdeskAndAdmin = function ($type, $title, $message, $link) {
+            $users = User::whereHas('roles', function ($q) {
+                $q->whereIn('name', ['admin', 'frontdesk']);
+            })->get();
+
+            foreach ($users as $user) {
+                Notification::create([
+                    'user_id' => $user->id,
+                    'type'    => $type,
+                    'title'   => $title,
+                    'message' => $message,
+                    'link'    => $link,
+                    'is_read' => false,
+                ]);
+            }
+        };
+
+        // New Client Added
+        Client::created(function ($client) use ($notifyFrontdeskAndAdmin) {
+            $notifyFrontdeskAndAdmin(
+                'client_added',
+                'New Client Registered',
+                "{$client->f_name} {$client->l_name} has been registered as a new client.",
+                "/frontdesk/clients"
+            );
+        });
+
+        // New Funeral Case Filed
+        FuneralCase::created(function ($funeralCase) use ($notifyFrontdeskAndAdmin) {
+            $notifyFrontdeskAndAdmin(
+                'case_filed',
+                'New Funeral Case Filed',
+                "Funeral case {$funeralCase->case_number} has been filed.",
+                "/frontdesk/cases"
+            );
+        });
+
+        // Funeral Case Status Updated
+        FuneralCase::updated(function ($funeralCase) use ($notifyFrontdeskAndAdmin) {
+            if ($funeralCase->wasChanged('status')) {
+                $notifyFrontdeskAndAdmin(
+                    'case_status_updated',
+                    'Funeral Case Status Updated',
+                    "Case {$funeralCase->case_number} is now marked as {$funeralCase->status}.",
+                    "/frontdesk/cases"
+                );
+            }
+        });
+
+        // New Body Retrieval Logged
+        BodyRetrievalRecord::created(function ($record) use ($notifyFrontdeskAndAdmin) {
+            $deceased = $record->deceasedProfile;
+            $name = $deceased ? "{$deceased->f_name} {$deceased->l_name}" : "a deceased profile";
+            $notifyFrontdeskAndAdmin(
+                'retrieval_logged',
+                'New Body Retrieval Recorded',
+                "A retrieval has been logged for {$name}.",
+                "/frontdesk/body-retrievals"
+            );
         });
     }
 }

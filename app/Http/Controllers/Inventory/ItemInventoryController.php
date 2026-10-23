@@ -141,12 +141,16 @@ class ItemInventoryController extends ApiController
                     if ($reqItem['item_id'] === null) {
                         $item = Item::create([
                             'name' => $reqItem['item_name'],
-                            'type' => $isCasketLink ? ItemType::Casket->value : $reqItem['item_type'],
+                            'type' => $isCasketLink ? ItemType::Casket->value : ItemType::Standard->value,
                             'unit' => $isCasketLink ? 'piece' : $reqItem['item_unit'],
+                            'is_wake_item' => $reqItem['is_wake_item'] ?? false,
                         ]);
 
                     } else {
                         $item = Item::findOrFail($reqItem['item_id']);
+                        if (isset($reqItem['is_wake_item'])) {
+                            $item->update(['is_wake_item' => $reqItem['is_wake_item']]);
+                        }
                     }
 
                     if ($isCasketLink) {
@@ -302,6 +306,7 @@ class ItemInventoryController extends ApiController
                 if (! $isCasketItem) {
                     $itemPayload['type'] = $data['type'] ?? $itemDetail->item->type;
                     $itemPayload['unit'] = $data['unit'] ?? $itemDetail->item->unit;
+                    $itemPayload['is_wake_item'] = $data['is_wake_item'] ?? $itemDetail->item->is_wake_item;
                 }
 
                 $itemDetail->item()->update($itemPayload);

@@ -15,7 +15,7 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('user_id')->constrained()->cascadeOnDelete();
 
-            $table->unsignedBigInteger('code')->autoIncrement()->unique();
+            $table->string('code')->unique();
             $table->enum('status', ['available', 'assigned'])->default('available');
             $table->enum('employment_status', ['active', 'resigned', 'terminated'])->default('active');
 
