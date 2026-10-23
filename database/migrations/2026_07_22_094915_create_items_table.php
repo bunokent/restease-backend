@@ -16,8 +16,9 @@ return new class extends Migration
             $table->uuid('id')->primary();
 
             $table->string('name')->unique();
-            $table->enum('type', array_column(ItemType::cases(), 'value'));
+            $table->enum('type', array_column(ItemType::cases(), 'value'))->default('standard');
             $table->string('unit');
+            $table->boolean('is_wake_item')->default(false);
             $table->timestamp('created_at')->useCurrent();
         });
 

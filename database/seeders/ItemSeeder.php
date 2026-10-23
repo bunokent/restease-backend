@@ -18,84 +18,44 @@ class ItemSeeder extends Seeder
     {
         $items = [
             [
-                'name' => 'Laptop Pro',
-                'type' => ItemType::Fixed->value,
+                'name' => 'Folding Chair',
+                'type' => ItemType::Standard->value,
                 'unit' => 'piece',
+                'is_wake_item' => true,
                 'details' => [
-                    'High-performance laptop with 16GB RAM and 512GB SSD',
-                    'Processor: Intel Core i7-1260P (12th Gen)',
-                    'Display: 14-inch 4K IPS, 400 nits',
-                    'Battery: up to 12 hours of use',
-                    'Ports: 2x USB-C, 1x HDMI, 1x SD card reader',
+                    'Standard folding chair for wake use',
+                    'Metal frame with cushioned seat',
                 ],
             ],
             [
-                'name' => 'Office Chair',
-                'type' => ItemType::Fixed->value,
+                'name' => 'Flower Stand',
+                'type' => ItemType::Standard->value,
                 'unit' => 'piece',
+                'is_wake_item' => true,
                 'details' => [
-                    'Ergonomic office chair with lumbar support',
-                    'Adjustable seat height and armrests',
-                    'Breathable mesh backrest',
-                    'Weight capacity: 120 kg',
+                    'Decorative flower stand for funeral chapel',
                 ],
             ],
             [
-                'name' => 'Desk Lamp',
-                'type' => ItemType::Consumable->value,
-                'unit' => 'piece',
-                'details' => [
-                    'LED desk lamp with adjustable brightness',
-                    'Colour temperature: 2700K–6500K',
-                    'Touch controls with memory function',
-                ],
+                'name' => 'Candle Set',
+                'type' => ItemType::Standard->value,
+                'unit' => 'set',
+                'is_wake_item' => true,
+                'description' => 'Memorial candle set for wake service',
             ],
             [
-                'name' => 'Wireless Mouse',
-                'type' => ItemType::Fixed->value,
-                'unit' => 'piece',
-                'description' => 'Bluetooth wireless mouse with ergonomic design', // single detail
+                'name' => 'Sound System',
+                'type' => ItemType::Standard->value,
+                'unit' => 'set',
+                'is_wake_item' => true,
+                'description' => 'Portable PA system for chapel use',
             ],
             [
-                'name' => 'Mechanical Keyboard',
-                'type' => ItemType::Fixed->value,
-                'unit' => 'piece',
-                'description' => 'Mechanical keyboard with RGB backlighting', // single detail
-            ],
-            [
-                'name' => 'Standing Desk',
-                'type' => ItemType::Consumable->value,
-                'unit' => 'piece',
-                'details' => [
-                    'Height-adjustable standing desk with electric motor',
-                    'Range: 60 cm – 125 cm',
-                    'Memory presets: 4 positions',
-                    'Max load: 80 kg',
-                ],
-            ],
-            [
-                'name' => 'USB-C Cable',
-                'type' => ItemType::Consumable->value,
-                'unit' => 'meter',
-                'description' => 'USB-C to USB-C charging cable, 2 meters',
-            ],
-            [
-                'name' => 'Monitor Stand',
-                'type' => ItemType::Consumable->value,
-                'unit' => 'piece',
-                'description' => 'Adjustable monitor stand for dual monitors',
-            ],
-            [
-                'name' => 'Wireless Charger',
-                'type' => ItemType::Fixed->value,
-                'unit' => 'piece',
-                'description' => 'Qi wireless charging pad for smartphones',
-            ],
-            [
-                'name' => 'Shelf',
-                'type' => ItemType::Fixed->value,
-                'unit' => 'piece',
-                'description' => 'Wall-mounted shelf for office storage',
+                'name' => 'Office Paper',
+                'type' => ItemType::Standard->value,
+                'unit' => 'ream',
+                'is_wake_item' => false,
+                'description' => 'A4 bond paper for office documentation',
             ],
         ];
 
@@ -105,10 +65,10 @@ class ItemSeeder extends Seeder
                 'name' => $itemData['name'],
                 'type' => $itemData['type'],
                 'unit' => $itemData['unit'],
+                'is_wake_item' => $itemData['is_wake_item'] ?? false,
                 'created_at' => now(),
             ]);
 
-            // If 'details' is set, use it; otherwise fall back to a single 'description'
             $descriptions = $itemData['details'] ?? [$itemData['description'] ?? ''];
 
             foreach ($descriptions as $desc) {
@@ -116,7 +76,7 @@ class ItemSeeder extends Seeder
                     'item_id' => $item->id,
                     'item_number' => app(GenerateItemNumber::class)->execute(),
                     'description' => $desc,
-                    'stock' => 0,
+                    'stock' => 10,
                 ]);
             }
         }
