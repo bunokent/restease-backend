@@ -111,7 +111,7 @@ class ItemSeeder extends Seeder
                     'item_id' => $item->id,
                     'item_number' => app(GenerateItemNumber::class)->execute(),
                     'description' => $desc,
-                    'stock' => 10,
+                    'stock' => 0,
                 ]);
             }
         }
