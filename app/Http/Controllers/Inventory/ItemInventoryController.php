@@ -97,7 +97,7 @@ class ItemInventoryController extends ApiController
                 'may' => 5, 'june' => 6, 'july' => 7, 'august' => 8,
                 'september' => 9, 'october' => 10, 'november' => 11, 'december' => 12,
             ];
-            $monthNum = $monthMap[strtolower(trim($monthVal))] ?? (is_numeric($monthVal) ? (int)$monthVal : null);
+            $monthNum = $monthMap[strtolower(trim($monthVal))] ?? (is_numeric($monthVal) ? (int) $monthVal : null);
             if ($monthNum) {
                 $logsQuery->whereMonth('created_at', $monthNum);
             }

@@ -37,8 +37,10 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('deceased_profile_id')->constrained()->cascadeOnDelete();
             $table->foreignId('client_package_id')->unique()->constrained()->cascadeOnDelete();
+            $table->ForeignUuid('chapel_id')->nullable()->constrained()->nullOnDelete();
             $table->string('address');
             $table->string('case_number');
+            $table->date('wake_start_date')->nullable();
             $table->date('interment_date')->nullable();
             $table->time('interment_time')->nullable();
             $table->string('interment_place')->nullable();
