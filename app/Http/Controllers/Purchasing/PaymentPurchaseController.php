@@ -17,31 +17,44 @@ class PaymentPurchaseController extends ApiController
 {
     public function index(HttpRequest $request): JsonResponse
     {
-        $paymentTerms = $request->query('payment_terms', 'on_purchase');
-        if (! in_array($paymentTerms, ['on_purchase', 'credit'])) {
-            $paymentTerms = 'on_purchase';
-        }
-
         $status = $request->query('status', 'all');
         $search = $request->query('search', '');
+        $year = $request->query('year', 'all');
+        $month = $request->query('month', 'all');
 
         $query = PurchaseOrder::with([
             'supplier',
             'paymentPurchases.recordedBy',
             'purchaseItems.itemDetail.item',
-        ])->where('payment_terms', $paymentTerms);
+        ]);
 
         if ($status !== 'all') {
             $query->where('status', $status);
         } else {
-            $query->whereIn('status', ['completed', 'paid', 'approved']);
+            $query->whereIn('status', ['completed', 'paid']);
         }
 
         if (! empty($search)) {
             $query->whereRaw('LOWER(po_number) LIKE ?', [strtolower($search).'%']);
         }
 
-        $purchaseOrders = $query->latest()->paginate(10);
+        if ($year !== 'all' && ! empty($year)) {
+            $query->whereYear('completed_at', $year);
+        }
+
+        if ($month !== 'all' && ! empty($month)) {
+            $monthMap = [
+                'january' => 1, 'february' => 2, 'march' => 3, 'april' => 4,
+                'may' => 5, 'june' => 6, 'july' => 7, 'august' => 8,
+                'september' => 9, 'october' => 10, 'november' => 11, 'december' => 12,
+            ];
+            $monthNum = $monthMap[strtolower(trim($month))] ?? (is_numeric($month) ? (int) $month : null);
+            if ($monthNum) {
+                $query->whereMonth('completed_at', $monthNum);
+            }
+        }
+
+        $purchaseOrders = $query->latest()->paginate(8);
 
         foreach ($purchaseOrders as $po) {
             $paid = (float) $po->paymentPurchases->sum('amount_paid');
@@ -55,10 +68,10 @@ class PaymentPurchaseController extends ApiController
         }
 
         $stats = [
-            'total' => PurchaseOrder::where('payment_terms', $paymentTerms)->count(),
-            'completed' => PurchaseOrder::where('payment_terms', $paymentTerms)->where('status', 'completed')->count(),
-            'paid' => PurchaseOrder::where('payment_terms', $paymentTerms)->where('status', 'paid')->count(),
-            'total_remaining' => (float) PurchaseOrder::where('payment_terms', $paymentTerms)->sum('remaining_balance'),
+            'total' => PurchaseOrder::count(),
+            'completed' => PurchaseOrder::where('status', 'completed')->count(),
+            'paid' => PurchaseOrder::where('status', 'paid')->count(),
+            'total_remaining' => (float) PurchaseOrder::where('status', 'completed')->sum('remaining_balance'),
         ];
 
         return $this->ok('Purchase payments fetched successfully.', [

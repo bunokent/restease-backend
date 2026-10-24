@@ -34,6 +34,7 @@ class RecordPurchasePaymentRequest extends FormRequest
                 'in:cash,cheque,check',
             ],
             'reference_number' => [
+                'required_if:payment_method,cash',
                 'nullable',
                 'string',
                 'max:255',
@@ -74,9 +75,10 @@ class RecordPurchasePaymentRequest extends FormRequest
             'amount_paid.min' => 'The amount paid must be at least 0.01.',
             'payment_method.required' => 'The payment method is required.',
             'payment_method.in' => 'The payment method must be cash or cheque.',
-            'bank_name.required_if' => 'The bank name is required for check payments.',
-            'check_number.required_if' => 'The check number is required for check payments.',
-            'check_date.required_if' => 'The check date is required for check payments.',
+            'reference_number.required_if' => 'The reference number is required for cash payments.',
+            'bank_name.required_if' => 'The bank name is required for cheque payments.',
+            'check_number.required_if' => 'The check number is required for cheque payments.',
+            'check_date.required_if' => 'The check date is required for cheque payments.',
             'paid_at.required' => 'The payment date is required.',
         ];
     }
