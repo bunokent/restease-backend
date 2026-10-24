@@ -2,6 +2,7 @@
 
 use App\Enums\RoleName;
 use App\Http\Controllers\Purchasing\DeliveryController;
+use App\Http\Controllers\Purchasing\PaymentPurchaseController;
 use App\Http\Controllers\Purchasing\POCreationController;
 use App\Http\Controllers\Purchasing\PurchaseOrderController;
 use App\Http\Controllers\Purchasing\PurchaseRequestController;
@@ -86,4 +87,9 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::patch('/{id}', [ReturnSlipController::class, 'update']);
     Route::post('/{id}/refund/create', [ReturnSlipController::class, 'createRefund']);
     Route::patch('/{id}/refund/update', [ReturnSlipController::class, 'updateRefund']);
+});
+
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->group(function () {
+    Route::get('/purchase-payments', [PaymentPurchaseController::class, 'index']);
+    Route::post('/purchase-orders/{id}/record-payment', [PaymentPurchaseController::class, 'store']);
 });

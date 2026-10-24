@@ -27,6 +27,7 @@ return new class extends Migration
             $table->string('payment_method');
             // Payment terms: 'on_purchase' (Pay on Purchase) or 'credit'
             $table->string('payment_terms')->nullable();
+            $table->decimal('remaining_balance', 15, 2)->default(0);
             $table->string('status')->default('pending');
             $table->timestamp('completed_at')->nullable();
             $table->text('remarks')->nullable();

@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'shipping_charge',
     'payment_method',
     'payment_terms',
+    'remaining_balance',
     'status',
     'completed_at',
     'remarks',
@@ -49,6 +50,11 @@ class PurchaseOrder extends Model
     public function deliveries(): HasMany
     {
         return $this->hasMany(Delivery::class);
+    }
+
+    public function paymentPurchases(): HasMany
+    {
+        return $this->hasMany(PaymentPurchase::class);
     }
 
     public function approvedBy(): BelongsTo
