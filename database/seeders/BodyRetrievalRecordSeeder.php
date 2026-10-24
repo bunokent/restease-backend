@@ -21,6 +21,9 @@ use Throwable;
  * last few weeks and alternate between day and night shifts so both driver pay
  * rates can be exercised. Retrieval durations vary, so driver pay — which is
  * hourly (retrieved_at → arrived_at) — produces a different total per trip.
+ *
+ * Roughly one third of the deceased profiles are left unlinked (no client_id)
+ * so the "link a client later" flow has data to work with.
  */
 class BodyRetrievalRecordSeeder extends Seeder
 {
@@ -62,8 +65,12 @@ class BodyRetrievalRecordSeeder extends Seeder
             for ($i = 0; $i < $this->days; $i++) {
                 $driver = $drivers->random();
 
+                // Only ~2 out of 3 records get a client. The remaining ~1/3
+                // stay unlinked so the "link a client later" flow has data.
+                $attachClient = $clientIds->isNotEmpty() && $i % 3 !== 0;
+
                 $profile = DeceasedProfile::create([
-                    'client_id' => $clientIds->isNotEmpty() ? $clientIds->random() : null,
+                    'client_id' => $attachClient ? $clientIds->random() : null,
                     'f_name' => fake()->firstName(),
                     'l_name' => fake()->lastName(),
                     'sex' => fake()->randomElement(['male', 'female']),

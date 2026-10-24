@@ -4,6 +4,7 @@ namespace App\Http\Requests\ChapelRequests;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateChapelRequest extends FormRequest
 {
@@ -24,7 +25,12 @@ class CreateChapelRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'code' => ['required', 'string', 'max:10'],
+            'code' => [
+                'required',
+                'string',
+                'max:10',
+                Rule::unique('chapels', 'code'),
+            ],
             'address' => ['required', 'string', 'max:255'],
             'price' => ['required', 'numeric', 'min:0'],
             'status' => ['required', 'string', 'in:available,unavailable,maintenance'],

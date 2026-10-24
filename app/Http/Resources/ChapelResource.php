@@ -20,7 +20,7 @@ class ChapelResource extends JsonResource
             'code' => strtoupper($this->code),
             'address' => ucfirst($this->address),
             'price' => $this->price,
-            'status' => ucfirst($this->status),
+            'status' => $this->status,
         ];
     }
 }

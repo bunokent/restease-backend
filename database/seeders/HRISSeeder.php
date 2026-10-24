@@ -2,13 +2,13 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Seeder;
+use App\Models\Announcement;
 use App\Models\Employee;
 use App\Models\PayrollPeriod;
 use App\Models\Payslip;
-use App\Models\Announcement;
 use App\Models\Role;
 use Carbon\Carbon;
+use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Schema;
 
 class HRISSeeder extends Seeder
@@ -16,8 +16,10 @@ class HRISSeeder extends Seeder
     public function run(): void
     {
         $employees = Employee::all();
-        if ($employees->isEmpty()) return;
-        
+        if ($employees->isEmpty()) {
+            return;
+        }
+
         $fallbackRole = Role::first();
 
         // Vary the number of employees per month to create a nice slope!
@@ -45,21 +47,21 @@ class HRISSeeder extends Seeder
 
             $totalAmount = 0;
             $targetCount = $employeeCounts[$month];
-            
+
             // Only take the target number of employees for this month
             $targetEmployees = $employees->take($targetCount);
 
             foreach ($targetEmployees as $employee) {
                 // Hardcode to exactly 15000 so the frontend math is perfectly predictable
-                $netPay = 15000; 
+                $netPay = 15000;
 
                 Payslip::create([
                     'payroll_period_id' => $period->id,
                     'employee_id' => $employee->id,
                     'role_id' => $fallbackRole?->id,
-                    'payslip_number' => 'PS-' . $period->id . '-' . $employee->id,
-                    'net_amount' => $netPay, 
-                    'status' => $month === 0 ? 'pending' : 'paid', 
+                    'payslip_number' => 'PS-'.$period->id.'-'.$employee->id,
+                    'net_amount' => $netPay,
+                    'status' => $month === 0 ? 'pending' : 'paid',
                 ]);
 
                 $totalAmount += $netPay;
@@ -95,13 +97,13 @@ class HRISSeeder extends Seeder
                 'is_global' => true,
                 'publish_date' => Carbon::now()->subDays(5),
                 'expiry_date' => Carbon::now()->addDays(15),
-            ]
+            ],
         ];
 
         foreach ($announcements as $announcement) {
             Announcement::firstOrCreate(['title' => $announcement['title']], $announcement);
         }
-        
+
         $this->command->info('HRIS Payroll seeded with a beautiful slope!');
     }
 }
