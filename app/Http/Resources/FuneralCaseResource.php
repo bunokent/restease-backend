@@ -20,6 +20,7 @@ class FuneralCaseResource extends JsonResource
             'deceased_profile_id' => $this->deceased_profile_id,
             'body_retrieval_record_id' => $this->body_retrieval_record_id,
             'case_number' => $this->case_number,
+            'chapel_id' => $this->chapel_id,
             'wake_start_date' => $this->wake_start_date,
             'address' => $this->address,
             'interment_date' => $this->interment_date,
@@ -41,6 +42,12 @@ class FuneralCaseResource extends JsonResource
             'client_package' => $this->whenLoaded(
                 'clientPackage',
                 fn () => new ClientPackageResource($this->clientPackage)
+            ),
+            'chapel' => $this->whenLoaded(
+                'chapel',
+                fn () => $this->chapel
+                    ? new ChapelResource($this->chapel)
+                    : null
             ),
         ];
     }

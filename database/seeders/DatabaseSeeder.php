@@ -27,5 +27,6 @@ class DatabaseSeeder extends Seeder
         $this->call(ManufacturingSeeder::class);
         $this->call(HRISSeeder::class);
         $this->call(BodyRetrievalRecordSeeder::class);
+        $this->call(ChapelSeeder::class);
     }
 }

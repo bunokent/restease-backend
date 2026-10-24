@@ -27,7 +27,7 @@ class EmployeeSeeder extends Seeder
         }
 
         $roleEnumValues = array_column(RoleName::cases(), 'value');
-        $codeAction = new GenerateEmployeeCode();
+        $codeAction = new GenerateEmployeeCode;
         $createdEmployees = [];
 
         $attainmentLevels = [
@@ -155,7 +155,7 @@ class EmployeeSeeder extends Seeder
                         'employee_id' => $employee->id,
                         'license_name' => 'Professional Driver License',
                         'issuing_authority' => 'LTO',
-                        'license_number' => 'N01-' . fake()->numerify('########'),
+                        'license_number' => 'N01-'.fake()->numerify('########'),
                         'date_issued' => '2020-01-01',
                         'expiry_date' => '2025-01-01',
                         'status' => 'Active',
@@ -258,8 +258,8 @@ class EmployeeSeeder extends Seeder
             foreach ($createdEmployees as $index => $employee) {
                 // Internal referral (if there are other employees)
                 if (count($createdEmployees) > 1) {
-                    $otherEmployees = array_filter($createdEmployees, fn($e) => $e->id !== $employee->id);
-                    if (!empty($otherEmployees)) {
+                    $otherEmployees = array_filter($createdEmployees, fn ($e) => $e->id !== $employee->id);
+                    if (! empty($otherEmployees)) {
                         $referredEmployee = fake()->randomElement($otherEmployees);
                         EmployeeReferral::create([
                             'employee_id' => $employee->id,

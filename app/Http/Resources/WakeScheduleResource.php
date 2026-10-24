@@ -35,7 +35,16 @@ class WakeScheduleResource extends JsonResource
                 ? trim($profile->f_name.' '.$profile->l_name)
                 : null,
 
-            'address' => $this->address,
+            // A wake held in a chapel uses the chapel's address as its
+            // location; otherwise the case's own address stands.
+            'address' => $this->chapel?->address ?? $this->address,
+            'chapel' => $this->chapel
+                ? [
+                    'id' => $this->chapel->id,
+                    'name' => ucwords($this->chapel->name),
+                    'address' => ucfirst($this->chapel->address),
+                ]
+                : null,
 
             'internment_date' => $this->interment_date,
             'internment_time' => $this->interment_time

@@ -28,6 +28,10 @@ class UpdateInternmentRequest extends FormRequest
             // board; it may sit in the past for an already-running wake.
             'wake_start_date' => ['nullable', 'date'],
 
+            // Optional chapel booking. null clears the booking; when set the
+            // chapel must be available and free over the wake span.
+            'chapel_id' => ['nullable', 'uuid', 'exists:chapels,id'],
+
             // Sent by the "Edit Internment Details" dialog. A null would
             // violate the NOT NULL column, so treat it as "leave unchanged".
             'address' => ['nullable', 'string', 'max:255'],
@@ -48,6 +52,9 @@ class UpdateInternmentRequest extends FormRequest
             'interment_place.max' => 'The interment place must not exceed 255 characters.',
 
             'wake_start_date.date' => 'The wake start date must be a valid date.',
+
+            'chapel_id.uuid' => 'The selected chapel is invalid.',
+            'chapel_id.exists' => 'The selected chapel does not exist.',
 
             'address.string' => 'The address must be a valid text.',
             'address.max' => 'The address must not exceed 255 characters.',
