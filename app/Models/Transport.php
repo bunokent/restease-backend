@@ -24,7 +24,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'rider_notes',
     'failure_reason',
     'proof_of_delivery_url',
+    'proof_of_delivery_path',
     'received_by_name',
+    'acknowledgement_receipt_path',
+    'acknowledgement_receipt_url',
 ])]
 class Transport extends Model
 {
