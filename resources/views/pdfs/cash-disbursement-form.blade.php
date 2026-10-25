@@ -17,9 +17,8 @@
         };
     };
     $statusLabel = match ($disbursement->status) {
-        'completed', 'disbursed' => 'Disbursed',
-        'awaiting_signed_form' => 'Awaiting Signed Form',
-        'form_generated' => 'Form Generated',
+        'completed', 'disbursed' => 'Completed',
+        'form_generated', 'awaiting_signed_form' => 'Approved',
         'awaiting_disbursement' => 'Awaiting Disbursement',
         'rejected' => 'Rejected',
         'returned' => 'Returned for Correction',
