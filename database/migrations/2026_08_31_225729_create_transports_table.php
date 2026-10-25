@@ -58,9 +58,13 @@ return new class extends Migration
             $table->text('failure_reason')->nullable();
 
             // Proof of delivery
+            $table->string('proof_of_delivery_path')->nullable();
             $table->string('proof_of_delivery_url')->nullable();
             $table->string('received_by_name')->nullable();
 
+            // ackno receipt
+            $table->string('acknowledgement_receipt_path')->nullable();
+            $table->string('acknowledgement_receipt_url')->nullable();
             $table->timestamps();
 
             $table->index('status');

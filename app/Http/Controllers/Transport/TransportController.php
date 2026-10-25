@@ -16,6 +16,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -398,9 +399,11 @@ class TransportController extends ApiController
             $validated = $httpRequest->validate([
                 'received_by_name' => ['required', 'string', 'max:255'],
                 'rider_notes' => ['nullable', 'string', 'max:1000'],
+                'proof_of_delivery' => ['nullable', 'file', 'mimes:jpg,jpeg,png,jpg,png', 'max:5120'],
+                'receiver_photo' => ['nullable', 'file', 'mimes:jpg,jpeg,png', 'max:5120'],
             ]);
 
-            $finalStatus = DB::transaction(function () use ($transport, $validated) {
+            $finalStatus = DB::transaction(function () use ($transport, $httpRequest, $validated) {
                 // Mark items received for this transport
                 foreach ($transport->items as $line) {
                     $requestItem = $line->requestItem;
@@ -433,9 +436,16 @@ class TransportController extends ApiController
                 );
 
                 // Decide the transport's final status
-                // delivered  = rider's handover done, request still open
-                // completed  = rider's handover done AND this closes the request
                 $status = $allReceived ? 'completed' : 'delivered';
+
+                $proofUrl = $transport->proof_of_delivery_url;
+                $proofPath = $transport->proof_of_delivery_path;
+                $photoFile = $httpRequest->file('proof_of_delivery') ?? $httpRequest->file('receiver_photo');
+                if ($photoFile) {
+                    $path = $photoFile->store('proof_of_delivery', 'public');
+                    $proofPath = $path;
+                    $proofUrl = Storage::url($path);
+                }
 
                 $transport->update([
                     'status' => $status,
@@ -443,9 +453,11 @@ class TransportController extends ApiController
                     'completed_at' => $allReceived ? now() : null,
                     'received_by_name' => $validated['received_by_name'],
                     'rider_notes' => $validated['rider_notes'] ?? null,
+                    'proof_of_delivery_url' => $proofUrl,
+                    'proof_of_delivery_path' => $proofPath,
                 ]);
 
-                // ── 4. Close the parent request if everything arrived ──
+                // Close the parent request if everything arrived
                 if ($allReceived) {
                     $request->update(['status' => 'completed']);
                 }
@@ -612,5 +624,43 @@ class TransportController extends ApiController
         $pdf->setPaper('a4', 'portrait');
 
         return $pdf->download("{$transport->transport_number}.pdf");
+    }
+
+    public function uploadAcknowledgementReceipt(Request $httpRequest, int $id): JsonResponse
+    {
+        try {
+            $httpRequest->validate([
+                'acknowledgement_receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+                'receipt' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            ]);
+
+            $transport = Transport::find($id);
+            if (! $transport) {
+                return $this->notFound('Transport not found.');
+            }
+
+            $file = $httpRequest->file('acknowledgement_receipt') ?? $httpRequest->file('receipt');
+            if (! $file) {
+                return $this->unprocessableEntity(['errors' => ['acknowledgement_receipt' => ['Receipt file is required.']]]);
+            }
+
+            $path = $file->store('acknowledgement_receipts', 'public');
+            $url = Storage::url($path);
+
+            if ($transport->acknowledgement_receipt_path && Storage::disk('public')->exists($transport->acknowledgement_receipt_path)) {
+                Storage::disk('public')->delete($transport->acknowledgement_receipt_path);
+            }
+
+            $transport->update([
+                'acknowledgement_receipt_path' => $path,
+                'acknowledgement_receipt_url' => $url,
+            ]);
+
+            $transport->load(['rider', 'dispatcher', 'request', 'items']);
+
+            return $this->ok('Acknowledgement receipt uploaded successfully.', new TransportResource($transport));
+        } catch (Throwable $e) {
+            return $this->dump('Failed to upload acknowledgement receipt: '.$e->getMessage());
+        }
     }
 }
