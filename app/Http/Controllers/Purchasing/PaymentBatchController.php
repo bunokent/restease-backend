@@ -46,6 +46,10 @@ class PaymentBatchController extends ApiController
             'closed' => PaymentBatch::where('status', 'closed')->count(),
             'paid' => PaymentBatch::where('status', 'paid')->count(),
             'total_remaining' => (float) PaymentBatch::sum('remaining_balance'),
+            // Credit orders that are not yet part of any batch.
+            'unbatched_credit_orders' => PurchaseOrder::where('payment_terms', 'credit')
+                ->whereNull('payment_cycle_id')
+                ->count(),
         ];
         // ──────────────────────────────────────────────────────────────────
 
@@ -64,6 +68,8 @@ class PaymentBatchController extends ApiController
         $batch = PaymentBatch::with([
             'supplier',
             'purchaseOrders' => fn ($query) => $query->orderByDesc('created_at'),
+            'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
+            'paymentPurchases.recordedBy',
         ])
             ->withCount('purchaseOrders')
             ->find($id);

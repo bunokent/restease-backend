@@ -99,6 +99,7 @@ class PurchaseOrderController extends ApiController
             'deliveries',
             'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
             'paymentPurchases.recordedBy',
+            'paymentBatch',
             'supplier'])->find($id);
 
         if (! $purchaseOrder) {
