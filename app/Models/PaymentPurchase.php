@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'purchase_order_id',
+    'payment_cycle_id',
     'amount_paid',
     'payment_method',
     'reference_number',
@@ -31,6 +32,11 @@ class PaymentPurchase extends Model
     public function purchaseOrder(): BelongsTo
     {
         return $this->belongsTo(PurchaseOrder::class);
+    }
+
+    public function paymentCycle(): BelongsTo
+    {
+        return $this->belongsTo(PaymentCycle::class);
     }
 
     public function recordedBy(): BelongsTo

@@ -21,6 +21,7 @@ class PaymentPurchaseController extends ApiController
         $search = $request->query('search', '');
         $year = $request->query('year', 'all');
         $month = $request->query('month', 'all');
+        $paymentTerms = $request->query('payment_terms', 'all');
 
         $query = PurchaseOrder::with([
             'supplier',
@@ -32,6 +33,10 @@ class PaymentPurchaseController extends ApiController
             $query->where('status', $status);
         } else {
             $query->whereIn('status', ['completed', 'paid']);
+        }
+
+        if ($paymentTerms !== 'all' && ! empty($paymentTerms)) {
+            $query->where('payment_terms', $paymentTerms);
         }
 
         if (! empty($search)) {
@@ -67,11 +72,21 @@ class PaymentPurchaseController extends ApiController
             }
         }
 
+        $statsScoped = function () use ($paymentTerms) {
+            $builder = PurchaseOrder::query();
+
+            if ($paymentTerms !== 'all' && ! empty($paymentTerms)) {
+                $builder->where('payment_terms', $paymentTerms);
+            }
+
+            return $builder;
+        };
+
         $stats = [
-            'total' => PurchaseOrder::count(),
-            'completed' => PurchaseOrder::where('status', 'completed')->count(),
-            'paid' => PurchaseOrder::where('status', 'paid')->count(),
-            'total_remaining' => (float) PurchaseOrder::where('status', 'completed')->sum('remaining_balance'),
+            'total' => $statsScoped()->count(),
+            'completed' => $statsScoped()->where('status', 'completed')->count(),
+            'paid' => $statsScoped()->where('status', 'paid')->count(),
+            'total_remaining' => (float) $statsScoped()->where('status', 'completed')->sum('remaining_balance'),
         ];
 
         return $this->ok('Purchase payments fetched successfully.', [

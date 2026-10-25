@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'supplier_id',
+    'payment_cycle_id',
     'approved_by',
     'prepared_by',
     'declined_by',
@@ -50,6 +51,11 @@ class PurchaseOrder extends Model
     public function deliveries(): HasMany
     {
         return $this->hasMany(Delivery::class);
+    }
+
+    public function paymentCycle(): BelongsTo
+    {
+        return $this->belongsTo(PaymentCycle::class);
     }
 
     public function paymentPurchases(): HasMany

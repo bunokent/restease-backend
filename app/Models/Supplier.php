@@ -41,6 +41,11 @@ class Supplier extends Model
         return $this->hasMany(PurchaseOrder::class);
     }
 
+    public function paymentCycles(): HasMany
+    {
+        return $this->hasMany(PaymentCycle::class);
+    }
+
     protected function casts(): array
     {
         return [

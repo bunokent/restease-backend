@@ -55,6 +55,16 @@ class SupplierController extends ApiController
         ]);
     }
 
+    /**
+     * Lightweight supplier list for select inputs.
+     */
+    public function names(): JsonResponse
+    {
+        $suppliers = Supplier::orderBy('name')->get(['id', 'name', 'status']);
+
+        return $this->ok('Suppliers fetched successfully', $suppliers);
+    }
+
     public function show(string $id): JsonResponse
     {
         if (! Str::isUuid($id)) {

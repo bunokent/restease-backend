@@ -2,6 +2,7 @@
 
 use App\Enums\RoleName;
 use App\Http\Controllers\Purchasing\DeliveryController;
+use App\Http\Controllers\Purchasing\PaymentCycleController;
 use App\Http\Controllers\Purchasing\PaymentPurchaseController;
 use App\Http\Controllers\Purchasing\POCreationController;
 use App\Http\Controllers\Purchasing\PurchaseOrderController;
@@ -17,6 +18,7 @@ $pcAdminMiddleware = 'auth:sanctum,role:'.RoleName::PropertyCustodian->value.','
  */
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('suppliers')->group(function () {
     Route::get('/', [SupplierController::class, 'index']);
+    Route::get('/names', [SupplierController::class, 'names']);
     Route::post('/create', [SupplierController::class, 'create']);
     Route::get('/{id}', [SupplierController::class, 'show']);
     Route::patch('/{id}/update', [SupplierController::class, 'update']);
@@ -87,6 +89,12 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::patch('/{id}', [ReturnSlipController::class, 'update']);
     Route::post('/{id}/refund/create', [ReturnSlipController::class, 'createRefund']);
     Route::patch('/{id}/refund/update', [ReturnSlipController::class, 'updateRefund']);
+});
+
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('payment-cycles')->group(function () {
+    Route::get('/', [PaymentCycleController::class, 'index']);
+    Route::post('/create', [PaymentCycleController::class, 'create']);
+    Route::get('/{id}', [PaymentCycleController::class, 'show']);
 });
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->group(function () {
