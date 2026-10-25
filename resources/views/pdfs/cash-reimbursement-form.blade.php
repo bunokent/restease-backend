@@ -17,9 +17,8 @@
         };
     };
     $statusLabel = match ($reimbursement->status) {
-        'completed', 'paid' => 'Paid',
-        'awaiting_signed_form' => 'Awaiting Signed Form',
-        'form_generated' => 'Form Generated',
+        'completed', 'paid' => 'Completed',
+        'form_generated', 'awaiting_signed_form' => 'Approved',
         'awaiting_payment' => 'Awaiting Payment',
         'rejected' => 'Rejected',
         'returned' => 'Returned for Correction',

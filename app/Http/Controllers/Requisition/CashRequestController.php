@@ -64,6 +64,17 @@ abstract class CashRequestController extends ApiController
      */
     abstract protected function historyFields(): array;
 
+    /**
+     * Roles allowed to process (review / release / complete) this request type.
+     * Cash advances are also processed by HR personnel.
+     *
+     * @return array<int, string>
+     */
+    protected function reviewerRoles(): array
+    {
+        return [RoleName::Admin->value];
+    }
+
     /** Every status a request may hold, used for filtering and stats. */
     protected function statuses(): array
     {
@@ -110,7 +121,7 @@ abstract class CashRequestController extends ApiController
 
     protected function isReviewer(): bool
     {
-        return Auth::user()?->active_role === RoleName::Admin->value;
+        return in_array(Auth::user()?->active_role, $this->reviewerRoles(), true);
     }
 
     protected function generateNumber(): string
