@@ -2,11 +2,11 @@
 
 namespace App\Http\Requests\Purchasing;
 
-use App\Models\PaymentCycle;
+use App\Models\PaymentBatch;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
-class CreatePaymentCycleRequest extends FormRequest
+class UpdatePaymentBatchRequest extends FormRequest
 {
     /**
      * Determine if the user is authorized to make this request.
@@ -19,12 +19,13 @@ class CreatePaymentCycleRequest extends FormRequest
     /**
      * Get the validation rules that apply to the request.
      *
+     * Only the period and cutoff time are editable.
+     *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
-            'supplier_id' => ['required', 'uuid', 'exists:suppliers,id'],
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'cutoff_time' => ['nullable', 'date_format:H:i'],
@@ -32,20 +33,26 @@ class CreatePaymentCycleRequest extends FormRequest
     }
 
     /**
-     * Reject date ranges that overlap an existing cycle for the same supplier.
+     * Reject date ranges that overlap another batch for the same supplier.
      */
     public function withValidator($validator): void
     {
         $validator->after(function ($validator) {
-            $supplierId = $this->input('supplier_id');
-            $startDate = $this->input('start_date');
-            $endDate = $this->input('end_date');
+            $batch = PaymentBatch::find($this->route('id'));
 
-            if (! $supplierId || ! $startDate || ! $endDate) {
+            if (! $batch) {
                 return;
             }
 
-            $conflict = PaymentCycle::where('supplier_id', $supplierId)
+            $startDate = $this->input('start_date');
+            $endDate = $this->input('end_date');
+
+            if (! $startDate || ! $endDate) {
+                return;
+            }
+
+            $conflict = PaymentBatch::where('supplier_id', $batch->supplier_id)
+                ->where('id', '!=', $batch->id)
                 ->where('start_date', '<=', $endDate)
                 ->where('end_date', '>=', $startDate)
                 ->exists();
@@ -53,7 +60,7 @@ class CreatePaymentCycleRequest extends FormRequest
             if ($conflict) {
                 $validator->errors()->add(
                     'start_date',
-                    'This date range conflicts with an existing payment cycle for the selected supplier.'
+                    'This date range conflicts with an existing payment batch for this supplier.'
                 );
             }
         });
@@ -62,8 +69,6 @@ class CreatePaymentCycleRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'supplier_id.required' => 'The supplier is required.',
-            'supplier_id.exists' => 'The selected supplier does not exist.',
             'start_date.required' => 'The start date is required.',
             'start_date.date' => 'The start date must be a valid date.',
             'end_date.required' => 'The end date is required.',

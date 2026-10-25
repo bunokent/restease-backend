@@ -97,6 +97,8 @@ class PurchaseOrderController extends ApiController
             'approvedBy',
             'declinedBy',
             'deliveries',
+            'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
+            'paymentPurchases.recordedBy',
             'supplier'])->find($id);
 
         if (! $purchaseOrder) {

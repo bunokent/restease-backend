@@ -38,6 +38,18 @@ class PurchaseOrder extends Model
 {
     use HasUuids;
 
+    /**
+     * The stored column is "payment_cycle_id"; expose it as "payment_batch_id".
+     */
+    protected $hidden = ['payment_cycle_id'];
+
+    protected $appends = ['payment_batch_id'];
+
+    public function getPaymentBatchIdAttribute(): ?string
+    {
+        return $this->attributes['payment_cycle_id'] ?? null;
+    }
+
     public function supplier(): BelongsTo
     {
         return $this->belongsTo(Supplier::class);
@@ -53,9 +65,9 @@ class PurchaseOrder extends Model
         return $this->hasMany(Delivery::class);
     }
 
-    public function paymentCycle(): BelongsTo
+    public function paymentBatch(): BelongsTo
     {
-        return $this->belongsTo(PaymentCycle::class);
+        return $this->belongsTo(PaymentBatch::class, 'payment_cycle_id');
     }
 
     public function paymentPurchases(): HasMany

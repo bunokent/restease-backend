@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'supplier_id',
-    'cycle_code',
+    'code',
     'start_date',
     'end_date',
     'cutoff_time',
@@ -22,9 +22,31 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'created_at',
 ])]
 #[WithoutTimestamps]
-class PaymentCycle extends Model
+class PaymentBatch extends Model
 {
     use HasUuids;
+
+    /**
+     * The physical table still uses the legacy "payment_cycles" name.
+     */
+    protected $table = 'payment_cycles';
+
+    /**
+     * The stored column is "cycle_code"; expose it as "code".
+     */
+    protected $hidden = ['cycle_code'];
+
+    protected $appends = ['code'];
+
+    public function getCodeAttribute(): ?string
+    {
+        return $this->attributes['cycle_code'] ?? null;
+    }
+
+    public function setCodeAttribute(?string $value): void
+    {
+        $this->attributes['cycle_code'] = $value;
+    }
 
     public function supplier(): BelongsTo
     {
@@ -33,12 +55,12 @@ class PaymentCycle extends Model
 
     public function purchaseOrders(): HasMany
     {
-        return $this->hasMany(PurchaseOrder::class);
+        return $this->hasMany(PurchaseOrder::class, 'payment_cycle_id');
     }
 
     public function paymentPurchases(): HasMany
     {
-        return $this->hasMany(PaymentPurchase::class);
+        return $this->hasMany(PaymentPurchase::class, 'payment_cycle_id');
     }
 
     protected function casts(): array

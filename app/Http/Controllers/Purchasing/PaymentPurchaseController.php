@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Purchasing;
 
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\RecordPurchasePaymentRequest;
+use App\Models\PaymentBatch;
 use App\Models\PaymentPurchase;
 use App\Models\PurchaseOrder;
 use Illuminate\Http\JsonResponse;
@@ -158,5 +159,81 @@ class PaymentPurchaseController extends ApiController
         $purchaseOrder->load(['supplier', 'paymentPurchases.recordedBy', 'purchaseItems.itemDetail.item']);
 
         return $this->created('Payment recorded successfully.', $purchaseOrder);
+    }
+
+    public function storeForBatch(RecordPurchasePaymentRequest $request, string $id): JsonResponse
+    {
+        $data = $request->validated();
+
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid payment batch ID');
+        }
+
+        $batch = PaymentBatch::with('paymentPurchases')->find($id);
+
+        if (! $batch) {
+            return $this->notFound('Payment batch not found');
+        }
+
+        if ($batch->status !== 'closed') {
+            return $this->badRequest('Payments can only be recorded for closed payment batches.');
+        }
+
+        $paidSum = (float) $batch->paymentPurchases->sum('amount_paid');
+        $remainingBalance = (float) $batch->remaining_balance;
+
+        if ($remainingBalance <= 0 && (float) $batch->total > 0) {
+            $remainingBalance = max(0, (float) $batch->total - $paidSum);
+            $batch->update(['remaining_balance' => $remainingBalance]);
+        }
+
+        $amountPaid = (float) $data['amount_paid'];
+
+        if ($amountPaid > $remainingBalance) {
+            return $this->badRequest('Amount paid cannot exceed remaining balance.');
+        }
+
+        try {
+            DB::transaction(function () use ($batch, $data, $amountPaid, $remainingBalance) {
+                PaymentPurchase::create([
+                    'purchase_order_id' => null,
+                    'payment_cycle_id' => $batch->id,
+                    'amount_paid' => $amountPaid,
+                    'payment_method' => $data['payment_method'],
+                    'reference_number' => $data['reference_number'] ?? null,
+                    'bank_name' => $data['bank_name'] ?? null,
+                    'check_number' => $data['check_number'] ?? null,
+                    'check_date' => $data['check_date'] ?? null,
+                    'notes' => $data['notes'] ?? null,
+                    'paid_at' => $data['paid_at'],
+                    'recorded_by' => Auth::user()->employee->id ?? null,
+                ]);
+
+                $newRemaining = max(0, $remainingBalance - $amountPaid);
+                $fullyPaid = $newRemaining <= 0;
+
+                $batch->update([
+                    'remaining_balance' => $newRemaining,
+                    'status' => $fullyPaid ? 'paid' : 'closed',
+                    'paid_at' => $fullyPaid ? now() : $batch->paid_at,
+                ]);
+
+                // Once the batch is fully settled, settle every order in it too.
+                if ($fullyPaid) {
+                    PurchaseOrder::where('payment_cycle_id', $batch->id)
+                        ->update([
+                            'status' => 'paid',
+                            'remaining_balance' => 0,
+                        ]);
+                }
+            });
+        } catch (Throwable $e) {
+            return $this->internalServerError('Failed to record payment: '.$e->getMessage());
+        }
+
+        $batch->refresh();
+        $batch->load(['supplier', 'paymentPurchases.recordedBy']);
+
+        return $this->created('Payment recorded successfully.', $batch);
     }
 }

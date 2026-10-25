@@ -29,14 +29,26 @@ class PaymentPurchase extends Model
 
     protected $table = 'payment_purchase';
 
+    /**
+     * The stored column is "payment_cycle_id"; expose it as "payment_batch_id".
+     */
+    protected $hidden = ['payment_cycle_id'];
+
+    protected $appends = ['payment_batch_id'];
+
+    public function getPaymentBatchIdAttribute(): ?string
+    {
+        return $this->attributes['payment_cycle_id'] ?? null;
+    }
+
     public function purchaseOrder(): BelongsTo
     {
         return $this->belongsTo(PurchaseOrder::class);
     }
 
-    public function paymentCycle(): BelongsTo
+    public function paymentBatch(): BelongsTo
     {
-        return $this->belongsTo(PaymentCycle::class);
+        return $this->belongsTo(PaymentBatch::class, 'payment_cycle_id');
     }
 
     public function recordedBy(): BelongsTo

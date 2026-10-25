@@ -2,7 +2,7 @@
 
 use App\Enums\RoleName;
 use App\Http\Controllers\Purchasing\DeliveryController;
-use App\Http\Controllers\Purchasing\PaymentCycleController;
+use App\Http\Controllers\Purchasing\PaymentBatchController;
 use App\Http\Controllers\Purchasing\PaymentPurchaseController;
 use App\Http\Controllers\Purchasing\POCreationController;
 use App\Http\Controllers\Purchasing\PurchaseOrderController;
@@ -91,10 +91,13 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::patch('/{id}/refund/update', [ReturnSlipController::class, 'updateRefund']);
 });
 
-Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('payment-cycles')->group(function () {
-    Route::get('/', [PaymentCycleController::class, 'index']);
-    Route::post('/create', [PaymentCycleController::class, 'create']);
-    Route::get('/{id}', [PaymentCycleController::class, 'show']);
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('payment-batches')->group(function () {
+    Route::get('/', [PaymentBatchController::class, 'index']);
+    Route::post('/create', [PaymentBatchController::class, 'create']);
+    Route::get('/{id}', [PaymentBatchController::class, 'show']);
+    Route::patch('/{id}', [PaymentBatchController::class, 'update']);
+    Route::post('/{id}/mark-closed', [PaymentBatchController::class, 'markAsClosed']);
+    Route::post('/{id}/record-payment', [PaymentPurchaseController::class, 'storeForBatch']);
 });
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->group(function () {
