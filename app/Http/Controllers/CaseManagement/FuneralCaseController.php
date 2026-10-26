@@ -8,6 +8,7 @@ use App\Enums\RoleName;
 use App\Enums\TokenType;
 use App\Http\Controllers\ApiController;
 use App\Http\Controllers\PlanManagement\ClientPlanController;
+use App\Http\Controllers\ResourceManagement\ChapelController;
 use App\Http\Requests\CaseManagement\ApproveCasePaymentRequest;
 use App\Http\Requests\CaseManagement\CreateFuneralCaseRequest;
 use App\Http\Requests\CaseManagement\UpdateDeceasedProfileRequest;
@@ -16,6 +17,7 @@ use App\Http\Resources\FuneralCaseResource;
 use App\Http\Resources\WakeScheduleResource;
 use App\Models\Beneficiary;
 use App\Models\BodyRetrievalRecord;
+use App\Models\Chapel;
 use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\ClientPackageDetail;
@@ -162,12 +164,46 @@ class FuneralCaseController extends ApiController
                 unset($data['address']);
             }
 
+            $chapel = null;
+
+            if (! empty($data['chapel_id'])) {
+                $chapel = Chapel::findOrFail($data['chapel_id']);
+            }
+
+            // The reservation spans the wake start date through the
+            // interment date. Fall back to the dates already stored when the
+            // request only changes the chapel.
+            $start = $data['wake_start_date'] ?? $funeralCase->wake_start_date;
+            $end = $data['interment_date'] ?? $funeralCase->interment_date;
+
+            if ($chapel) {
+                if (! $start || ! $end) {
+                    throw ValidationException::withMessages([
+                        'chapel_id' => 'Set both the wake start date and the interment date before assigning a chapel.',
+                    ]);
+                }
+
+                ChapelController::assertBookable(
+                    $chapel,
+                    Carbon::parse($start)->toDateString(),
+                    Carbon::parse($end)->toDateString(),
+                    $funeralCase->id,
+                );
+
+                // A chapel booking defines the wake location.
+                $data['address'] = $chapel->address;
+            } elseif (array_key_exists('chapel_id', $data)) {
+                $data['chapel_id'] = null;
+            }
+
             $funeralCase->update($data);
 
             return $this->ok(
                 'Internment details updated successfully.',
                 $this->caseResource($funeralCase->refresh())
             );
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (Throwable $e) {
             return $this->internalServerError('Failed to update internment details: '.$e->getMessage());
         }
@@ -181,6 +217,7 @@ class FuneralCaseController extends ApiController
         $funeralCase->load([
             'deceasedProfile.client',
             ...self::BODY_RETRIEVAL_RELATIONS,
+            'chapel',
             'clientPackage.servicePackage.inclusions',
             'clientPackage.servicePackage.casket',
             'clientPackage.clientPackageDetails.beneficiary',
@@ -201,6 +238,7 @@ class FuneralCaseController extends ApiController
 
             $query = FuneralCase::with([
                 'deceasedProfile.client',
+                'chapel',
                 'clientPackage.servicePackage',
             ]);
 

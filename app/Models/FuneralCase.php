@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'deceased_profile_id',
     'body_retrieval_record_id',
     'client_package_id',
+    'chapel_id',
     'case_number',
     'wake_start_date',
     'address',
@@ -46,6 +47,14 @@ class FuneralCase extends Model
     public function clientPackage(): BelongsTo
     {
         return $this->belongsTo(ClientPackage::class);
+    }
+
+    /**
+     * The chapel reserved for the wake, when the case uses one.
+     */
+    public function chapel(): BelongsTo
+    {
+        return $this->belongsTo(Chapel::class);
     }
 
     /**

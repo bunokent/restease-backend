@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\GenerateEmployeeCode;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -38,7 +39,7 @@ class Employee extends Model
 
         static::creating(function ($employee) {
             if (empty($employee->code)) {
-                $employee->code = (new \App\Actions\GenerateEmployeeCode)->execute();
+                $employee->code = (new GenerateEmployeeCode)->execute();
             }
         });
     }

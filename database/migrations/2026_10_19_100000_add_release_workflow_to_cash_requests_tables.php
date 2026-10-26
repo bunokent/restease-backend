@@ -108,10 +108,16 @@ return new class extends Migration
 
     private function replaceStatusConstraint(string $table, array $statuses): void
     {
+        // Laravel renders `enum` as varchar + a check constraint on PostgreSQL.
+        // SQLite (used by the test suite) has no ALTER ... DROP CONSTRAINT, and
+        // its column-level check is already rebuilt with the table.
+        if (Schema::getConnection()->getDriverName() !== 'pgsql') {
+            return;
+        }
+
         $constraint = "{$table}_status_check";
         $list = implode(', ', array_map(fn (string $status) => "'{$status}'", $statuses));
 
-        // Laravel renders `enum` as varchar + a check constraint on PostgreSQL.
         DB::statement("ALTER TABLE {$table} DROP CONSTRAINT IF EXISTS {$constraint}");
         DB::statement("ALTER TABLE {$table} ADD CONSTRAINT {$constraint} CHECK (status IN ({$list}))");
     }
