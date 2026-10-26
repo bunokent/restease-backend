@@ -22,6 +22,7 @@ class PurchaseOrderSeeder extends Seeder
 
         if ($suppliers->isEmpty() || ! $employee) {
             $this->command->error('Suppliers or Employees not found. Please seed suppliers and employees first.');
+
             return;
         }
 
@@ -36,8 +37,8 @@ class PurchaseOrderSeeder extends Seeder
 
                 $paymentTerms = $i % 2 === 0 ? 'on_purchase' : 'credit';
                 $paymentMethod = $i % 3 === 0 ? 'cheque' : 'cash';
-                $poNumber = 'PO-2026-' . strtoupper(Str::random(6));
-                $receiptNumber = 'RCP-' . strtoupper(Str::random(6));
+                $poNumber = 'PO-2026-'.strtoupper(Str::random(6));
+                $receiptNumber = 'RCP-'.strtoupper(Str::random(6));
 
                 $purchaseOrder = PurchaseOrder::create([
                     'supplier_id' => $supplier->id,

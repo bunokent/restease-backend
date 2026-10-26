@@ -16,10 +16,6 @@ use App\Models\PayrollPeriod;
 use App\Models\Payslip;
 use App\Models\Request;
 use App\Models\User;
-use App\Models\Announcement;
-use App\Models\Client;                  // 🚨 ADDED
-use App\Models\FuneralCase;             // 🚨 ADDED
-use App\Models\BodyRetrievalRecord;     // 🚨 ADDED
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\ServiceProvider;
 
