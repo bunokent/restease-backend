@@ -36,6 +36,8 @@ class PurchaseRequestController extends ApiController
         $query = Request::with([
             'employee',
             'requestItems.itemDetail.item',
+            'requestItems.casketRequest.casket',
+            'requestItems.casketRequest.manufacturedCasket',
             'transports',
         ])
             ->withCount('requestItems')
@@ -90,9 +92,15 @@ class PurchaseRequestController extends ApiController
             return $this->badRequest('Invalid ID format');
         }
 
-        $request = Request::with(['employee', 'requestItems', 'requestItems.itemDetail' => function ($builder) {
-            $builder->with('item');
-        }])->find($id);
+        $request = Request::with([
+            'employee',
+            'requestItems',
+            'requestItems.itemDetail' => function ($builder) {
+                $builder->with('item');
+            },
+            'requestItems.casketRequest.casket',
+            'requestItems.casketRequest.manufacturedCasket',
+        ])->find($id);
 
         if (! $request) {
             return $this->notFound('Purchase request not found.');

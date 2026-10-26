@@ -13,6 +13,8 @@ class RequestItemResource extends JsonResource
             'id' => $this->id,
             'request_id' => $this->request_id,
             'item_detail_id' => $this->item_detail_id,
+            'casket_request_id' => $this->casket_request_id,
+            'job_order' => $this->job_order,
             'quantity' => $this->quantity,
             'status' => $this->status,
             'reason' => $this->reason,

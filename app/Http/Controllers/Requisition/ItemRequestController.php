@@ -3,16 +3,20 @@
 namespace App\Http\Controllers\Requisition;
 
 use App\Actions\GenerateItemNumber;
+use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Requisition\CreateItemRequestRequest;
 use App\Http\Requests\Requisition\UpdateRequestItemRequest;
 use App\Http\Resources\ItemDetailResource;
 use App\Http\Resources\ItemResource;
+use App\Http\Resources\Manufacturing\DashboardCasketRequest;
 use App\Http\Resources\RequestItemResource;
 use App\Http\Resources\RequestResource;
+use App\Models\CasketRequest;
 use App\Models\Employee;
 use App\Models\Item;
 use App\Models\ItemDetail;
+use App\Models\ManufacturedCasket;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\RequestItemUpdate;
@@ -45,6 +49,52 @@ class ItemRequestController extends ApiController
         );
     }
 
+    // Get the job orders assigned to an employee by their active role
+    public function getJobOrders(string $userId): JsonResponse
+    {
+        $user = User::with('employee')->find($userId);
+
+        if (! $user) {
+            return $this->notFound('User not found.');
+        }
+
+        [$assignmentColumn, $requiredStatus] = match ($user->active_role) {
+            RoleName::Carpenter->value => ['created_by', ManufacturedCasket::STATUS_CARPENTER_ACCEPTED],
+            RoleName::Painter->value => ['painted_by', ManufacturedCasket::STATUS_PAINTER_ACCEPTED],
+            RoleName::Designer->value => ['designed_by', ManufacturedCasket::STATUS_DESIGNER_ACCEPTED],
+            default => [null, null],
+        };
+
+        if ($assignmentColumn === null || $requiredStatus === null) {
+            return $this->forbidden('Only carpenters, painters, and designers can view job orders.');
+        }
+
+        $employeeId = $user->employee?->id;
+
+        if (! $employeeId) {
+            return $this->ok('Job orders fetched successfully.', []);
+        }
+
+        $jobs = CasketRequest::with([
+            'casket',
+            'manufacturedCasket.carpenter',
+            'manufacturedCasket.painter',
+            'manufacturedCasket.designer',
+        ])
+            ->whereHas('manufacturedCasket', fn ($query) => $query
+                ->where($assignmentColumn, $employeeId)
+                ->where('status', $requiredStatus)
+            )
+            ->orderBy('deadline')
+            ->orderByDesc('id')
+            ->get();
+
+        return $this->ok(
+            'Job orders fetched successfully.',
+            DashboardCasketRequest::collection($jobs)->resolve()
+        );
+    }
+
     // Get all requests of an employee
     public function getRequests(string $userId): JsonResponse
     {
@@ -56,6 +106,8 @@ class ItemRequestController extends ApiController
             'requestItems',
             'requestItems.itemDetail',
             'requestItems.itemDetail.item',
+            'requestItems.casketRequest.casket',
+            'requestItems.casketRequest.manufacturedCasket',
             'requestItems.requestItemUpdates',
             'requestItems.requestItemUpdates.itemDetail',
             'transports.rider',
@@ -81,6 +133,8 @@ class ItemRequestController extends ApiController
             'requestItems',
             'requestItems.itemDetail',
             'requestItems.itemDetail.item',
+            'requestItems.casketRequest.casket',
+            'requestItems.casketRequest.manufacturedCasket',
             'requestItems.requestItemUpdates',
             'requestItems.requestItemUpdates.itemDetail.item',
             'transports.rider',
@@ -162,6 +216,9 @@ class ItemRequestController extends ApiController
                     $requestItem = RequestItem::create([
                         'request_id' => $requisition->id,
                         'item_detail_id' => $item_detail_id,
+                        'casket_request_id' => $this->isManufacturingRequester($data['emp_role'])
+                            ? ($item['casket_request_id'] ?? null)
+                            : null,
                         'quantity' => $item['quantity'],
                         'status' => 'pending',
                         'reason' => $item['reason'] ?? null,
@@ -186,6 +243,8 @@ class ItemRequestController extends ApiController
                 $requisition->load([
                     'employee',
                     'requestItems.itemDetail',
+                    'requestItems.casketRequest.casket',
+                    'requestItems.casketRequest.manufacturedCasket',
                     'requestItems.requestItemUpdates',
                 ]);
             });
@@ -242,9 +301,16 @@ class ItemRequestController extends ApiController
 
         $data = $request->validated();
         $employeeId = $requestItem->request->employee_id;
+        $canLinkJobOrder = $this->isManufacturingRequester($requestItem->request->emp_role);
+
+        if (array_key_exists('casket_request_id', $data) && ! $canLinkJobOrder) {
+            return $this->forbidden(
+                'Only carpenter, painter, and designer requests can be linked to a job order.'
+            );
+        }
 
         try {
-            DB::transaction(function () use ($request, $requestItem, $data, $employeeId) {
+            DB::transaction(function () use ($request, $requestItem, $data, $employeeId, $canLinkJobOrder) {
                 // ---- Snapshot BEFORE update ----
                 RequestItemUpdate::create([
                     'request_item_id' => $requestItem->id,
@@ -269,7 +335,7 @@ class ItemRequestController extends ApiController
                 $newImagePath = $this->resolveImageUpdate($request, $requestItem);
 
                 // ---- Apply new state ----
-                $requestItem->update([
+                $newState = [
                     'item_detail_id' => $itemDetailId,
                     'quantity' => $data['quantity'],
                     'status' => 'pending',
@@ -279,10 +345,21 @@ class ItemRequestController extends ApiController
                     'image_url' => $newImagePath
                          ? Storage::disk('public')->url($newImagePath)
                          : null,
-                ]);
+                ];
+
+                if ($canLinkJobOrder && array_key_exists('casket_request_id', $data)) {
+                    $newState['casket_request_id'] = $data['casket_request_id'];
+                }
+
+                $requestItem->update($newState);
             });
 
-            $requestItem->refresh()->load(['itemDetail.item', 'requestItemUpdates']);
+            $requestItem->refresh()->load([
+                'itemDetail.item',
+                'casketRequest.casket',
+                'casketRequest.manufacturedCasket',
+                'requestItemUpdates',
+            ]);
 
             return $this->ok(
                 'Request item updated successfully.',
@@ -309,11 +386,18 @@ class ItemRequestController extends ApiController
 
         $data = $request->validated();
         $employeeId = $requestModel->employee_id;
+        $canLinkJobOrder = $this->isManufacturingRequester($requestModel->emp_role);
+
+        if (array_key_exists('casket_request_id', $data) && ! $canLinkJobOrder) {
+            return $this->forbidden(
+                'Only carpenter, painter, and designer requests can be linked to a job order.'
+            );
+        }
 
         try {
             $newItem = null;
 
-            DB::transaction(function () use ($requestModel, $data, $employeeId, &$newItem) {
+            DB::transaction(function () use ($requestModel, $data, $employeeId, $canLinkJobOrder, &$newItem) {
                 $itemDetailId = $this->resolveItemDetailId($data);
                 if ($itemDetailId === null) {
                     throw new \RuntimeException('Invalid item data provided.');
@@ -322,6 +406,9 @@ class ItemRequestController extends ApiController
                 $newItem = RequestItem::create([
                     'request_id' => $requestModel->id,
                     'item_detail_id' => $itemDetailId,
+                    'casket_request_id' => $canLinkJobOrder
+                        ? ($data['casket_request_id'] ?? null)
+                        : null,
                     'quantity' => $data['quantity'],
                     'status' => 'pending',
                     'reason' => $data['reason'] ?? null,
@@ -340,7 +427,12 @@ class ItemRequestController extends ApiController
                 ]);
             });
 
-            $newItem->load(['itemDetail.item', 'requestItemUpdates']);
+            $newItem->load([
+                'itemDetail.item',
+                'casketRequest.casket',
+                'casketRequest.manufacturedCasket',
+                'requestItemUpdates',
+            ]);
 
             return $this->created('Request item added successfully.', new RequestItemResource($newItem));
 
@@ -397,6 +489,19 @@ class ItemRequestController extends ApiController
     }
 
     // =============== HELPER FUNCTIONS ==================
+    /**
+     * Job-order links are only available to the manufacturing roles that own
+     * a casket job order.
+     */
+    private function isManufacturingRequester(?string $role): bool
+    {
+        return in_array($role, [
+            RoleName::Carpenter->value,
+            RoleName::Painter->value,
+            RoleName::Designer->value,
+        ], true);
+    }
+
     /**
      * Resolve the item_detail_id from a validated item payload.
      * Handles 3 cases:
