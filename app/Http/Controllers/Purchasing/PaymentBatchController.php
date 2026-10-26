@@ -59,6 +59,29 @@ class PaymentBatchController extends ApiController
         ]);
     }
 
+    public function unbatched(HttpRequest $request): JsonResponse
+    {
+        $search = $request->query('search', '');
+
+        $query = PurchaseOrder::with('supplier')
+            ->where('payment_terms', 'credit')
+            ->whereNull('payment_cycle_id');
+
+        if (! empty($search)) {
+            $term = strtolower($search).'%';
+            $query->where(function ($inner) use ($term) {
+                $inner->whereRaw('LOWER(po_number) LIKE ?', [$term])
+                    ->orWhereHas('supplier', fn ($supplier) => $supplier->whereRaw('LOWER(name) LIKE ?', [$term]));
+            });
+        }
+
+        $orders = $query->latest('created_at')->paginate(8);
+
+        return $this->ok('Unbatched credit orders fetched successfully.', [
+            ...$orders->toArray(),
+        ]);
+    }
+
     public function show(string $id): JsonResponse
     {
         if (! Str::isUuid($id)) {

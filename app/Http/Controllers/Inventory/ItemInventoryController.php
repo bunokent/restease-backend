@@ -35,7 +35,11 @@ class ItemInventoryController extends ApiController
             ->whereNot('items.type', ItemType::Casket->value);
 
         if (! empty($search)) {
-            $query->whereRaw('LOWER(items.name) LIKE ?', [strtolower($search).'%']);
+            $term = strtolower($search).'%';
+            $query->where(function ($inner) use ($term) {
+                $inner->whereRaw('LOWER(items.name) LIKE ?', [$term])
+                    ->orWhereRaw('LOWER(item_details.item_number) LIKE ?', [$term]);
+            });
         }
 
         $query->orderByDesc('item_details.stock')->orderBy('items.name');

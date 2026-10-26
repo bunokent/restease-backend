@@ -94,6 +94,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('payment-batches')->group(function () {
     Route::get('/', [PaymentBatchController::class, 'index']);
     Route::post('/create', [PaymentBatchController::class, 'create']);
+    Route::get('/unbatched', [PaymentBatchController::class, 'unbatched']);
     Route::get('/{id}', [PaymentBatchController::class, 'show']);
     Route::patch('/{id}', [PaymentBatchController::class, 'update']);
     Route::post('/{id}/mark-closed', [PaymentBatchController::class, 'markAsClosed']);
