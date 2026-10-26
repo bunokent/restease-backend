@@ -51,7 +51,7 @@ function makeJobOrderTestUser(string $role): array
  *
  * @return array{0: CasketRequest, 1: ManufacturedCasket}
  */
-function makeJobOrderTestJobOrder(Employee $assignee, string $role): array
+function makeJobOrderTestJobOrder(Employee $assignee, string $role, ?string $status = null): array
 {
     $casket = Casket::create([
         'type' => 'Wood',
@@ -74,10 +74,17 @@ function makeJobOrderTestJobOrder(Employee $assignee, string $role): array
         default => [],
     };
 
+    $roleStatus = match ($role) {
+        RoleName::Carpenter->value => ManufacturedCasket::STATUS_CARPENTER_ACCEPTED,
+        RoleName::Painter->value => ManufacturedCasket::STATUS_PAINTER_ACCEPTED,
+        RoleName::Designer->value => ManufacturedCasket::STATUS_DESIGNER_ACCEPTED,
+        default => ManufacturedCasket::STATUS_PENDING,
+    };
+
     $manufactured = ManufacturedCasket::create([
         'casket_request_id' => $casketRequest->id,
         'serial_num' => 'SN-'.Str::upper(Str::random(8)),
-        'status' => 'pending',
+        'status' => $status ?? $roleStatus,
         ...$assignment,
     ]);
 
@@ -268,6 +275,36 @@ it('returns only the job orders assigned to the user\'s active manufacturing rol
     'carpenter' => RoleName::Carpenter->value,
     'painter' => RoleName::Painter->value,
     'designer' => RoleName::Designer->value,
+]);
+
+it('only shows job orders that are in the accepted state for the active role', function (string $role, string $acceptedStatus, string $otherStatus) {
+    [$user, $employee] = makeJobOrderTestUser($role);
+    [$acceptedRequest, $acceptedManufactured] = makeJobOrderTestJobOrder($employee, $role, $acceptedStatus);
+    makeJobOrderTestJobOrder($employee, $role, $otherStatus);
+
+    $response = $this->getJson("/api/item-request/job-orders/{$user->id}");
+
+    $response->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $acceptedRequest->id)
+        ->assertJsonPath('data.0.manufactured_casket.serial_num', $acceptedManufactured->serial_num)
+        ->assertJsonPath('data.0.manufactured_casket.status', $acceptedStatus);
+})->with([
+    'carpenter' => [
+        RoleName::Carpenter->value,
+        ManufacturedCasket::STATUS_CARPENTER_ACCEPTED,
+        ManufacturedCasket::STATUS_CARPENTED,
+    ],
+    'painter' => [
+        RoleName::Painter->value,
+        ManufacturedCasket::STATUS_PAINTER_ACCEPTED,
+        ManufacturedCasket::STATUS_PAINTED,
+    ],
+    'designer' => [
+        RoleName::Designer->value,
+        ManufacturedCasket::STATUS_DESIGNER_ACCEPTED,
+        ManufacturedCasket::STATUS_DONE,
+    ],
 ]);
 
 it('forbids non-manufacturing roles from listing job orders', function () {

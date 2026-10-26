@@ -16,6 +16,7 @@ use App\Models\CasketRequest;
 use App\Models\Employee;
 use App\Models\Item;
 use App\Models\ItemDetail;
+use App\Models\ManufacturedCasket;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\RequestItemUpdate;
@@ -57,14 +58,14 @@ class ItemRequestController extends ApiController
             return $this->notFound('User not found.');
         }
 
-        $assignmentColumn = match ($user->active_role) {
-            RoleName::Carpenter->value => 'created_by',
-            RoleName::Painter->value => 'painted_by',
-            RoleName::Designer->value => 'designed_by',
-            default => null,
+        [$assignmentColumn, $requiredStatus] = match ($user->active_role) {
+            RoleName::Carpenter->value => ['created_by', ManufacturedCasket::STATUS_CARPENTER_ACCEPTED],
+            RoleName::Painter->value => ['painted_by', ManufacturedCasket::STATUS_PAINTER_ACCEPTED],
+            RoleName::Designer->value => ['designed_by', ManufacturedCasket::STATUS_DESIGNER_ACCEPTED],
+            default => [null, null],
         };
 
-        if ($assignmentColumn === null) {
+        if ($assignmentColumn === null || $requiredStatus === null) {
             return $this->forbidden('Only carpenters, painters, and designers can view job orders.');
         }
 
@@ -80,7 +81,10 @@ class ItemRequestController extends ApiController
             'manufacturedCasket.painter',
             'manufacturedCasket.designer',
         ])
-            ->whereHas('manufacturedCasket', fn ($query) => $query->where($assignmentColumn, $employeeId))
+            ->whereHas('manufacturedCasket', fn ($query) => $query
+                ->where($assignmentColumn, $employeeId)
+                ->where('status', $requiredStatus)
+            )
             ->orderBy('deadline')
             ->orderByDesc('id')
             ->get();
