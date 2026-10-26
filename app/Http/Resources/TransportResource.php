@@ -43,7 +43,10 @@ class TransportResource extends JsonResource
             'proof_of_delivery_path' => $this->proof_of_delivery_path,
             'received_by_name' => $this->received_by_name,
             'acknowledgement_receipt_path' => $this->acknowledgement_receipt_path,
-            'acknowledgement_receipt_url' => $ackUrl,
+            //            'acknowledgement_receipt_url' => $ackUrl,
+            'acknowledgement_receipt_url' => $this->acknowledgement_receipt_path
+                ? Storage::disk('public')->url($this->acknowledgement_receipt_path)
+                : null,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
 
