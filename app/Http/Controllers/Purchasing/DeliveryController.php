@@ -37,6 +37,7 @@ class DeliveryController extends ApiController
             'purchaseOrder',
             'originReturnSlip',
             'returnSlips',
+            'rider',
         ]);
 
         if (! empty($search)) {
@@ -85,6 +86,7 @@ class DeliveryController extends ApiController
             'deliveryItems.purchaseItem.itemDetail.item',
             'deliveryItems.returnItems',
             'deliveryItems.replacementReturns',
+            'rider',
             'purchaseOrder.supplier',
             'purchaseOrder.purchaseItems.itemDetail.item',
             'originReturnSlip.preparedBy',
@@ -150,10 +152,12 @@ class DeliveryController extends ApiController
                 $delivery = Delivery::create([
                     'purchase_order_id' => $data['purchase_order_id'],
                     'type' => $data['type'] ?? 'inbound',
-                    'delivery_number' => $data['delivery_number'],
+                    'delivery_source' => $data['delivery_source'],
+                    'employee_id' => $data['employee_id'] ?? null,
+                    'delivery_number' => $data['delivery_number'] ?? null,
                     'received_by' => $employee->id,
                     'delivered_at' => $data['delivered_at'],
-                    'delivery_person' => $data['delivery_person'],
+                    'delivery_person' => $data['delivery_person'] ?? null,
                 ]);
 
                 $purchaseOrder = PurchaseOrder::with([
@@ -285,10 +289,12 @@ class DeliveryController extends ApiController
                     'purchase_order_id' => $purchaseOrderId,
                     'return_origin_id' => $data['return_origin_id'],
                     'type' => 'return',
-                    'delivery_number' => $data['delivery_number'],
+                    'delivery_source' => $data['delivery_source'],
+                    'employee_id' => $data['employee_id'] ?? null,
+                    'delivery_number' => $data['delivery_number'] ?? null,
                     'received_by' => $employee->id,
                     'delivered_at' => $data['delivered_at'],
-                    'delivery_person' => $data['delivery_person'],
+                    'delivery_person' => $data['delivery_person'] ?? null,
                 ]);
 
                 $this->recordReturnDeliveryLines($delivery, $data['delivery_items']);
@@ -327,6 +333,7 @@ class DeliveryController extends ApiController
 
         $delivery = Delivery::with([
             'deliveryItems.purchaseItem.itemDetail.item',
+            'rider',
             'purchaseOrder.supplier',
             'purchaseOrder.purchaseItems.itemDetail.item',
             'purchaseOrder.purchaseItems.deliveryItems',
@@ -368,6 +375,7 @@ class DeliveryController extends ApiController
 
         $delivery = Delivery::with([
             'deliveryItems.purchaseItem.itemDetail.item',
+            'rider',
             'purchaseOrder.supplier',
             'originReturnSlip.preparedBy',
             'originReturnSlip.delivery.purchaseOrder.supplier',
@@ -416,9 +424,11 @@ class DeliveryController extends ApiController
         try {
             $delivery = DB::transaction(function () use ($data, $delivery, $updaterName) {
                 $delivery->update([
-                    'delivery_person' => $data['delivery_person'],
+                    'delivery_source' => $data['delivery_source'],
+                    'employee_id' => $data['employee_id'] ?? null,
+                    'delivery_person' => $data['delivery_person'] ?? null,
                     'delivered_at' => $data['delivered_at'],
-                    'delivery_number' => $data['delivery_number'],
+                    'delivery_number' => $data['delivery_number'] ?? null,
                 ]);
 
                 $purchaseOrder = PurchaseOrder::with([
@@ -696,9 +706,11 @@ class DeliveryController extends ApiController
                 }
 
                 $delivery->update([
-                    'delivery_person' => $data['delivery_person'],
+                    'delivery_source' => $data['delivery_source'],
+                    'employee_id' => $data['employee_id'] ?? null,
+                    'delivery_person' => $data['delivery_person'] ?? null,
                     'delivered_at' => $data['delivered_at'],
-                    'delivery_number' => $data['delivery_number'],
+                    'delivery_number' => $data['delivery_number'] ?? null,
                 ]);
 
                 $this->syncReturnDeliveryLines($delivery, $lines, $returnSlip, $updaterName);

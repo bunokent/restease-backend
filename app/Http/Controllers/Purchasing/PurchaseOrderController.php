@@ -96,7 +96,7 @@ class PurchaseOrderController extends ApiController
             'preparedBy',
             'approvedBy',
             'declinedBy',
-            'deliveries',
+            'deliveries.rider',
             'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
             'paymentPurchases.recordedBy',
             'paymentBatch',

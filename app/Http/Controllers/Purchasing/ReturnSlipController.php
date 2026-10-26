@@ -454,7 +454,8 @@ class ReturnSlipController extends ApiController
     public function createIndex(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'delivery_number' => ['required', 'string'],
+            'delivery_id' => ['nullable', 'uuid', 'exists:deliveries,id'],
+            'delivery_number' => ['nullable', 'string', 'required_without:delivery_id'],
         ]);
 
         $delivery = Delivery::with([
@@ -462,7 +463,13 @@ class ReturnSlipController extends ApiController
             'originReturnSlip.delivery.purchaseOrder.supplier',
             'originReturnSlip.delivery.originReturnSlip.delivery.purchaseOrder.supplier',
             'deliveryItems.purchaseItem.itemDetail.item',
-        ])->where('delivery_number', $validated['delivery_number'])->first();
+        ])
+            ->when(
+                ! empty($validated['delivery_id']),
+                fn ($query) => $query->whereKey($validated['delivery_id']),
+                fn ($query) => $query->where('delivery_number', $validated['delivery_number'] ?? null),
+            )
+            ->first();
 
         if (! $delivery) {
             return $this->notFound('Delivery not found.');
