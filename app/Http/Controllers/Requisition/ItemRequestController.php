@@ -224,7 +224,9 @@ class ItemRequestController extends ApiController
                         'reason' => $item['reason'] ?? null,
                         'needed_at' => $item['needed_at'],
                         'image_path' => $imagePath,
-                        'image_url' => Storage::disk('public')->url($imagePath),
+                        'image_url' => $imagePath
+                            ? Storage::disk('public')->url($imagePath)
+                            : null,
                     ]);
 
                     RequestItemUpdate::create([
@@ -236,7 +238,9 @@ class ItemRequestController extends ApiController
                         'reason' => $item['reason'] ?? null,
                         'needed_at' => $item['needed_at'],
                         'image_path' => $imagePath,
-                        'image_url' => Storage::disk('public')->url($imagePath),
+                        'image_url' => $imagePath
+                            ? Storage::disk('public')->url($imagePath)
+                            : null,
                     ]);
                 }
 
