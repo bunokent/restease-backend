@@ -622,6 +622,40 @@ class TransportController extends ApiController
         return $pdf->download("{$transport->transport_number}.pdf");
     }
 
+    public function downloadProofOfDelivery(int $id)
+    {
+        $transport = Transport::find($id);
+
+        if (! $transport) {
+            return $this->notFound('Transport not found.');
+        }
+
+        $path = $transport->proof_of_delivery_path;
+
+        if (! $path || ! Storage::disk('public')->exists($path)) {
+            return $this->notFound('Proof of delivery photo not found.');
+        }
+
+        return Storage::disk('public')->download($path, $transport->transport_number.'_proof_of_delivery.jpg');
+    }
+
+    public function downloadAcknowledgementReceipt(int $id)
+    {
+        $transport = Transport::find($id);
+
+        if (! $transport) {
+            return $this->notFound('Transport not found.');
+        }
+
+        $path = $transport->acknowledgement_receipt_path;
+
+        if (! $path || ! Storage::disk('public')->exists($path)) {
+            return $this->notFound('Acknowledgement receipt not found.');
+        }
+
+        return Storage::disk('public')->download($path, $transport->transport_number.'_acknowledgement_receipt.pdf');
+    }
+
     public function uploadAcknowledgementReceipt(Request $httpRequest, int $id): JsonResponse
     {
         try {

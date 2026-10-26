@@ -8,6 +8,8 @@ Route::prefix('transports')->group(function () {
     Route::post('/dispatch/{requestId}', [TransportController::class, 'dispatch']);
     Route::get('riders', [TransportController::class, 'riders']);
     Route::get('/{id}/receipt', [TransportController::class, 'downloadReceipt']);
+    Route::get('/{id}/proof-of-delivery', [TransportController::class, 'downloadProofOfDelivery']);
+    Route::get('/{id}/acknowledgement-receipt', [TransportController::class, 'downloadAcknowledgementReceipt']);
     Route::post('/{id}/acknowledgement-receipt', [TransportController::class, 'uploadAcknowledgementReceipt']);
     Route::get('/{id}', [TransportController::class, 'show']);
 
