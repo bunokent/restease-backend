@@ -438,13 +438,10 @@ class TransportController extends ApiController
                 // Decide the transport's final status
                 $status = $allReceived ? 'completed' : 'delivered';
 
-                $proofUrl = $transport->proof_of_delivery_url;
                 $proofPath = $transport->proof_of_delivery_path;
                 $photoFile = $httpRequest->file('proof_of_delivery') ?? $httpRequest->file('receiver_photo');
                 if ($photoFile) {
-                    $path = $photoFile->store('proof_of_delivery', 'public');
-                    $proofPath = $path;
-                    $proofUrl = Storage::url($path);
+                    $proofPath = $photoFile->store('proof_of_delivery', 'public');
                 }
 
                 $transport->update([
@@ -453,7 +450,6 @@ class TransportController extends ApiController
                     'completed_at' => $allReceived ? now() : null,
                     'received_by_name' => $validated['received_by_name'],
                     'rider_notes' => $validated['rider_notes'] ?? null,
-                    'proof_of_delivery_url' => $proofUrl,
                     'proof_of_delivery_path' => $proofPath,
                 ]);
 
@@ -645,7 +641,6 @@ class TransportController extends ApiController
             }
 
             $path = $file->store('acknowledgement_receipts', 'public');
-            $url = Storage::url($path);
 
             if ($transport->acknowledgement_receipt_path && Storage::disk('public')->exists($transport->acknowledgement_receipt_path)) {
                 Storage::disk('public')->delete($transport->acknowledgement_receipt_path);
@@ -653,7 +648,6 @@ class TransportController extends ApiController
 
             $transport->update([
                 'acknowledgement_receipt_path' => $path,
-                'acknowledgement_receipt_url' => $url,
             ]);
 
             $transport->load(['rider', 'dispatcher', 'request', 'items']);
