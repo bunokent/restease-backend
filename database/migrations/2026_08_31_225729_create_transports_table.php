@@ -21,9 +21,7 @@ return new class extends Migration
 
             // The rider (an employee)
             $table->foreignUuid('rider_id')
-                ->nullable()
-                ->constrained('employees')
-                ->nullOnDelete();
+                ->constrained('employees');
 
             // The PC who dispatched it
             $table->foreignUuid('dispatched_by')
