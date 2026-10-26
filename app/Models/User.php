@@ -54,6 +54,23 @@ class User extends Authenticatable
         return $this->hasOne(Employee::class);
     }
 
+    public function client(): HasOne
+    {
+        return $this->hasOne(Client::class);
+    }
+
+    /**
+     * First name used in greetings for both employee and client accounts.
+     */
+    public function firstName(): string
+    {
+        $fallback = explode('@', (string) $this->email)[0];
+
+        return $this->employee?->f_name
+            ?? $this->client?->f_name
+            ?? ucfirst($fallback ?: 'there');
+    }
+
     public function permissions(): BelongsToMany
     {
         return $this->belongsToMany(Permission::class, 'user_permissions');

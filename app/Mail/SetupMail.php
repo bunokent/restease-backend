@@ -3,7 +3,6 @@
 namespace App\Mail;
 
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
@@ -29,7 +28,9 @@ class SetupMail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'St. William - Email Verification',
+            subject: in_array('client', $this->roles, true)
+                ? 'St. William - Set Up Your Client Portal Account'
+                : 'St. William - Email Verification',
         );
     }
 

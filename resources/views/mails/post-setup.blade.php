@@ -8,9 +8,15 @@
 </head>
 <body style="margin: 0; padding: 0; background-color: #f9fafb; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #1f2937;">
 
+@php
+    $roles = $roles ?? [];
+    $isClient = in_array('client', $roles, true);
+    $accountLabel = $isClient ? 'client' : 'employee';
+@endphp
+
 <!-- Preheader (hidden preview text) -->
 <div style="display: none; max-height: 0; overflow: hidden; mso-hide: all;">
-    Your Restease account has been successfully set up. You can now log in and start using the platform.
+    Your Restease {{ $accountLabel }} account has been successfully set up. You can now log in and start using the platform.
 </div>
 
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #f9fafb;">
@@ -55,7 +61,7 @@
                             <!-- Subtitle -->
                             <tr>
                                 <td align="center" style="font-size: 15px; color: #6b7280; padding-bottom: 32px; line-height: 1.5;">
-                                    Your Restease account is now ready to use
+                                    {{ $isClient ? 'Your Restease client portal is now ready to use' : 'Your Restease account is now ready to use' }}
                                 </td>
                             </tr>
 
@@ -69,10 +75,17 @@
                             <!-- Message -->
                             <tr>
                                 <td style="font-size: 16px; line-height: 1.7; color: #374151; padding-bottom: 24px;">
-                                    Your Restease account for St. William has been successfully set up.
-                                    You can now log in using your email address and the password you just created.
-                                    <br><br>
-                                    We're excited to have you on board. If you have any questions, please don't hesitate to reach out.
+                                    @if($isClient)
+                                        Your Restease client account for St. William has been successfully set up.
+                                        You can now log in to your client portal using your email address and the password you just created.
+                                        <br><br>
+                                        Your full client dashboard—including plan, payment, and service details—is available in the Restease mobile app.
+                                    @else
+                                        Your Restease account for St. William has been successfully set up.
+                                        You can now log in using your email address and the password you just created.
+                                        <br><br>
+                                        We're excited to have you on board. If you have any questions, please don't hesitate to reach out.
+                                    @endif
                                 </td>
                             </tr>
 
@@ -91,7 +104,7 @@
                                               mso-padding-alt: 0;
                                               text-size-adjust: none;
                                               text-align: center;">
-                                        Go to Login
+                                        {{ $isClient ? 'Go to Portal' : 'Go to Login' }}
                                     </a>
                                 </td>
                             </tr>
@@ -109,7 +122,11 @@
                             </tr>
                             <tr>
                                 <td style="font-size: 14px; line-height: 1.6; color: #9ca3af; padding-bottom: 8px;">
-                                    🔒 Your account is now secure and ready to use
+                                    @if($isClient)
+                                        📱 The full client dashboard is in the Restease mobile app
+                                    @else
+                                        🔒 Your account is now secure and ready to use
+                                    @endif
                                 </td>
                             </tr>
                             <tr>
