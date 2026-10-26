@@ -8,6 +8,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class CasketRequest extends Model
@@ -37,5 +38,10 @@ class CasketRequest extends Model
     public function manufacturedCasket(): HasOne
     {
         return $this->hasOne(ManufacturedCasket::class, 'casket_request_id');
+    }
+
+    public function requestItems(): HasMany
+    {
+        return $this->hasMany(RequestItem::class, 'casket_request_id');
     }
 }

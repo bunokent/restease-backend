@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Requisition;
 
+use App\Enums\RoleName;
 use App\Models\Item;
 use App\Models\ItemDetail;
 use Illuminate\Foundation\Http\FormRequest;
@@ -75,6 +76,12 @@ class CreateItemRequestRequest extends FormRequest
                 'date',
             ],
 
+            'items.*.casket_request_id' => [
+                'nullable',
+                'integer',
+                'exists:casket_requests,id',
+            ],
+
             'items.*.image' => [
                 'nullable',
                 'image',
@@ -107,6 +114,9 @@ class CreateItemRequestRequest extends FormRequest
 
             'items.*.needed_at.required' => 'Please specify when the item is needed.',
 
+            'items.*.casket_request_id.exists' => 'The selected job order does not exist.',
+            'items.*.casket_request_id.integer' => 'The selected job order is invalid.',
+
             'items.*.image.mimes' => 'The image must be a file of type: jpg, jpeg, png.',
             'items.*.image.max' => 'The image must not be greater than 5MB.',
         ];
@@ -118,6 +128,24 @@ class CreateItemRequestRequest extends FormRequest
             $items = $this->input('items', []);
             $seenNames = [];   // ★ track names claimed in this request
             $seenDescs = [];   // existing
+
+            $role = (string) $this->input('emp_role', '');
+            $canLinkJobOrder = in_array($role, [
+                RoleName::Carpenter->value,
+                RoleName::Painter->value,
+                RoleName::Designer->value,
+            ], true);
+
+            if (! $canLinkJobOrder) {
+                foreach ($items as $index => $item) {
+                    if (! empty($item['casket_request_id'])) {
+                        $validator->errors()->add(
+                            "items.{$index}.casket_request_id",
+                            'Only carpenter, painter, and designer requests can be linked to a job order.'
+                        );
+                    }
+                }
+            }
 
             foreach ($items as $index => $item) {
                 $isNewItem = filter_var($item['is_new_item'] ?? false, FILTER_VALIDATE_BOOLEAN);

@@ -15,6 +15,7 @@ Route::prefix('item-request')->group(function () {
     Route::get('/item-details/{itemId}', [ItemRequestController::class, 'getItemDetails']);
 
     Route::get('/user/{userId}', [ItemRequestController::class, 'getRequests']);
+    Route::get('/job-orders/{userId}', [ItemRequestController::class, 'getJobOrders']);
     Route::get('/{requestId}', [ItemRequestController::class, 'getRequest']);
 
     Route::post('/create', [ItemRequestController::class, 'createRequest']);
