@@ -22,6 +22,7 @@ class UserResource extends JsonResource
 
             // relationship
             'employee' => $this->whenLoaded('employee', fn () => new EmployeeResource($this->employee)),
+            'client' => $this->whenLoaded('client', fn () => new ClientResource($this->client)),
             'permissions' => $this->whenLoaded('permissions', fn () => PermissionResource::collection($this->permissions)),
             'roles' => $this->whenLoaded('roles', fn () => RoleResource::collection($this->roles)),
         ];

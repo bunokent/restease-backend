@@ -4,7 +4,6 @@ namespace App\Mail;
 
 use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
@@ -22,6 +21,7 @@ class PostSetupMail extends Mailable
         public Carbon $setupTime,
         public string $f_name,
         public string $loginUrl,
+        public array $roles = [],
     ) {}
 
     /**
@@ -30,7 +30,9 @@ class PostSetupMail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Post Setup Mail',
+            subject: in_array('client', $this->roles, true)
+                ? 'St. William - Your Client Portal Is Ready'
+                : 'St. William - Account Setup Complete',
         );
     }
 

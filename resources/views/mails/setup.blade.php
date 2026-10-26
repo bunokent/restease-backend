@@ -8,9 +8,16 @@
 </head>
 <body style="margin: 0; padding: 0; background-color: #f9fafb; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #1f2937;">
 
+@php
+    $roles = $roles ?? [];
+    $isClient = in_array('client', $roles, true);
+    $employeeRoles = array_values(array_diff($roles, ['client']));
+    $accountLabel = $isClient ? 'client' : 'employee';
+@endphp
+
 <!-- Preheader (hidden preview text) -->
 <div style="display: none; max-height: 0; overflow: hidden; mso-hide: all;">
-    Your Restease account for St. William has been created. Set up your password to get started.
+    Your Restease {{ $accountLabel }} account for St. William has been created. Set up your password to get started.
 </div>
 
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #f9fafb;">
@@ -55,7 +62,7 @@
                             <!-- Subtitle -->
                             <tr>
                                 <td align="center" style="font-size: 15px; color: #6b7280; padding-bottom: 32px; line-height: 1.5;">
-                                    Your employee account for St. William has been created
+                                    Your {{ $accountLabel }} account for St. William has been created
                                 </td>
                             </tr>
 
@@ -69,17 +76,33 @@
                             <!-- Message -->
                             <tr>
                                 <td style="font-size: 16px; line-height: 1.7; color: #374151; padding-bottom: 24px;">
-                                    Your account has been set up by the administrator. You've been assigned the following role{{ isset($roles) && count($roles) > 1 ? 's' : '' }}:
+                                    @if($isClient)
+                                        Your client portal account has been created by St. William. Set up your password to access your account and stay connected with us.
+                                    @else
+                                        Your account has been set up by the administrator. You've been assigned the following role{{ count($employeeRoles) > 1 ? 's' : '' }}:
+                                    @endif
                                 </td>
                             </tr>
 
-                            <!-- RoleName Badge -->
-                            @if(isset($roles) && count($roles) > 0)
+                            <!-- Account Type / RoleName Badge -->
+                            @if($isClient)
                                 <tr>
                                     <td align="center" style="padding-bottom: 32px;">
                                         <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                                             <tr>
-                                                @foreach($roles as $role)
+                                                <td style="background-color: #eff6ff; border-radius: 20px; padding: 6px 16px; font-size: 20px; font-weight: 800; color: #1d4ed8; display: inline-block; margin: 2px 4px;">
+                                                    Client Portal
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                            @elseif(count($employeeRoles) > 0)
+                                <tr>
+                                    <td align="center" style="padding-bottom: 32px;">
+                                        <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                                            <tr>
+                                                @foreach($employeeRoles as $role)
                                                     <td style="background-color: #f3f4f6; border-radius: 20px; padding: 6px 16px; font-size: 20px; font-weight: 800; color: #374151; display: inline-block; margin: 2px 4px;">
                                                         @if($role === 'hr_personnel')
                                                             HR Personnel
@@ -97,7 +120,11 @@
                             <!-- Instruction -->
                             <tr>
                                 <td style="font-size: 16px; line-height: 1.7; color: #374151; padding-bottom: 32px;">
-                                    Please click the button below to set up your password and access your Restease account.
+                                    @if($isClient)
+                                        Please click the button below to set up your password and access your Restease client portal.
+                                    @else
+                                        Please click the button below to set up your password and access your Restease account.
+                                    @endif
                                 </td>
                             </tr>
 
@@ -116,10 +143,26 @@
                                                   mso-padding-alt: 0;
                                                   text-size-adjust: none;
                                                   text-align: center;">
-                                        Set Up Account
+                                        {{ $isClient ? 'Set Up Client Account' : 'Set Up Account' }}
                                     </a>
                                 </td>
                             </tr>
+
+                            @if($isClient)
+                                <!-- Mobile app note -->
+                                <tr>
+                                    <td style="padding-bottom: 32px;">
+                                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #eff6ff; border-radius: 12px;">
+                                            <tr>
+                                                <td style="padding: 18px 20px; font-size: 14px; line-height: 1.6; color: #374151;">
+                                                    <strong style="color: #111827;">📱 Your full client dashboard is in the Restease mobile app.</strong><br>
+                                                    Use this web portal to manage your account. Plan, payment, and service details will be available in the app.
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                            @endif
 
                             <!-- Divider -->
                             <tr>

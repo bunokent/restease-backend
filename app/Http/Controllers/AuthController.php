@@ -38,7 +38,7 @@ class AuthController extends ApiController
     public function getUser(Request $request): JsonResponse
     {
         $user = $request->user();
-        $user->load(['employee',  'roles' => function ($query) {
+        $user->load(['employee', 'client', 'roles' => function ($query) {
             $query->wherePivot('default', true)->get();
         }, 'permissions']);
 
@@ -123,13 +123,13 @@ class AuthController extends ApiController
     ): JsonResponse {
         $email = $request->validated()['email'];
 
-        $user = User::with('employee', 'roles')->whereNull('email_verified_at')->where('email', $email)->first();
+        $user = User::with('employee', 'client', 'roles')->whereNull('email_verified_at')->where('email', $email)->first();
 
         $token = $generateToken->execute($user, TokenType::Setup->value);
 
         $roles = $user->roles->pluck('name')->toArray();
 
-        $sendVerificationEmail->execute($user, $token, $roles, $user->employee->f_name);
+        $sendVerificationEmail->execute($user, $token, $roles, $user->firstName());
 
         return $this->ok('Verification link has been sent.');
     }
@@ -197,7 +197,12 @@ class AuthController extends ApiController
             return $this->badRequest();
         }
 
-        $user = $userToken->load(['user:id,email', 'user.employee:id,f_name,user_id'])->user;
+        $user = $userToken->load([
+            'user:id,email',
+            'user.employee:id,f_name,user_id',
+            'user.client:id,f_name,user_id',
+            'user.roles',
+        ])->user;
 
         if (! $user) {
             $userToken->update(['used_at' => now()]);
@@ -208,11 +213,18 @@ class AuthController extends ApiController
         $user->update(['password' => Hash::make($data['password'])]);
         $userToken->update(['used_at' => now()]);
 
+        $firstName = $user->firstName();
+
         if ($data['token_type'] === TokenType::Setup->value) {
             $user->markEmailAsVerified();
-            $mail = new PostSetupMail($user->updated_at, $user->employee->f_name, config('app.frontend_login_url'));
+            $mail = new PostSetupMail(
+                $user->updated_at,
+                $firstName,
+                config('app.frontend_login_url'),
+                $user->roles->pluck('name')->all(),
+            );
         } else {
-            $mail = new ResetPasswordMail($user->updated_at, $user->employee->f_name, config('app.frontend_login_url'));
+            $mail = new ResetPasswordMail($user->updated_at, $firstName, config('app.frontend_login_url'));
         }
 
         Mail::to($user->email)->send($mail);
