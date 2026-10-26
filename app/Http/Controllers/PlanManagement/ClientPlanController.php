@@ -354,13 +354,20 @@ class ClientPlanController extends ApiController
     ): JsonResponse {
         $clientData = $request->validated();
         $user = null;
+        $emailChanged = false;
 
         try {
-            $client = DB::transaction(function () use ($id, $clientData, &$user) {
+            $client = DB::transaction(function () use ($id, $clientData, &$user, &$emailChanged) {
                 $client = Client::find($id);
 
                 if (! $client) {
                     throw new \Exception('Client not found');
+                }
+
+                // Do not allow emptying/deleting the email if the client already
+                // has a portal user. Email can only be updated, not removed.
+                if (! empty($client->user_id) && empty($clientData['email'])) {
+                    throw new \Exception('Email cannot be removed for a client that already has a portal account.');
                 }
 
                 // Case 1: Client has no user yet, but an email is now provided → create user
@@ -372,10 +379,11 @@ class ClientPlanController extends ApiController
 
                     $clientRole = Role::where('name', RoleName::Client->value)->first();
                     if ($clientRole) {
-                        $user->roles()->attach($clientRole->id);
+                        $user->roles()->attach($clientRole->id, ['default' => true]);
                     }
 
                     $client->user_id = $user->id;
+                    $emailChanged = true;
                 }
 
                 // Case 2: Client already has a user, and email changed → update user's email
@@ -384,6 +392,8 @@ class ClientPlanController extends ApiController
                     if ($existingUser) {
                         $existingUser->email = $clientData['email'];
                         $existingUser->save();
+                        $user = $existingUser;
+                        $emailChanged = true;
                     }
                 }
 
@@ -407,19 +417,24 @@ class ClientPlanController extends ApiController
 
             $client->load([
                 'clientPackages.servicePackage.inclusions',
-                'clientPackages.clientPackageDetails.beneficiaries',
+                'clientPackages.clientPackageDetails',
                 'clientPackages.clientPackageDetails.paymentInvoices',
             ]);
 
-            // Send setup/verification email to client
-            if ($user) {
-                $token = $generateToken->execute($user, TokenType::Setup->value);
-                $sendVerificationEmail->execute(
-                    $user,
-                    $token,
-                    [RoleName::Client->value],
-                    $client->f_name
-                );
+            // Send setup/verification email to client when email was created or changed.
+            // Wrap in try/catch so a mail failure never blocks a successful DB update.
+            if ($user && $emailChanged) {
+                try {
+                    $token = $generateToken->execute($user, TokenType::Setup->value);
+                    $sendVerificationEmail->execute(
+                        $user,
+                        $token,
+                        [RoleName::Client->value],
+                        $client->f_name
+                    );
+                } catch (Throwable $e) {
+                    $this->dump('Failed to send setup email to client: '.$e->getMessage());
+                }
             }
 
             return $this->ok('Client updated successfully', new ClientResource($client));
@@ -771,7 +786,7 @@ class ClientPlanController extends ApiController
 
                 // If there is still money left over after paying every unpaid invoice
                 // up to and including the last one, we have an overpayment on the detail.
-                // For now we drop it into a note on the detail so nothing is lost.
+                // For now, we drop it into a note on the detail so nothing is lost.
                 if ($amountRemaining > 0.009) {
                     $detail = $invoice->clientPackageDetail;
                     $existing = $detail->notes ?? '';

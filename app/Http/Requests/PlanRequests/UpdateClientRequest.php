@@ -23,7 +23,7 @@ class UpdateClientRequest extends FormRequest
      */
     public function rules(): array
     {
-        $clientId = $this->route('client') ? $this->route('client')->id : null;
+        $clientId = $this->route('id') ?: null;
 
         return [
             // Client fields only
@@ -34,7 +34,7 @@ class UpdateClientRequest extends FormRequest
             'dob' => ['sometimes', 'required', 'date', 'before:today'],
             'address' => ['sometimes', 'required', 'string', 'max:500'],
             'contact_number' => ['sometimes', 'required', 'string', 'max:20'],
-            'email' => ['nullable', 'email', Rule::unique('clients')->ignore($clientId)],
+            'email' => ['sometimes', 'nullable', 'email', Rule::unique('clients')->ignore($clientId)],
             'civil_status' => ['sometimes', 'required', Rule::in(['single', 'married', 'widowed'])],
             'status' => ['sometimes', 'required', Rule::in(['active', 'inactive', 'deceased'])],
         ];
