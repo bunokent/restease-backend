@@ -11,7 +11,7 @@
 
     $terms = match (strtolower((string) $purchaseOrder->payment_terms)) {
         'credit' => 'Credit',
-        'cod' => 'COD',
+        'on_purchase' => 'Pay on Purchase',
         default => $purchaseOrder->payment_terms ? ucfirst($purchaseOrder->payment_terms) : '—',
     };
 

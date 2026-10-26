@@ -2,6 +2,8 @@
 
 use App\Enums\RoleName;
 use App\Http\Controllers\Purchasing\DeliveryController;
+use App\Http\Controllers\Purchasing\PaymentBatchController;
+use App\Http\Controllers\Purchasing\PaymentPurchaseController;
 use App\Http\Controllers\Purchasing\POCreationController;
 use App\Http\Controllers\Purchasing\PurchaseOrderController;
 use App\Http\Controllers\Purchasing\PurchaseRequestController;
@@ -16,6 +18,7 @@ $pcAdminMiddleware = 'auth:sanctum,role:'.RoleName::PropertyCustodian->value.','
  */
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('suppliers')->group(function () {
     Route::get('/', [SupplierController::class, 'index']);
+    Route::get('/names', [SupplierController::class, 'names']);
     Route::post('/create', [SupplierController::class, 'create']);
     Route::get('/{id}', [SupplierController::class, 'show']);
     Route::patch('/{id}/update', [SupplierController::class, 'update']);
@@ -86,4 +89,19 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::patch('/{id}', [ReturnSlipController::class, 'update']);
     Route::post('/{id}/refund/create', [ReturnSlipController::class, 'createRefund']);
     Route::patch('/{id}/refund/update', [ReturnSlipController::class, 'updateRefund']);
+});
+
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('payment-batches')->group(function () {
+    Route::get('/', [PaymentBatchController::class, 'index']);
+    Route::post('/create', [PaymentBatchController::class, 'create']);
+    Route::get('/unbatched', [PaymentBatchController::class, 'unbatched']);
+    Route::get('/{id}', [PaymentBatchController::class, 'show']);
+    Route::patch('/{id}', [PaymentBatchController::class, 'update']);
+    Route::post('/{id}/mark-closed', [PaymentBatchController::class, 'markAsClosed']);
+    Route::post('/{id}/record-payment', [PaymentPurchaseController::class, 'storeForBatch']);
+});
+
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->group(function () {
+    Route::get('/purchase-payments', [PaymentPurchaseController::class, 'index']);
+    Route::post('/purchase-orders/{id}/record-payment', [PaymentPurchaseController::class, 'store']);
 });

@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
         $this->call(EmployeeSeeder::class);
         $this->call(ItemSeeder::class);
         $this->call(SupplierSeeder::class);
+        $this->call(PurchaseOrderSeeder::class);
         $this->call(RequestSeeder::class);
         $this->call(JobTypeSeeder::class);
         $this->call(CasketSeeder::class);

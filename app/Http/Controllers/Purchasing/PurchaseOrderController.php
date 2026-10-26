@@ -96,7 +96,10 @@ class PurchaseOrderController extends ApiController
             'preparedBy',
             'approvedBy',
             'declinedBy',
-            'deliveries',
+            'deliveries.rider',
+            'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
+            'paymentPurchases.recordedBy',
+            'paymentBatch',
             'supplier'])->find($id);
 
         if (! $purchaseOrder) {
@@ -483,10 +486,14 @@ class PurchaseOrderController extends ApiController
                     ->get()
                     ->each(fn ($req) => $updateRequestStatus->execute($req));
 
+                $alreadyPaid = (float) $purchaseOrder->paymentPurchases()->sum('amount_paid');
+                $initialRemaining = max(0, (float) $purchaseOrder->total - $alreadyPaid);
+
                 $purchaseOrder->update([
                     'status' => 'completed',
                     'completed_at' => now(),
                     'receipt_number' => $data['receipt_number'],
+                    'remaining_balance' => $initialRemaining,
                 ]);
             });
         } catch (Throwable $e) {

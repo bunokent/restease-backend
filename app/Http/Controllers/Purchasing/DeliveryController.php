@@ -16,9 +16,11 @@ use App\Http\Requests\Purchasing\UpdateDeliveryRequest;
 use App\Http\Requests\Purchasing\UpdateReturnDeliveryRequest;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
+use App\Models\PaymentBatch;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnItem;
 use App\Models\ReturnSlip;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -37,6 +39,7 @@ class DeliveryController extends ApiController
             'purchaseOrder',
             'originReturnSlip',
             'returnSlips',
+            'rider',
         ]);
 
         if (! empty($search)) {
@@ -85,6 +88,7 @@ class DeliveryController extends ApiController
             'deliveryItems.purchaseItem.itemDetail.item',
             'deliveryItems.returnItems',
             'deliveryItems.replacementReturns',
+            'rider',
             'purchaseOrder.supplier',
             'purchaseOrder.purchaseItems.itemDetail.item',
             'originReturnSlip.preparedBy',
@@ -150,10 +154,17 @@ class DeliveryController extends ApiController
                 $delivery = Delivery::create([
                     'purchase_order_id' => $data['purchase_order_id'],
                     'type' => $data['type'] ?? 'inbound',
-                    'delivery_number' => $data['delivery_number'],
+                    'delivery_source' => $data['delivery_source'],
+                    'employee_id' => $data['employee_id'] ?? null,
+                    'delivery_number' => $this->resolveDeliveryNumber(
+                        $data['delivery_source'],
+                        $data['delivery_number'] ?? null,
+                        null,
+                        $data['delivered_at'],
+                    ),
                     'received_by' => $employee->id,
                     'delivered_at' => $data['delivered_at'],
-                    'delivery_person' => $data['delivery_person'],
+                    'delivery_person' => $data['delivery_person'] ?? null,
                 ]);
 
                 $purchaseOrder = PurchaseOrder::with([
@@ -236,6 +247,10 @@ class DeliveryController extends ApiController
                         'status' => 'completed',
                         'completed_at' => $purchaseOrder->completed_at ?? now(),
                     ]);
+
+                    // A completed credit order may belong to an open payment
+                    // batch whose cutoff has not yet passed.
+                    $this->attachOrderToOpenBatch($purchaseOrder, $data['delivered_at']);
                 }
 
                 return $delivery->load([
@@ -285,10 +300,17 @@ class DeliveryController extends ApiController
                     'purchase_order_id' => $purchaseOrderId,
                     'return_origin_id' => $data['return_origin_id'],
                     'type' => 'return',
-                    'delivery_number' => $data['delivery_number'],
+                    'delivery_source' => $data['delivery_source'],
+                    'employee_id' => $data['employee_id'] ?? null,
+                    'delivery_number' => $this->resolveDeliveryNumber(
+                        $data['delivery_source'],
+                        $data['delivery_number'] ?? null,
+                        null,
+                        $data['delivered_at'],
+                    ),
                     'received_by' => $employee->id,
                     'delivered_at' => $data['delivered_at'],
-                    'delivery_person' => $data['delivery_person'],
+                    'delivery_person' => $data['delivery_person'] ?? null,
                 ]);
 
                 $this->recordReturnDeliveryLines($delivery, $data['delivery_items']);
@@ -327,6 +349,7 @@ class DeliveryController extends ApiController
 
         $delivery = Delivery::with([
             'deliveryItems.purchaseItem.itemDetail.item',
+            'rider',
             'purchaseOrder.supplier',
             'purchaseOrder.purchaseItems.itemDetail.item',
             'purchaseOrder.purchaseItems.deliveryItems',
@@ -368,6 +391,7 @@ class DeliveryController extends ApiController
 
         $delivery = Delivery::with([
             'deliveryItems.purchaseItem.itemDetail.item',
+            'rider',
             'purchaseOrder.supplier',
             'originReturnSlip.preparedBy',
             'originReturnSlip.delivery.purchaseOrder.supplier',
@@ -416,9 +440,16 @@ class DeliveryController extends ApiController
         try {
             $delivery = DB::transaction(function () use ($data, $delivery, $updaterName) {
                 $delivery->update([
-                    'delivery_person' => $data['delivery_person'],
+                    'delivery_source' => $data['delivery_source'],
+                    'employee_id' => $data['employee_id'] ?? null,
+                    'delivery_person' => $data['delivery_person'] ?? null,
                     'delivered_at' => $data['delivered_at'],
-                    'delivery_number' => $data['delivery_number'],
+                    'delivery_number' => $this->resolveDeliveryNumber(
+                        $data['delivery_source'],
+                        $data['delivery_number'] ?? null,
+                        $delivery->delivery_number,
+                        $data['delivered_at'],
+                    ),
                 ]);
 
                 $purchaseOrder = PurchaseOrder::with([
@@ -696,9 +727,16 @@ class DeliveryController extends ApiController
                 }
 
                 $delivery->update([
-                    'delivery_person' => $data['delivery_person'],
+                    'delivery_source' => $data['delivery_source'],
+                    'employee_id' => $data['employee_id'] ?? null,
+                    'delivery_person' => $data['delivery_person'] ?? null,
                     'delivered_at' => $data['delivered_at'],
-                    'delivery_number' => $data['delivery_number'],
+                    'delivery_number' => $this->resolveDeliveryNumber(
+                        $data['delivery_source'],
+                        $data['delivery_number'] ?? null,
+                        $delivery->delivery_number,
+                        $data['delivered_at'],
+                    ),
                 ]);
 
                 $this->syncReturnDeliveryLines($delivery, $lines, $returnSlip, $updaterName);
@@ -727,6 +765,84 @@ class DeliveryController extends ApiController
                 'Something went wrong while updating the replacement delivery.'
             );
         }
+    }
+
+    /**
+     * Attach a completed credit order to an open payment batch whose cutoff
+     * window (start date .. end date + cutoff time) still covers the delivery,
+     * then refresh the batch totals.
+     */
+    private function attachOrderToOpenBatch(PurchaseOrder $purchaseOrder, ?string $deliveredAt): void
+    {
+        if ($purchaseOrder->payment_terms !== 'credit' || $purchaseOrder->payment_cycle_id !== null) {
+            return;
+        }
+
+        $moment = $deliveredAt ? Carbon::parse($deliveredAt) : now();
+
+        $batch = PaymentBatch::where('supplier_id', $purchaseOrder->supplier_id)
+            ->where('status', 'open')
+            ->get()
+            ->first(function (PaymentBatch $batch) use ($moment) {
+                $start = $batch->start_date->copy()->startOfDay();
+                $cutoff = Carbon::parse(
+                    $batch->end_date->toDateString().' '.($batch->cutoff_time ?: '23:59:59')
+                );
+
+                return $moment->betweenIncluded($start, $cutoff);
+            });
+
+        if (! $batch) {
+            return;
+        }
+
+        $purchaseOrder->update(['payment_cycle_id' => $batch->id]);
+
+        $attached = PurchaseOrder::where('payment_cycle_id', $batch->id)->get();
+
+        $batch->update([
+            'total' => $attached->sum('total'),
+            'remaining_balance' => $attached->sum('remaining_balance'),
+        ]);
+    }
+
+    /**
+     * Internal deliveries get an auto-generated DEL number while supplier
+     * deliveries keep the number provided by the user.
+     */
+    private function resolveDeliveryNumber(
+        string $source,
+        ?string $requested,
+        ?string $existing = null,
+        ?string $deliveredAt = null
+    ): ?string {
+        if ($source !== 'internal') {
+            return $requested ?? null;
+        }
+
+        if (! empty($requested)) {
+            return $requested;
+        }
+
+        if (! empty($existing)) {
+            return $existing;
+        }
+
+        return $this->generateDeliveryNumber($deliveredAt);
+    }
+
+    /**
+     * Build a unique delivery number like DEL-2026-KDLSKF.
+     */
+    private function generateDeliveryNumber(?string $deliveredAt = null): string
+    {
+        $year = $deliveredAt ? Carbon::parse($deliveredAt)->format('Y') : now()->format('Y');
+
+        do {
+            $number = 'DEL-'.$year.'-'.Str::upper(Str::random(6));
+        } while (Delivery::where('delivery_number', $number)->exists());
+
+        return $number;
     }
 
     /**

@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+#[Fillable([
+    'purchase_order_id',
+    'payment_cycle_id',
+    'amount_paid',
+    'payment_method',
+    'reference_number',
+    'bank_name',
+    'check_number',
+    'check_date',
+    'notes',
+    'paid_at',
+    'recorded_by',
+    'created_at',
+])]
+#[WithoutTimestamps]
+class PaymentPurchase extends Model
+{
+    use HasUuids;
+
+    protected $table = 'payment_purchase';
+
+    /**
+     * The stored column is "payment_cycle_id"; expose it as "payment_batch_id".
+     */
+    protected $hidden = ['payment_cycle_id'];
+
+    protected $appends = ['payment_batch_id'];
+
+    public function getPaymentBatchIdAttribute(): ?string
+    {
+        return $this->attributes['payment_cycle_id'] ?? null;
+    }
+
+    public function purchaseOrder(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseOrder::class);
+    }
+
+    public function paymentBatch(): BelongsTo
+    {
+        return $this->belongsTo(PaymentBatch::class, 'payment_cycle_id');
+    }
+
+    public function recordedBy(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'recorded_by');
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'amount_paid' => 'decimal:2',
+            'check_date' => 'date',
+            'paid_at' => 'datetime',
+            'created_at' => 'datetime',
+        ];
+    }
+}

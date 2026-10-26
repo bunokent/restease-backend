@@ -14,19 +14,33 @@ class CreateReturnDeliveryRequest extends FormRequest
     }
 
     /**
+     * Supplier deliveries keep the delivery number/person; in-house deliveries
+     * use a rider employee instead.
+     */
+    protected function prepareForValidation(): void
+    {
+        if (! $this->has('delivery_source')) {
+            $this->merge(['delivery_source' => 'supplier']);
+        }
+    }
+
+    /**
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
             'return_origin_id' => ['required', 'uuid', 'exists:return_slips,id'],
-            'delivery_person' => ['required', 'string', 'max:255'],
+            'delivery_source' => ['required', 'in:supplier,internal'],
+            'delivery_person' => ['required_if:delivery_source,supplier', 'nullable', 'string', 'max:255'],
             'delivery_number' => [
-                'required',
+                'required_if:delivery_source,supplier',
+                'nullable',
                 'string',
                 'max:255',
                 'unique:deliveries,delivery_number',
             ],
+            'employee_id' => ['required_if:delivery_source,internal', 'nullable', 'uuid', 'exists:employees,id'],
             'delivered_at' => ['required', 'date', 'before_or_equal:now'],
 
             // ── Replacement items ────────────────────────────────────────

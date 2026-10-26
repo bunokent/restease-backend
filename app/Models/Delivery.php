@@ -19,6 +19,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'delivery_number',
     'delivered_at',
     'type',
+    'delivery_source',
+    'employee_id',
 ])]
 #[WithoutTimestamps]
 class Delivery extends Model
@@ -38,6 +40,14 @@ class Delivery extends Model
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'received_by');
+    }
+
+    /**
+     * The rider assigned to an internal delivery.
+     */
+    public function rider(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'employee_id');
     }
 
     public function deliveryItems(): HasMany

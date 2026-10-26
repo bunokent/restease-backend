@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'supplier_id',
+    'payment_cycle_id',
     'approved_by',
     'prepared_by',
     'declined_by',
@@ -22,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'shipping_charge',
     'payment_method',
     'payment_terms',
+    'remaining_balance',
     'status',
     'completed_at',
     'remarks',
@@ -36,6 +38,18 @@ class PurchaseOrder extends Model
 {
     use HasUuids;
 
+    /**
+     * The stored column is "payment_cycle_id"; expose it as "payment_batch_id".
+     */
+    protected $hidden = ['payment_cycle_id'];
+
+    protected $appends = ['payment_batch_id'];
+
+    public function getPaymentBatchIdAttribute(): ?string
+    {
+        return $this->attributes['payment_cycle_id'] ?? null;
+    }
+
     public function supplier(): BelongsTo
     {
         return $this->belongsTo(Supplier::class);
@@ -49,6 +63,16 @@ class PurchaseOrder extends Model
     public function deliveries(): HasMany
     {
         return $this->hasMany(Delivery::class);
+    }
+
+    public function paymentBatch(): BelongsTo
+    {
+        return $this->belongsTo(PaymentBatch::class, 'payment_cycle_id');
+    }
+
+    public function paymentPurchases(): HasMany
+    {
+        return $this->hasMany(PaymentPurchase::class);
     }
 
     public function approvedBy(): BelongsTo

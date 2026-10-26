@@ -15,9 +15,14 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('received_by')->constrained('employees')->cascadeOnDelete();
             $table->foreignUuid('purchase_order_id')->constrained()->cascadeOnDelete();
+            // `type` distinguishes inbound vs return deliveries.
             $table->string('type')->default('inbound');
-            $table->string('delivery_person');
-            $table->string('delivery_number')->unique();
+            // `delivery_source` distinguishes supplier vs internal deliveries.
+            $table->string('delivery_source')->default('supplier');
+            // Selected rider employee for internal deliveries.
+            $table->foreignUuid('employee_id')->nullable()->constrained('employees')->nullOnDelete();
+            $table->string('delivery_person')->nullable();
+            $table->string('delivery_number')->nullable()->unique();
             $table->timestamp('delivered_at');
         });
 
