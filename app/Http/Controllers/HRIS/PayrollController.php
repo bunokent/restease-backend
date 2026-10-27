@@ -684,6 +684,22 @@ class PayrollController extends ApiController
             return $this->badRequest('Payroll period is already closed.');
         }
 
+        $unpaidPayslips = Payslip::query()
+            ->where('payroll_period_id', $period->id)
+            ->whereNotIn('status', [
+                PayrollStatus::Paid->value,
+                PayrollStatus::Void->value,
+            ])
+            ->count();
+
+        if ($unpaidPayslips > 0) {
+            return $this->badRequest(
+                $unpaidPayslips === 1
+                    ? 'Cannot close this payroll period: 1 payslip has not been paid yet.'
+                    : "Cannot close this payroll period: {$unpaidPayslips} payslips have not been paid yet."
+            );
+        }
+
         $period->status = PayrollPeriodStatus::Closed->value;
         $period->closed_at = now();
         $period->save();
