@@ -18,11 +18,13 @@ class ClientPackageResource extends JsonResource
         return [
             'id' => $this->id,
             'client_id' => $this->client_id,
+            'casket_id' => $this->casket_id,
             'quantity' => $this->quantity,
             'status' => $this->status,
             'created_at' => Carbon::parse($this->created_at)->format('F j, Y h:i A'),
 
             // Relationships
+            'casket' => $this->whenLoaded('casket'),
             'service_package' => new ServicePackageResource(
                 $this->whenLoaded('servicePackage')
             ),

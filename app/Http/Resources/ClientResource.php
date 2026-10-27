@@ -35,6 +35,7 @@ class ClientResource extends JsonResource
             'packages' => ClientPackageResource::collection(
                 $this->whenLoaded('clientPackages', function () {
                     return $this->clientPackages->load([
+                        'casket',
                         'servicePackage.inclusions',
                         'servicePackage.casket',
                         'clientPackageDetails.beneficiary',
