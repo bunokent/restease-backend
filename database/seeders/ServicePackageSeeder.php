@@ -15,8 +15,9 @@ class ServicePackageSeeder extends Seeder
         // First, ensure you have caskets and inclusions data
         // You might want to create CasketSeeder and InclusionSeeder first
 
-        // Get casket IDs (assuming you have caskets seeded)
-        $casketIds = DB::table('caskets')->pluck('id')->toArray();
+        // Get casket IDs and their prices (casket price is needed to compute base_price)
+        $casketPrices = DB::table('caskets')->pluck('price', 'id')->toArray();
+        $casketIds = array_keys($casketPrices);
 
         // If no caskets exist, create some dummy ones or skip
         if (empty($casketIds)) {
@@ -34,60 +35,65 @@ class ServicePackageSeeder extends Seeder
         }
 
         // Define service packages
+        //
+        // base_price_input: the value typed in the Base Price field.
+        //   Stored base_price = casket price + base_price_input
+        // discount: percentage taken off the stored base_price to get the
+        //   final package price. Stored price = base_price * (1 - discount/100)
         $packages = [
             [
                 'name' => 'Basic Memorial Package',
                 'description' => 'Essential memorial services with standard casket and basic inclusions.',
-                'price' => 15000.00,
-                'base_price' => 12000.00,
+                'base_price_input' => 12000.00,
+                'discount' => 0,
                 'available_payment_frequencies' => ['monthly', 'quarterly', 'annually', 'one_time_payment'],
                 'inclusions' => ['Basic Casket', 'Memorial Service', 'Transportation'],
             ],
             [
                 'name' => 'Standard Memorial Package',
                 'description' => 'Comprehensive memorial services with premium casket and standard inclusions.',
-                'price' => 25000.00,
-                'base_price' => 20000.00,
+                'base_price_input' => 20000.00,
+                'discount' => 5,
                 'available_payment_frequencies' => ['monthly', 'quarterly', 'annually', 'one_time_payment'],
                 'inclusions' => ['Premium Casket', 'Memorial Service', 'Transportation', 'Flowers', 'Catering'],
             ],
             [
                 'name' => 'Premium Memorial Package',
                 'description' => 'Complete memorial services with luxury casket and premium inclusions.',
-                'price' => 45000.00,
-                'base_price' => 35000.00,
+                'base_price_input' => 35000.00,
+                'discount' => 10,
                 'available_payment_frequencies' => ['monthly', 'quarterly', 'annually', 'one_time_payment'],
                 'inclusions' => ['Luxury Casket', 'Memorial Service', 'Transportation', 'Flowers', 'Catering', 'Audio-Visual', 'Event Hall'],
             ],
             [
                 'name' => 'Cremation Package',
                 'description' => 'Complete cremation services with urn and memorial inclusions.',
-                'price' => 18000.00,
-                'base_price' => 15000.00,
+                'base_price_input' => 15000.00,
+                'discount' => 0,
                 'available_payment_frequencies' => ['monthly', 'quarterly', 'one_time_payment'],
                 'inclusions' => ['Cremation Urn', 'Cremation Service', 'Transportation', 'Memorial Service'],
             ],
             [
                 'name' => 'Eco-Friendly Package',
                 'description' => 'Environmentally conscious memorial services with biodegradable materials.',
-                'price' => 20000.00,
-                'base_price' => 16000.00,
+                'base_price_input' => 16000.00,
+                'discount' => 0,
                 'available_payment_frequencies' => ['annually', 'one_time_payment'],
                 'inclusions' => ['Biodegradable Casket', 'Eco-Friendly Service', 'Transportation'],
             ],
             [
                 'name' => 'Pre-Need Package',
                 'description' => 'Pre-planned memorial services with flexible payment options.',
-                'price' => 30000.00,
-                'base_price' => 25000.00,
+                'base_price_input' => 25000.00,
+                'discount' => 7,
                 'available_payment_frequencies' => ['monthly', 'quarterly', 'annually'],
                 'inclusions' => ['Standard Casket', 'Memorial Service', 'Transportation', 'Flowers'],
             ],
             [
                 'name' => 'Deluxe Memorial Package',
                 'description' => 'All-inclusive deluxe memorial services with complete amenities.',
-                'price' => 65000.00,
-                'base_price' => 50000.00,
+                'base_price_input' => 50000.00,
+                'discount' => 12,
                 'available_payment_frequencies' => ['monthly', 'quarterly', 'annually', 'one_time_payment'],
                 'inclusions' => ['Luxury Casket', 'Memorial Service', 'Transportation', 'Flowers',
                     'Catering', 'Audio-Visual', 'Event Hall', 'Hotel Accommodation', 'Memorial Video'],
@@ -97,10 +103,17 @@ class ServicePackageSeeder extends Seeder
         foreach ($packages as $index => $packageData) {
             // Assign a casket ID (cycle through available caskets)
             $casketId = $casketIds[$index % count($casketIds)];
+            $casketPrice = $casketPrices[$casketId] ?? 0;
 
             // Get inclusion names for this package
             $packageInclusions = $packageData['inclusions'];
             unset($packageData['inclusions']);
+
+            // base_price = casket price + inputted base price
+            $basePrice = $casketPrice + $packageData['base_price_input'];
+
+            // price = base_price - discount(percent) → final price after discount
+            $price = $basePrice * (1 - $packageData['discount'] / 100);
 
             // Create the service package
             $packageId = DB::table('service_packages')->insertGetId([
@@ -109,8 +122,9 @@ class ServicePackageSeeder extends Seeder
                 'description' => $packageData['description'],
                 'status' => 'active',
                 'available_payment_frequencies' => json_encode($packageData['available_payment_frequencies']),
-                'price' => $packageData['price'],
-                'base_price' => $packageData['base_price'],
+                'price' => round($price, 2),
+                'base_price' => round($basePrice, 2),
+                'discount' => $packageData['discount'],
                 'created_at' => now(),
             ]);
 
