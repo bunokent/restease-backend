@@ -11,16 +11,10 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('job_types', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->timestamp('created_at')->useCurrent();
-        });
-
         Schema::create('job_requests', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignUuid('employee_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('job_type_id')->constrained()->cascadeOnDelete();
+            $table->string('job_type');
             $table->string('emp_role');
             $table->string('description');
             $table->enum('status', ['pending', 'approved', 'disapproved', 'cancelled', 'completed'])->default('pending');
@@ -44,6 +38,5 @@ return new class extends Migration
     {
         Schema::dropIfExists('job_fulfillments');
         Schema::dropIfExists('job_requests');
-        Schema::dropIfExists('job_types');
     }
 };

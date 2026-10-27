@@ -99,7 +99,7 @@
                 <div class="card">
                     <div class="card-title">Job Request</div>
                     <table class="row"><tr><td class="k">Requestor</td><td class="v">{{ $fullName($jobRequest->employee) }}</td></tr></table>
-                    <table class="row"><tr><td class="k">Job Type</td><td class="v">{{ $jobRequest->jobType?->name ?: '—' }}</td></tr></table>
+                    <table class="row"><tr><td class="k">Job Type</td><td class="v">{{ $jobRequest->job_type ?: '—' }}</td></tr></table>
                     <table class="row"><tr><td class="k">Status</td><td class="v">{{ strtoupper($requestStatusLabel) }}</td></tr></table>
                     <table class="row"><tr><td class="k">Needed At</td><td class="v">{{ optional($jobRequest->needed_at)->format('F j, Y') ?: '—' }}</td></tr></table>
                 </div>

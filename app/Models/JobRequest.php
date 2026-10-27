@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'employee_id',
-    'job_type_id',
+    'job_type',
     'emp_role',
     'description',
     'needed_at',
@@ -44,11 +44,6 @@ class JobRequest extends Model
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class);
-    }
-
-    public function jobType(): BelongsTo
-    {
-        return $this->belongsTo(JobType::class);
     }
 
     public function reviewedBy(): BelongsTo

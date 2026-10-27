@@ -11,7 +11,6 @@ use App\Http\Requests\Requisition\UpdateJobRequestRequest;
 use App\Http\Resources\JobRequestResource;
 use App\Models\Employee;
 use App\Models\JobRequest;
-use App\Models\JobType;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -23,7 +22,7 @@ use Throwable;
 class JobRequestController extends ApiController
 {
     /** Relations always eager-loaded for the job request payload. */
-    private const RELATIONS = ['employee', 'jobType', 'reviewedBy', 'verifiedBy', 'jobFulfillment', 'jobFulfillment.proofs', 'jobFulfillment.providerEmployee'];
+    private const RELATIONS = ['employee', 'reviewedBy', 'verifiedBy', 'jobFulfillment', 'jobFulfillment.proofs', 'jobFulfillment.providerEmployee'];
 
     private function loadResource(JobRequest $jobRequest): JobRequest
     {
@@ -87,7 +86,7 @@ class JobRequestController extends ApiController
                 $query->where(function (Builder $sub) use ($like) {
                     $sub->whereRaw('LOWER(description) LIKE ?', [$like])
                         ->orWhereRaw('LOWER(emp_role) LIKE ?', [$like])
-                        ->orWhereHas('jobType', fn (Builder $q) => $q->whereRaw('LOWER(name) LIKE ?', [$like]))
+                        ->orWhereRaw('LOWER(job_type) LIKE ?', [$like])
                         ->orWhereHas('employee', function (Builder $q) use ($like) {
                             $q->whereRaw('LOWER(f_name) LIKE ?', [$like])
                                 ->orWhereRaw('LOWER(l_name) LIKE ?', [$like]);
@@ -145,14 +144,6 @@ class JobRequestController extends ApiController
         }
     }
 
-    // Get Job Types
-    public function getJobTypes(): JsonResponse
-    {
-        $jobTypes = JobType::all();
-
-        return $this->ok('Get job types fetched successfully.', $jobTypes);
-    }
-
     // Create a Job Request
     public function create(CreateJobRequestRequest $request): JsonResponse
     {
@@ -164,7 +155,7 @@ class JobRequestController extends ApiController
             DB::transaction(function () use ($validated, $employee_id, &$jobRequest) {
                 $jobRequest = JobRequest::create([
                     'employee_id' => $employee_id,
-                    'job_type_id' => $validated['job_type_id'],
+                    'job_type' => $validated['job_type'],
                     'emp_role' => $validated['emp_role'],
                     'description' => $validated['description'],
                     'status' => 'pending',
