@@ -27,8 +27,8 @@ class GeneratePayrollRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'start_date' => ['required', 'date_format:Y-m-d'],
-            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
+            'start_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date', 'before_or_equal:today'],
         ];
     }
 
@@ -38,6 +38,8 @@ class GeneratePayrollRequest extends FormRequest
             'start_date.required' => 'The period start date is required.',
             'end_date.required' => 'The period end date is required.',
             'end_date.after_or_equal' => 'The period end date must be on or after its start date.',
+            'start_date.before_or_equal' => 'The period start date cannot be in the future.',
+            'end_date.before_or_equal' => 'The period end date cannot be in the future.',
         ];
     }
 }

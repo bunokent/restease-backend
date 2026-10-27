@@ -46,6 +46,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
  */
 Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.RoleName::Admin->value])->prefix('cash-advances')->group(function () {
     Route::get('/', [CashAdvanceController::class, 'index']);
+    Route::get('/{id}', [CashAdvanceController::class, 'show']);
 });
 
 /**

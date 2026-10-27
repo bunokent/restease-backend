@@ -149,7 +149,7 @@ class PayrollController extends ApiController
         $month = trim((string) $request->query('month', ''));
         $perPage = (int) $request->query('per_page', 8);
 
-        $query = PayrollPeriod::withCount('payslips')->orderByDesc('start_date');
+        $query = PayrollPeriod::withCount('payslips')->orderByDesc('start_date')->orderByDesc('end_date');
 
         if ($year !== '' && is_numeric($year)) {
             $query->whereYear('start_date', (int) $year);
@@ -382,17 +382,20 @@ class PayrollController extends ApiController
             );
         }
 
-        $rolesWithoutPayRate = [];
+        $rolesWithoutPayRate = $this->rolesWithoutPayRate($start, $end);
+
+        if (! empty($rolesWithoutPayRate)) {
+            $names = collect($rolesWithoutPayRate)->pluck('display_name')->implode(', ');
+            return $this->unprocessableEntity([
+                'message' => "No active pay rate for: {$names}. Please set pay rates before generating payroll.",
+                'errors' => ['pay_rate' => ["No active pay rate for: {$names}. Please set pay rates before generating payroll."]],
+            ]);
+        }
+
         $allPayslips = collect();
 
         try {
             foreach ($this->payrollRoles() as $role) {
-                if (! $this->roleHasPayRate($role, $start, $end)) {
-                    $rolesWithoutPayRate[] = $this->roleSummary($role);
-
-                    continue;
-                }
-
                 $allPayslips = $allPayslips->merge($this->syncDraftPayrolls($role, $period));
             }
         } catch (CustomValidationException $exception) {
@@ -738,8 +741,9 @@ class PayrollController extends ApiController
                     $this->createItemForTask($payslip, $role, $task);
                 }
 
-                $this->applyCashAdvanceDeductions($payslip);
+                $this->recalculateTotals($payslip);
 
+                $this->applyCashAdvanceDeductions($payslip);
                 $this->recalculateTotals($payslip);
             }
 
