@@ -48,6 +48,7 @@ class CashAdvanceController extends ApiController
 
         $items = $paginator->getCollection()->map(function (CashAdvanceRequest $advance) {
             $emp = $advance->employee;
+
             return [
                 'id' => $advance->id,
                 'advance_number' => $advance->advance_number,

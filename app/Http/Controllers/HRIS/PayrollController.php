@@ -13,11 +13,11 @@ use App\Http\Controllers\ApiController;
 use App\Http\Requests\HRIS\GeneratePayrollRequest;
 use App\Http\Requests\HRIS\UpdatePayrollDeductionsRequest;
 use App\Models\BodyRetrievalRecord;
+use App\Models\CashAdvanceRequest;
 use App\Models\ManufacturedCasket;
 use App\Models\PayRate;
 use App\Models\PayrollPeriod;
 use App\Models\PayrollSetting;
-use App\Models\CashAdvanceRequest;
 use App\Models\Payslip;
 use App\Models\PayslipItem;
 use App\Models\Role;
@@ -386,6 +386,7 @@ class PayrollController extends ApiController
 
         if (! empty($rolesWithoutPayRate)) {
             $names = collect($rolesWithoutPayRate)->pluck('display_name')->implode(', ');
+
             return $this->unprocessableEntity([
                 'message' => "No active pay rate for: {$names}. Please set pay rates before generating payroll.",
                 'errors' => ['pay_rate' => ["No active pay rate for: {$names}. Please set pay rates before generating payroll."]],

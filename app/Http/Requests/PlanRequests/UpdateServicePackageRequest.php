@@ -21,7 +21,8 @@ class UpdateServicePackageRequest extends FormRequest
             'available_payment_frequencies' => ['sometimes', 'array', 'min:1'],
             'available_payment_frequencies.*' => ['string', 'in:monthly,quarterly,annually,one_time_payment'],
             'price' => ['sometimes', 'numeric', 'min:0'],
-            'base_price' => ['sometimes', 'numeric', 'min:0', 'lte:price'],
+            'base_price' => ['sometimes', 'numeric', 'min:0'],
+            'discount' => ['sometimes', 'numeric', 'min:0', 'max:100'],
 
             'inclusion_ids' => ['sometimes', 'array'],
             'inclusion_ids.*' => ['integer', 'exists:inclusions,id'],
@@ -33,7 +34,6 @@ class UpdateServicePackageRequest extends FormRequest
         return [
             'casket_id.exists' => 'The selected casket does not exist.',
             'available_payment_frequencies.*.in' => 'Invalid payment frequency.',
-            'base_price.lte' => 'Base price must be less than or equal to price.',
             'inclusion_ids.*.exists' => 'One or more selected inclusions do not exist.',
         ];
     }
