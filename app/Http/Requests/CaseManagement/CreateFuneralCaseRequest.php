@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\CaseManagement;
 
+use App\Models\Casket;
+use App\Models\ClientPackage;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -20,7 +22,7 @@ class CreateFuneralCaseRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         if (! empty($this->input('new_client'))) {
-            $this->replace($this->except('client_package_id'));
+            $this->replace($this->except(['client_package_id', 'casket_id']));
         }
     }
 
@@ -121,6 +123,13 @@ class CreateFuneralCaseRequest extends FormRequest
                 'date',
             ],
 
+            // Casket upgrade — only for an existing package
+            'casket_id' => [
+                'nullable',
+                'integer',
+                'exists:caskets,id',
+            ],
+
             // Beneficiary ID - optional
             'beneficiary_id' => [
                 'nullable',
@@ -147,6 +156,8 @@ class CreateFuneralCaseRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $v): void {
+            $this->validateCasketUpgrade($v);
+
             if ($this->filled('body_retrieval_record_id')) {
                 return;
             }
@@ -163,6 +174,48 @@ class CreateFuneralCaseRequest extends FormRequest
                 }
             }
         });
+    }
+
+    /**
+     * An upgrade may only replace the package's current casket with a more
+     * expensive one — the client is paying the difference.
+     */
+    private function validateCasketUpgrade(Validator $v): void
+    {
+        if (! $this->filled('casket_id')) {
+            return;
+        }
+
+        if ($this->filled('new_package')) {
+            $v->errors()->add(
+                'casket_id',
+                'A casket upgrade only applies when an existing package is used.'
+            );
+
+            return;
+        }
+
+        if (! $this->filled('client_package_id')) {
+            return;
+        }
+
+        $package = ClientPackage::with(['casket', 'servicePackage.casket'])
+            ->find($this->input('client_package_id'));
+
+        $newCasket = Casket::find($this->input('casket_id'));
+
+        if (! $package || ! $newCasket) {
+            return;
+        }
+
+        $currentCasket = $package->casket ?? $package->servicePackage?->casket;
+
+        if ($currentCasket && (float) $newCasket->price <= (float) $currentCasket->price) {
+            $v->errors()->add(
+                'casket_id',
+                'The upgraded casket must be more expensive than the casket included in the package.'
+            );
+        }
     }
 
     public function messages(): array
@@ -228,6 +281,10 @@ class CreateFuneralCaseRequest extends FormRequest
 
             'new_package.service_start_date.required_with' => 'The service start date is required.',
             'new_package.service_start_date.date' => 'The service start date must be a valid date.',
+
+            /* ---------- Casket Upgrade ---------- */
+            'casket_id.integer' => 'The selected casket is invalid.',
+            'casket_id.exists' => 'The selected casket does not exist.',
 
             /* ---------- Funeral Case ---------- */
             'address.required' => 'The address is required.',

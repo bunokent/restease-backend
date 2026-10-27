@@ -14,6 +14,10 @@ class CasketOptionResource extends JsonResource
         return [
             'value' => $this->id,
             'label' => $this->type.' ('.$this->color.', '.$this->size.') - ₱'.number_format((float) $this->price, 2),
+            'type' => $this->type,
+            'color' => $this->color,
+            'size' => $this->size,
+            'price' => (float) $this->price,
         ];
     }
 }

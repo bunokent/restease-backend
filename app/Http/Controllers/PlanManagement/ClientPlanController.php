@@ -1110,6 +1110,29 @@ class ClientPlanController extends ApiController
         }
     }
 
+    /**
+     * Re-price a package detail and keep its payment plan in step.
+     *
+     * Used when the total changes without the package itself being edited —
+     * e.g. a casket upgrade while filing a funeral case. Paid invoices are
+     * preserved; the unpaid schedule follows the new total.
+     */
+    public static function applyDetailTotal(ClientPackageDetail $detail, float $totalAmount): void
+    {
+        $controller = new self;
+
+        $detail->total_amount = round($totalAmount, 2);
+        $detail->payment_amount = $controller->calculateAmountPerPayment(
+            $detail->total_amount,
+            $detail->payment_frequency,
+            $detail->installment_term === null ? null : (int) $detail->installment_term
+        );
+        $detail->save();
+
+        $controller->regenerateInvoicesForDetail($detail);
+        self::updatePaymentStatus($detail);
+    }
+
     public function getPaymentInvoices(int $clientPackageDetailId): JsonResponse
     {
         try {

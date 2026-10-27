@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'client_id',
     'service_package_id',
+    'casket_id',
     'quantity',
     'status',
     'transferred_to_package_id',
@@ -30,6 +31,15 @@ class ClientPackage extends Model
     public function servicePackage(): BelongsTo
     {
         return $this->belongsTo(ServicePackage::class);
+    }
+
+    /**
+     * The upgraded casket, when the package no longer carries the one that
+     * is included in the service package.
+     */
+    public function casket(): BelongsTo
+    {
+        return $this->belongsTo(Casket::class);
     }
 
     public function clientPackageDetails(): HasMany

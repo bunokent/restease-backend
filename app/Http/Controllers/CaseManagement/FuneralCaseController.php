@@ -17,6 +17,7 @@ use App\Http\Resources\FuneralCaseResource;
 use App\Http\Resources\WakeScheduleResource;
 use App\Models\Beneficiary;
 use App\Models\BodyRetrievalRecord;
+use App\Models\Casket;
 use App\Models\Chapel;
 use App\Models\Client;
 use App\Models\ClientPackage;
@@ -62,6 +63,7 @@ class FuneralCaseController extends ApiController
                 ...self::BODY_RETRIEVAL_RELATIONS,
                 'clientPackage.servicePackage.inclusions',
                 'clientPackage.servicePackage.casket',
+                'clientPackage.casket',
                 'clientPackage.clientPackageDetails.beneficiary',
                 'clientPackage.clientPackageDetails.paymentInvoices',
             ]);
@@ -220,6 +222,7 @@ class FuneralCaseController extends ApiController
             'chapel',
             'clientPackage.servicePackage.inclusions',
             'clientPackage.servicePackage.casket',
+            'clientPackage.casket',
             'clientPackage.clientPackageDetails.beneficiary',
             'clientPackage.clientPackageDetails.paymentInvoices',
         ]);
@@ -338,6 +341,14 @@ class FuneralCaseController extends ApiController
                 }
 
                 /* ----------------------------------------------------------
+                 * 2b. Casket upgrade — the package's casket may be swapped
+                 *     for a more expensive one while the case is filed.
+                 * ---------------------------------------------------------- */
+                if (! empty($data['casket_id']) && empty($data['new_package'])) {
+                    $this->applyCasketUpgrade($clientPackage, (int) $data['casket_id']);
+                }
+
+                /* ----------------------------------------------------------
                  * 3. Resolve the beneficiary — optional, but it has to
                  *    belong to the package the case is filed on.
                  * ---------------------------------------------------------- */
@@ -425,6 +436,7 @@ class FuneralCaseController extends ApiController
                 $funeralCase->load([
                     'deceasedProfile.client',
                     ...self::BODY_RETRIEVAL_RELATIONS,
+                    'clientPackage.casket',
                     'clientPackage.servicePackage',
                 ]);
 
@@ -441,6 +453,45 @@ class FuneralCaseController extends ApiController
             throw $e;
         } catch (Throwable $e) {
             return $this->internalServerError('Failed to create funeral case: '.$e->getMessage());
+        }
+    }
+
+    /* ================================================================
+     * Helper — upgrade the casket carried by an existing package.
+     *
+     * The service package price already includes its casket, so the
+     * upgraded casket replaces that value: the old casket's price comes
+     * off each detail total and the new casket's price goes on.
+     * ================================================================ */
+    private function applyCasketUpgrade(ClientPackage $clientPackage, int $casketId): void
+    {
+        $clientPackage->loadMissing([
+            'casket',
+            'servicePackage.casket',
+            'clientPackageDetails',
+        ]);
+
+        $newCasket = Casket::findOrFail($casketId);
+
+        $currentCasket = $clientPackage->casket ?? $clientPackage->servicePackage?->casket;
+        $currentPrice = (float) ($currentCasket?->price ?? 0);
+        $newPrice = (float) $newCasket->price;
+
+        if ($newPrice <= $currentPrice) {
+            throw ValidationException::withMessages([
+                'casket_id' => 'The upgraded casket must be more expensive than the casket included in the package.',
+            ]);
+        }
+
+        $clientPackage->update(['casket_id' => $newCasket->id]);
+
+        $packagePrice = (float) ($clientPackage->servicePackage?->price ?? 0);
+
+        foreach ($clientPackage->clientPackageDetails as $detail) {
+            // total = service package price − old casket value + upgraded casket value
+            $newTotal = $packagePrice - $currentPrice + $newPrice;
+
+            ClientPlanController::applyDetailTotal($detail, $newTotal);
         }
     }
 
@@ -768,6 +819,7 @@ class FuneralCaseController extends ApiController
                         ...self::BODY_RETRIEVAL_RELATIONS,
                         'clientPackage.servicePackage.inclusions',
                         'clientPackage.servicePackage.casket',
+                        'clientPackage.casket',
                         'clientPackage.clientPackageDetails.beneficiaries',
                         'clientPackage.clientPackageDetails.paymentInvoices',
                     ])
