@@ -193,6 +193,7 @@ class CashAdvanceRequestController extends CashRequestController
             DB::transaction(function () use ($advance, $data) {
                 $advance->update([
                     'status' => 'form_generated',
+                    'payment_status' => 'ongoing',
                     'actual_released_amount' => $data['actual_released_amount'],
                     'released_at' => $data['released_at'],
                     'actual_payment_method' => $data['actual_payment_method'],

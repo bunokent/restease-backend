@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\RoleName;
+use App\Http\Controllers\HRIS\CashAdvanceController;
 use App\Http\Controllers\HRIS\EmployeeController;
 use App\Http\Controllers\HRIS\EmployeeRoleController;
 use App\Http\Controllers\HRIS\PayRateController;
@@ -41,6 +42,13 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
 });
 
 /**
+ * ★─────── CASH ADVANCES (HR) ───────★
+ */
+Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.RoleName::Admin->value])->prefix('cash-advances')->group(function () {
+    Route::get('/', [CashAdvanceController::class, 'index']);
+});
+
+/**
  * ★─────── WEEKLY PAYROLL (Task-based Payroll) ───────★
  */
 Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.RoleName::Admin->value])->prefix('payrolls')->group(function () {
@@ -48,6 +56,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
     Route::get('/periods', [PayrollController::class, 'periods']);
     Route::get('/periods/{id}', [PayrollController::class, 'showPeriod']);
     Route::patch('/periods/{id}', [PayrollController::class, 'updatePeriod']);
+    Route::patch('/periods/{id}/close', [PayrollController::class, 'closePeriod']);
     Route::post('/period/{id}', [PayrollController::class, 'refresh']);
     Route::get('/history', [PayrollController::class, 'history']);
     Route::get('/{id}', [PayrollController::class, 'show']);

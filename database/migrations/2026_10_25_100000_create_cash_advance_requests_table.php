@@ -64,10 +64,12 @@ return new class extends Migration
             $table->foreignUuid('completed_by')->nullable()
                 ->constrained('employees')->nullOnDelete();
 
+            $table->enum('payment_status', ['ongoing', 'paid'])->nullable();
             $table->text('remarks')->nullable();
             $table->timestamps();
 
             $table->index('status');
+            $table->index('payment_status');
             $table->index('employee_id');
         });
     }
