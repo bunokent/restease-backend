@@ -36,17 +36,29 @@ class ChapelController extends ApiController
             ]);
         }
 
+        $startDate = Carbon::parse($start)->startOfDay();
+        $endDate = Carbon::parse($end)->startOfDay();
+
+        // Check for overlapping reservations with a 1-day buffer after the previous schedule ends.
+        // If a previous schedule ends on day E, day E+1 is blocked, so the next can start on E+2.
         $overlap = FuneralCase::query()
             ->where('chapel_id', $chapel->id)
             ->whereNotNull('wake_start_date')
-            ->whereDate('wake_start_date', '<=', $end)
-            ->whereRaw('COALESCE(interment_date, wake_start_date) >= ?', [$start])
+            ->where(function ($query) use ($startDate, $endDate) {
+                $query->whereRaw(
+                    "(COALESCE(interment_date, wake_start_date) + INTERVAL '1 day') >= ?::date",
+                    [$startDate->toDateString()]
+                )->whereRaw(
+                    "(?::date + INTERVAL '1 day') >= wake_start_date",
+                    [$endDate->toDateString()]
+                );
+            })
             ->when($excludeCaseId, fn ($query) => $query->where('id', '!=', $excludeCaseId))
             ->exists();
 
         if ($overlap) {
             throw ValidationException::withMessages([
-                'chapel_id' => 'The selected chapel is already reserved for those dates.',
+                'chapel_id' => 'The selected chapel is already reserved for those dates. There must be at least 1 day buffer after the previous schedule ends.',
             ]);
         }
     }
@@ -169,11 +181,16 @@ class ChapelController extends ApiController
                 ->whereDoesntHave('funeralCases', function ($query) use ($start, $end, $excludeCaseId) {
                     $query
                         ->whereNotNull('wake_start_date')
-                        ->whereDate('wake_start_date', '<=', $end)
-                        ->whereRaw(
-                            'COALESCE(interment_date, wake_start_date) >= ?',
-                            [$start]
-                        );
+                        ->where(function ($q) use ($start, $end) {
+                            // Overlap check with a 1-day buffer on both sides.
+                            $q->whereRaw(
+                                "(COALESCE(interment_date, wake_start_date) + INTERVAL '1 day') >= ?::date",
+                                [$start]
+                            )->whereRaw(
+                                "(?::date + INTERVAL '1 day') >= wake_start_date",
+                                [$end]
+                            );
+                        });
 
                     if ($excludeCaseId) {
                         $query->where('id', '!=', $excludeCaseId);
@@ -188,6 +205,42 @@ class ChapelController extends ApiController
 
         } catch (Throwable $error) {
             return $this->internalServerError('Failed to retrieve available chapels: '.$error->getMessage());
+        }
+    }
+
+    public function getChapelSchedules(string $id): JsonResponse
+    {
+        try {
+            $chapel = Chapel::findOrFail($id);
+
+            $schedules = FuneralCase::with(['deceasedProfile.client'])
+                ->where('chapel_id', $chapel->id)
+                ->whereNotNull('wake_start_date')
+                ->orderBy('wake_start_date', 'asc')
+                ->orderBy('interment_date', 'asc')
+                ->get()
+                ->map(function ($case) {
+                    return [
+                        'id' => $case->id,
+                        'case_number' => $case->case_number,
+                        'status' => $case->status,
+                        'wake_start_date' => $case->wake_start_date,
+                        'interment_date' => $case->interment_date,
+                        'interment_time' => $case->interment_time,
+                        'interment_place' => $case->interment_place,
+                        'deceased' => $case->deceasedProfile ? [
+                            'first_name' => $case->deceasedProfile->f_name,
+                            'last_name' => $case->deceasedProfile->l_name,
+                        ] : null,
+                    ];
+                });
+
+            return $this->ok('Chapel schedules retrieved successfully', [
+                'chapel' => new ChapelResource($chapel),
+                'schedules' => $schedules,
+            ]);
+        } catch (Throwable $error) {
+            return $this->dump($error->getMessage());
         }
     }
 }
