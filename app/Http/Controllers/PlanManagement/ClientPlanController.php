@@ -19,6 +19,7 @@ use App\Http\Resources\ClientResource;
 use App\Http\Resources\PaymentInvoiceResource;
 use App\Http\Resources\ServicePackageResource;
 use App\Models\Beneficiary;
+use App\Models\Casket;
 use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\ClientPackageDetail;
@@ -568,21 +569,64 @@ class ClientPlanController extends ApiController
 
         try {
             $clientPackage = DB::transaction(function () use ($packageId, $packageData) {
-                $clientPackage = ClientPackage::with(['client', 'servicePackage', 'clientPackageDetails.beneficiary'])
+                $clientPackage = ClientPackage::with(['client', 'casket', 'servicePackage', 'clientPackageDetails.beneficiary'])
                     ->find($packageId);
 
                 if (! $clientPackage) {
                     return $this->dump('Client package not found');
                 }
 
+                // Did the service package actually change? The edit form
+                // always sends the field, so compare against the current
+                // value instead of merely checking that it is present.
+                $servicePackageChanged = isset($packageData['service_package_id'])
+                    && (int) $packageData['service_package_id'] !== (int) $clientPackage->service_package_id;
+
                 // Update client package fields
-                if (isset($packageData['service_package_id'])) {
+                if ($servicePackageChanged) {
                     $clientPackage->service_package_id = $packageData['service_package_id'];
                 }
                 if (isset($packageData['package_status'])) {
                     $clientPackage->status = $packageData['package_status'];
                 }
                 $clientPackage->save();
+
+                // Casket upgrade — swap the package's casket for a more
+                // expensive one and re-price the detail total:
+                // service package price − old casket value + new casket value.
+                $casketDelta = 0.0;
+                $requestedCasketId = isset($packageData['casket_id'])
+                    ? (int) $packageData['casket_id']
+                    : null;
+
+                if ($requestedCasketId !== null) {
+                    if ($requestedCasketId !== (int) ($clientPackage->casket_id ?? 0)) {
+                        // The base price is the (possibly new) service package,
+                        // so the replaced casket is its included one when the
+                        // package itself changes; otherwise whatever this
+                        // client package currently carries.
+                        $effectiveServicePackage = $servicePackageChanged
+                            ? ServicePackage::with('casket')->find($clientPackage->service_package_id)
+                            : $clientPackage->servicePackage;
+
+                        $newCasket = Casket::find($requestedCasketId);
+                        $currentCasket = $servicePackageChanged
+                            ? $effectiveServicePackage?->casket
+                            : ($clientPackage->casket ?? $effectiveServicePackage?->casket);
+
+                        if (
+                            $newCasket &&
+                            (! $currentCasket || (float) $newCasket->price > (float) $currentCasket->price)
+                        ) {
+                            $casketDelta = (float) $newCasket->price - (float) ($currentCasket?->price ?? 0);
+                            $clientPackage->update(['casket_id' => $newCasket->id]);
+                        }
+                    }
+                } elseif ($servicePackageChanged && $clientPackage->casket_id) {
+                    // Moving to a new service package drops the old upgrade —
+                    // the new package carries its own included casket.
+                    $clientPackage->update(['casket_id' => null]);
+                }
 
                 // Update package detail
                 $packageDetail = $clientPackage->clientPackageDetails()->first();
@@ -608,10 +652,17 @@ class ClientPlanController extends ApiController
                     }
 
                     // Recalculate total amount if the service package changed
-                    if (isset($packageData['service_package_id'])) {
+                    if ($servicePackageChanged) {
                         $servicePackage = ServicePackage::find($clientPackage->service_package_id);
                         $totalAmount = $servicePackage->price;
                         $packageDetail->total_amount = $totalAmount;
+                        $needsRecalculation = true;
+                    }
+
+                    // Re-price the detail total after a casket upgrade:
+                    // service package price − old casket value + new casket value.
+                    if ($casketDelta !== 0.0) {
+                        $packageDetail->total_amount = (float) $packageDetail->total_amount + $casketDelta;
                         $needsRecalculation = true;
                     }
 
@@ -654,6 +705,7 @@ class ClientPlanController extends ApiController
             // Load relationships for response
             $clientPackage->load([
                 'client',
+                'casket',
                 'servicePackage.inclusions',
                 'clientPackageDetails.beneficiary',
                 'clientPackageDetails.paymentInvoices',

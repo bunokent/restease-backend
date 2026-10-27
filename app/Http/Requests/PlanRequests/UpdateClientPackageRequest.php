@@ -2,9 +2,13 @@
 
 namespace App\Http\Requests\PlanRequests;
 
+use App\Models\Casket;
+use App\Models\ClientPackage;
+use App\Models\ServicePackage;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class UpdateClientPackageRequest extends FormRequest
 {
@@ -26,6 +30,8 @@ class UpdateClientPackageRequest extends FormRequest
         return [
             // Package fields
             'service_package_id' => ['sometimes', 'required', 'exists:service_packages,id'],
+            // Casket upgrade — only for a higher-value casket than the one included
+            'casket_id' => ['nullable', 'integer', 'exists:caskets,id'],
             'installment_term' => ['nullable', 'integer', 'min:1'],
             'payment_frequency' => [
                 'sometimes',
@@ -44,6 +50,61 @@ class UpdateClientPackageRequest extends FormRequest
     }
 
     /**
+     * A casket upgrade must replace the package's current casket with a more
+     * expensive one — the client pays the difference.
+     */
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $v): void {
+            $this->validateCasketUpgrade($v);
+        });
+    }
+
+    /**
+     * The upgraded casket must be pricier than the package's current casket
+     * (the one carried on the client package, falling back to the service
+     * package's included casket).
+     */
+    private function validateCasketUpgrade(Validator $v): void
+    {
+        if (! $this->filled('casket_id')) {
+            return;
+        }
+
+        $package = ClientPackage::with(['casket', 'servicePackage.casket'])
+            ->find($this->route('id'));
+
+        $newCasket = Casket::find($this->input('casket_id'));
+
+        if (! $package || ! $newCasket) {
+            return;
+        }
+
+        // Did the service package actually change? The edit form always
+        // sends the field, so compare against the current value.
+        $servicePackageChanged = $this->filled('service_package_id')
+            && (int) $this->input('service_package_id') !== (int) $package->service_package_id;
+
+        // The base price is the (possibly new) service package, so the casket
+        // being replaced is its included one when the package itself changes;
+        // otherwise whatever this client package currently carries.
+        $effectiveServicePackage = $servicePackageChanged
+            ? ServicePackage::with('casket')->find($this->input('service_package_id'))
+            : $package->servicePackage;
+
+        $currentCasket = $servicePackageChanged
+            ? $effectiveServicePackage?->casket
+            : ($package->casket ?? $effectiveServicePackage?->casket);
+
+        if ($currentCasket && (float) $newCasket->price <= (float) $currentCasket->price) {
+            $v->errors()->add(
+                'casket_id',
+                'The upgraded casket must be more expensive than the casket included in the package.'
+            );
+        }
+    }
+
+    /**
      * Get custom messages for validator errors.
      */
     public function messages(): array
@@ -52,6 +113,9 @@ class UpdateClientPackageRequest extends FormRequest
             'beneficiary.beneficiary_birthdate.before' => 'Beneficiary birthdate must be before today.',
             'payment_end_date.after' => 'Payment end date must be after payment start date.',
             'service_end_date.after' => 'Service end date must be after service start date.',
+
+            'casket_id.integer' => 'The selected casket is invalid.',
+            'casket_id.exists' => 'The selected casket does not exist.',
         ];
     }
 }
