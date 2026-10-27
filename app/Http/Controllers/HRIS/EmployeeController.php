@@ -44,16 +44,7 @@ class EmployeeController extends ApiController
         $roleId = EmployeeRoleFilter::roleId($request);
 
         $base = Employee::query();
-        if ($user->hasRoleName(RoleName::HRPersonnel->value)) {
-            $base->whereHas('user', function ($builder) {
-                $builder->whereDoesntHave('roles', function ($roleBuilder) {
-                    $roleBuilder->whereIn('name', [
-                        RoleName::Admin->value,
-                        RoleName::HRPersonnel->value,
-                    ]);
-                });
-            });
-        }
+        EmployeeRoleFilter::applyVisibility($base, $user);
 
         // ── Stats ─────────────────────────────────────────────────────────
         $stats = [

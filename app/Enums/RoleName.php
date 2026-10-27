@@ -11,6 +11,7 @@ enum RoleName: string
     case Carpenter = 'carpenter';
     case Painter = 'painter';
     case Designer = 'designer';
+    case Embalmer = 'embalmer';
     case Driver = 'driver';
     case Rider = 'rider';
     case Client = 'client';
@@ -25,6 +26,7 @@ enum RoleName: string
             self::Carpenter => 'Carpenter',
             self::Painter => 'Painter',
             self::Designer => 'Designer',
+            self::Embalmer => 'Embalmer',
             self::Driver => 'Driver',
             self::Rider => 'Rider',
             self::Client => 'Client',

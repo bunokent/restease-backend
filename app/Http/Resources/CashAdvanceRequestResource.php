@@ -31,6 +31,7 @@ class CashAdvanceRequestResource extends JsonResource
             'awaiting_signature_at' => $this->awaiting_signature_at,
             'signed_at' => $this->signed_at,
             'completed_at' => $this->completed_at,
+            'payment_status' => $this->payment_status,
             'remarks' => $this->remarks,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

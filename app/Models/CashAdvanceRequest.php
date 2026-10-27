@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 #[Fillable([
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
     'required_date',
     'payment_method',
     'status',
+    'payment_status',
     'reviewed_at',
     'rejection_reason',
     'return_reason',
@@ -62,6 +64,13 @@ class CashAdvanceRequest extends Model
         return $this->morphMany(CashRequestUpdate::class, 'requestable')
             ->orderBy('created_at')
             ->orderBy('id');
+    }
+
+    public function payslips(): BelongsToMany
+    {
+        return $this->belongsToMany(Payslip::class, 'cash_advance_payslip', 'cash_advance_request_id', 'payslip_id')
+            ->withPivot('amount')
+            ->withTimestamps();
     }
 
     protected function casts(): array

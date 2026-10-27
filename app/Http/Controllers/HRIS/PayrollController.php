@@ -17,6 +17,7 @@ use App\Models\ManufacturedCasket;
 use App\Models\PayRate;
 use App\Models\PayrollPeriod;
 use App\Models\PayrollSetting;
+use App\Models\CashAdvanceRequest;
 use App\Models\Payslip;
 use App\Models\PayslipItem;
 use App\Models\Role;
@@ -148,7 +149,7 @@ class PayrollController extends ApiController
         $month = trim((string) $request->query('month', ''));
         $perPage = (int) $request->query('per_page', 8);
 
-        $query = PayrollPeriod::withCount('payslips')->orderByDesc('start_date');
+        $query = PayrollPeriod::withCount('payslips')->orderByDesc('start_date')->orderByDesc('end_date');
 
         if ($year !== '' && is_numeric($year)) {
             $query->whereYear('start_date', (int) $year);
@@ -381,17 +382,20 @@ class PayrollController extends ApiController
             );
         }
 
-        $rolesWithoutPayRate = [];
+        $rolesWithoutPayRate = $this->rolesWithoutPayRate($start, $end);
+
+        if (! empty($rolesWithoutPayRate)) {
+            $names = collect($rolesWithoutPayRate)->pluck('display_name')->implode(', ');
+            return $this->unprocessableEntity([
+                'message' => "No active pay rate for: {$names}. Please set pay rates before generating payroll.",
+                'errors' => ['pay_rate' => ["No active pay rate for: {$names}. Please set pay rates before generating payroll."]],
+            ]);
+        }
+
         $allPayslips = collect();
 
         try {
             foreach ($this->payrollRoles() as $role) {
-                if (! $this->roleHasPayRate($role, $start, $end)) {
-                    $rolesWithoutPayRate[] = $this->roleSummary($role);
-
-                    continue;
-                }
-
                 $allPayslips = $allPayslips->merge($this->syncDraftPayrolls($role, $period));
             }
         } catch (CustomValidationException $exception) {
@@ -600,7 +604,7 @@ class PayrollController extends ApiController
             $payslip->date_paid = $validated['date_paid'] ?? now()->toDateString();
             $payslip->save();
 
-            $this->closePeriodIfSettled($payslip->payrollPeriod);
+            // Do not auto-close period; closing is manual via closePeriod action
         });
 
         return $this->ok('Payslip marked as paid.', $payslip->fresh()->load(self::PAYSLIP_RELATIONS));
@@ -658,25 +662,49 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Close a payslip period once every payslip in it is settled (paid or void).
+     * Close a payslip period manually.
      */
-    private function closePeriodIfSettled(?PayrollPeriod $period): void
+    public function closePeriod(string $id): JsonResponse
     {
-        if ($period === null || $period->status === PayrollPeriodStatus::Closed->value) {
-            return;
+        if (! $this->canManagePayroll()) {
+            return $this->unauthorized();
         }
 
-        $pending = Payslip::where('payroll_period_id', $period->id)
-            ->whereNotIn('status', [PayrollStatus::Paid->value, PayrollStatus::Void->value])
-            ->exists();
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid period ID');
+        }
 
-        if ($pending) {
-            return;
+        $period = PayrollPeriod::find($id);
+
+        if (! $period) {
+            return $this->notFound('Payroll period not found.');
+        }
+
+        if ($period->status === PayrollPeriodStatus::Closed->value) {
+            return $this->badRequest('Payroll period is already closed.');
+        }
+
+        $unpaidPayslips = Payslip::query()
+            ->where('payroll_period_id', $period->id)
+            ->whereNotIn('status', [
+                PayrollStatus::Paid->value,
+                PayrollStatus::Void->value,
+            ])
+            ->count();
+
+        if ($unpaidPayslips > 0) {
+            return $this->badRequest(
+                $unpaidPayslips === 1
+                    ? 'Cannot close this payroll period: 1 payslip has not been paid yet.'
+                    : "Cannot close this payroll period: {$unpaidPayslips} payslips have not been paid yet."
+            );
         }
 
         $period->status = PayrollPeriodStatus::Closed->value;
         $period->closed_at = now();
         $period->save();
+
+        return $this->ok('Payroll period closed successfully.', $period);
     }
 
     /**
@@ -729,6 +757,9 @@ class PayrollController extends ApiController
                     $this->createItemForTask($payslip, $role, $task);
                 }
 
+                $this->recalculateTotals($payslip);
+
+                $this->applyCashAdvanceDeductions($payslip);
                 $this->recalculateTotals($payslip);
             }
 
@@ -982,6 +1013,86 @@ class PayrollController extends ApiController
         $payslip->gross_amount = round((float) $items->sum('amount'), 2);
 
         $this->recalculateAdjustments($payslip);
+    }
+
+    private function applyCashAdvanceDeductions(Payslip $payslip): void
+    {
+        $payslip->loadMissing('employee');
+
+        if (! $payslip->employee_id) {
+            return;
+        }
+
+        $advances = CashAdvanceRequest::query()
+            ->where('employee_id', $payslip->employee_id)
+            ->where('payment_status', 'ongoing')
+            ->whereNotNull('actual_released_amount')
+            ->orderBy('created_at')
+            ->get();
+
+        if ($advances->isEmpty()) {
+            return;
+        }
+
+        foreach ($advances as $advance) {
+            $alreadyApplied = $payslip->cashAdvanceRequests()
+                ->wherePivot('cash_advance_request_id', $advance->id)
+                ->exists();
+
+            if ($alreadyApplied) {
+                continue;
+            }
+
+            $balance = (float) $advance->actual_released_amount;
+            $pivot = $payslip->cashAdvanceRequests()
+                ->newPivotQuery()
+                ->where('cash_advance_request_id', $advance->id)
+                ->sum('amount');
+
+            $remaining = $balance - (float) $pivot;
+            if ($remaining <= 0) {
+                continue;
+            }
+
+            $availableBefore = round((float) $payslip->gross_amount - (float) $payslip->total_deductions, 2);
+            if ($availableBefore <= 0) {
+                continue;
+            }
+
+            $deduct = min($remaining, $availableBefore);
+            if ($deduct <= 0) {
+                continue;
+            }
+
+            $payslip->cashAdvanceRequests()->attach($advance->id, ['amount' => round($deduct, 2)]);
+
+            $payslip->deductions()->create([
+                'name' => 'Cash Advance - '.$advance->advance_number,
+                'amount' => round($deduct, 2),
+            ]);
+        }
+
+        $this->settleFullyPaidAdvances($payslip->employee_id);
+    }
+
+    private function settleFullyPaidAdvances(string $employeeId): void
+    {
+        $advances = CashAdvanceRequest::query()
+            ->where('employee_id', $employeeId)
+            ->where('payment_status', 'ongoing')
+            ->whereNotNull('actual_released_amount')
+            ->get();
+
+        foreach ($advances as $advance) {
+            $totalPaid = DB::table('cash_advance_payslip')
+                ->where('cash_advance_request_id', $advance->id)
+                ->sum('amount');
+
+            if ((float) $totalPaid >= round((float) $advance->actual_released_amount, 2) - 0.00001) {
+                $advance->payment_status = 'paid';
+                $advance->save();
+            }
+        }
     }
 
     /**

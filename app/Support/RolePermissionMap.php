@@ -7,6 +7,7 @@ use App\Enums\CarpenterPermission;
 use App\Enums\ClientPermission;
 use App\Enums\DesignerPermission;
 use App\Enums\DriverPermission;
+use App\Enums\EmbalmerPermission;
 use App\Enums\FrontdeskPermission;
 use App\Enums\HRPersonnelPermission;
 use App\Enums\PainterPermission;
@@ -46,6 +47,10 @@ class RolePermissionMap
             RoleName::Designer->value => array_map(
                 fn ($p) => $p->value,
                 DesignerPermission::cases()
+            ),
+            RoleName::Embalmer->value => array_map(
+                fn ($p) => $p->value,
+                EmbalmerPermission::cases()
             ),
             RoleName::Driver->value => array_map(
                 fn ($p) => $p->value,

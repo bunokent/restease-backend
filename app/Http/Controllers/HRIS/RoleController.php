@@ -25,13 +25,17 @@ class RoleController extends ApiController
      */
     public function showRoleWithPermissions(): JsonResponse
     {
-        $query = Role::with('permissions');
+        $query = Role::with('permissions')->whereNotIn('name', [
+            RoleName::Admin->value,
+            RoleName::Client->value,
+        ]);
+
         if (Auth::user()->hasRoleName(RoleName::HRPersonnel->value)) {
             $query->whereNotIn('name', [
-                RoleName::Admin->value,
                 RoleName::HRPersonnel->value,
             ]);
         }
+
         $roles = $query->get();
 
         return $this->ok(
