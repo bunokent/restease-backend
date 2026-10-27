@@ -47,15 +47,44 @@ class EmployeeRoleFilter
     }
 
     /**
+     * Hide accounts that do not belong to the HRIS directory.
+     *
+     * Admin and client accounts are never managed through the HRIS employee
+     * lists, regardless of whether an admin or an HR user is viewing them. HR
+     * personnel also never see other HR accounts.
+     */
+    public static function applyVisibility(Builder $query, User $user): Builder
+    {
+        $excludedRoles = [
+            RoleName::Admin->value,
+            RoleName::Client->value,
+        ];
+
+        if ($user->hasRoleName(RoleName::HRPersonnel->value)) {
+            $excludedRoles[] = RoleName::HRPersonnel->value;
+        }
+
+        return $query->whereHas('user', function ($builder) use ($excludedRoles) {
+            $builder->whereDoesntHave('roles', function ($roleQuery) use ($excludedRoles) {
+                $roleQuery->whereIn('name', $excludedRoles);
+            });
+        });
+    }
+
+    /**
      * The roles the given user is allowed to filter by.
      */
     public static function options(User $user): Collection
     {
-        $query = Role::query()->orderBy('display_name');
+        $query = Role::query()
+            ->whereNotIn('name', [
+                RoleName::Admin->value,
+                RoleName::Client->value,
+            ])
+            ->orderBy('display_name');
 
         if ($user->hasRoleName(RoleName::HRPersonnel->value)) {
             $query->whereNotIn('name', [
-                RoleName::Admin->value,
                 RoleName::HRPersonnel->value,
             ]);
         }
