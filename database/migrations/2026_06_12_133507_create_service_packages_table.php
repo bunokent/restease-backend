@@ -20,6 +20,7 @@ return new class extends Migration
             $table->json('available_payment_frequencies');
             $table->float('price');
             $table->float('base_price');
+            $table->float('discount')->default(0)->after('base_price');
             $table->timestamp('created_at')->useCurrent();
         });
 

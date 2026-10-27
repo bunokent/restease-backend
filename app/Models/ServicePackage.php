@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'available_payment_frequencies',
     'price',
     'base_price',
+    'discount',
 ])]
 
 class ServicePackage extends Model
@@ -26,6 +27,7 @@ class ServicePackage extends Model
         'available_payment_frequencies' => 'array',
         'price' => 'float',
         'base_price' => 'float',
+        'discount' => 'float',
     ];
 
     public function casket(): BelongsTo
