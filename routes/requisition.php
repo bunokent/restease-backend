@@ -35,7 +35,6 @@ Route::prefix('item-request')->group(function () {
  * (approval, disapproval and fulfillment) is restricted to the admin role.
  */
 Route::prefix('job-request')->group(function () {
-    Route::get('/types', [JobRequestController::class, 'getJobTypes']);
     Route::get('/{userId}', [JobRequestController::class, 'index']);
 
     Route::post('/create', [JobRequestController::class, 'create']);

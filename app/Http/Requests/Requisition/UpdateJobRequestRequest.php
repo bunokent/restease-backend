@@ -15,7 +15,7 @@ class UpdateJobRequestRequest extends FormRequest
     {
         return [
             'employee_id' => ['sometimes', 'uuid', 'exists:employees,id'],
-            'job_type_id' => ['sometimes', 'integer', 'exists:job_types,id'],
+            'job_type' => ['sometimes', 'string', 'max:255'],
             'description' => ['sometimes', 'string', 'max:1000'],
             'emp_role' => ['sometimes', 'string', 'max:255'],
             // Status transitions are owned by the dedicated workflow endpoints
@@ -31,7 +31,7 @@ class UpdateJobRequestRequest extends FormRequest
         return [
             'employee_id.uuid' => 'The employee ID must be a valid UUID.',
             'employee_id.exists' => 'The selected employee does not exist.',
-            'job_type_id.exists' => 'The selected job type does not exist.',
+            'job_type.string' => 'The job type must be a valid text.',
             'description.max' => 'The description may not be greater than 1000 characters.',
             'status.prohibited' => 'The status cannot be changed from this endpoint.',
             'needed_at.date' => 'The urgency must be a valid date.',
