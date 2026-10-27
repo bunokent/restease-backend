@@ -263,9 +263,11 @@ class BodyRetrievalController extends ApiController
      * Two paths:
      *  - a brand new deceased profile is created from the submitted details;
      *  - when `deceased_profile_id` is given, the retrieval is linked to an
-     *    existing profile that already sits behind a funeral case.
+     *    existing profile that already sits behind a funeral case; the
+     *    profile's latest case is pointed at the new retrieval record so the
+     *    link is recorded on both sides.
      *
-     * No funeral case or service-package processing happens here.
+     * No service-package processing happens here.
      */
     public function store(StoreBodyRetrievalRequest $request): JsonResponse
     {
@@ -297,6 +299,17 @@ class BodyRetrievalController extends ApiController
                 ]);
 
                 $record->load(['deceasedProfile', 'driver', 'createdBy']);
+
+                /* When the retrieval is linked to an existing deceased profile
+                 * that already sits behind a funeral case, point that case at
+                 * the new retrieval record so the link is explicit on the case
+                 * side too (funeral_cases.body_retrieval_record_id). */
+                if (! empty($data['deceased_profile_id'])) {
+                    $case = $profile->funeralCases()->orderByDesc('created_at')->first();
+                    if ($case && $case->body_retrieval_record_id === null) {
+                        $case->update(['body_retrieval_record_id' => $record->id]);
+                    }
+                }
 
                 return $record;
             });
