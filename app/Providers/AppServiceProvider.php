@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Enums\RoleName;
 use App\Models\Announcement;
 use App\Models\BodyRetrievalRecord;
 use App\Models\CashDisbursementRequest;
@@ -14,6 +15,7 @@ use App\Models\JobRequest;
 use App\Models\Notification;
 use App\Models\PayrollPeriod;
 use App\Models\Payslip;
+use App\Models\PurchaseOrder;
 use App\Models\Request;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -374,6 +376,77 @@ class AppServiceProvider extends ServiceProvider
                 "A retrieval has been logged for {$name}.",
                 '/frontdesk/body-retrievals'
             );
+        });
+
+        // ================================================================
+        // 9. PURCHASING MODULE NOTIFICATIONS (Purchase Orders)
+        // ================================================================
+
+        // A purchase order is submitted for review -> alert every Admin.
+        $notifyAdminsOfPendingPurchaseOrder = function (PurchaseOrder $purchaseOrder) {
+            $admins = User::whereHas('roles', function ($query) {
+                $query->where('name', RoleName::Admin->value);
+            })->get();
+
+            foreach ($admins as $admin) {
+                Notification::create([
+                    'user_id' => $admin->id,
+                    'type' => 'purchase_order_pending',
+                    'title' => 'Purchase Order Awaiting Review',
+                    'message' => "Purchase order {$purchaseOrder->po_number} is pending admin review.",
+                    'link' => "/admin/purchase-orders/{$purchaseOrder->id}/review",
+                    'is_read' => false,
+                ]);
+            }
+        };
+
+        // An admin approves/declines -> alert the Property Custodian who prepared it.
+        $notifyCustodianOfPurchaseOrderDecision = function (PurchaseOrder $purchaseOrder, string $status) {
+            $preparerUserId = $purchaseOrder->prepared_by
+                ? Employee::find($purchaseOrder->prepared_by)?->user_id
+                : null;
+
+            $recipients = $preparerUserId
+                ? User::whereKey($preparerUserId)->get()
+                : User::whereHas('roles', function ($query) {
+                    $query->where('name', RoleName::PropertyCustodian->value);
+                })->get();
+
+            $isApproved = $status === 'approved';
+
+            foreach ($recipients as $recipient) {
+                Notification::create([
+                    'user_id' => $recipient->id,
+                    'type' => $isApproved ? 'purchase_order_approved' : 'purchase_order_declined',
+                    'title' => $isApproved ? 'Purchase Order Approved' : 'Purchase Order Declined',
+                    'message' => $isApproved
+                        ? "Purchase order {$purchaseOrder->po_number} has been approved."
+                        : "Purchase order {$purchaseOrder->po_number} has been declined.",
+                    'link' => "/pc/purchase-orders/{$purchaseOrder->id}",
+                    'is_read' => false,
+                ]);
+            }
+        };
+
+        PurchaseOrder::created(function (PurchaseOrder $purchaseOrder) use ($notifyAdminsOfPendingPurchaseOrder) {
+            // Bulk-created POs rely on the DB default ("pending"), so the
+            // freshly created model has no status attribute set yet.
+            if (($purchaseOrder->status ?? 'pending') === 'pending') {
+                $notifyAdminsOfPendingPurchaseOrder($purchaseOrder);
+            }
+        });
+
+        PurchaseOrder::updated(function (PurchaseOrder $purchaseOrder) use ($notifyAdminsOfPendingPurchaseOrder, $notifyCustodianOfPurchaseOrderDecision) {
+            if (! $purchaseOrder->wasChanged('status')) {
+                return;
+            }
+
+            match ($purchaseOrder->status) {
+                'pending' => $notifyAdminsOfPendingPurchaseOrder($purchaseOrder),
+                'approved' => $notifyCustodianOfPurchaseOrderDecision($purchaseOrder, 'approved'),
+                'declined' => $notifyCustodianOfPurchaseOrderDecision($purchaseOrder, 'declined'),
+                default => null,
+            };
         });
     }
 }
