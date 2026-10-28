@@ -1134,6 +1134,146 @@ class ClientPlanController extends ApiController
         }
     }
 
+    public function downloadCertificate(
+        string $clientId,
+        int $packageId
+    ) {
+        try {
+            $client = Client::find($clientId);
+            if (! $client) {
+                return $this->notFound('Client not found');
+            }
+
+            $clientPackage = ClientPackage::with([
+                'client',
+                'servicePackage',
+                'clientPackageDetails.beneficiary',
+                'clientPackageDetails.paymentInvoices',
+            ])->find($packageId);
+
+            if (! $clientPackage) {
+                return $this->notFound('Client package not found');
+            }
+
+            if ($clientPackage->client_id !== $client->id) {
+                return $this->badRequest('Package does not belong to this client.');
+            }
+
+            $detail = $clientPackage->clientPackageDetails->first();
+
+            if (! $detail) {
+                return $this->notFound('This package has no details to generate a certificate.');
+            }
+
+            // Only allow download when the package detail is fully paid.
+            if ($detail->payment_status !== 'fully_paid') {
+                return $this->badRequest(
+                    'Certificate is only available once the package is fully paid.'
+                );
+            }
+
+            $beneficiary = $detail->beneficiary;
+            $totalPaid = (float) ($detail->paymentInvoices
+                ->where('status', 'paid')
+                ->sum('amount_paid') ?? 0);
+
+            $servicePackage = $clientPackage->servicePackage;
+
+            // Issue the certificate number on first download and persist it;
+            // every re-download then keeps the same number.
+            if (empty($detail->certificate_no)) {
+                $detail->certificate_no = 'CERT-'
+                    .now()->format('Ymd').'-'
+                    .strtoupper(Str::random(6));
+                $detail->save();
+            }
+
+            $data = [
+                'client' => $client,
+                'package' => $clientPackage,
+                'detail' => $detail,
+                'beneficiary' => $beneficiary,
+                'servicePackage' => $servicePackage,
+                'total_paid' => $totalPaid,
+                'generated_at' => now(),
+                'certificate_no' => $detail->certificate_no,
+                'package_name' => $servicePackage?->name ?? 'Funeral Service Package',
+                'client_full_name' => trim($client->f_name.' '.$client->m_name.' '.$client->l_name),
+                'amount_in_words' => $this->amountInWords((float) $detail->total_amount),
+            ];
+
+            $pdf = Pdf::loadView('pdfs.package-certificate', $data)
+                ->setPaper('a4', 'portrait')
+                ->setOption('defaultFont', 'DejaVu Sans')
+                ->setOption('isRemoteEnabled', false)
+                ->setOption('isHtml5ParserEnabled', true);
+
+            $pdfContent = $pdf->output();
+
+            $filename = 'certificate-'
+                .Str::slug($client->f_name.'-'.$client->l_name).'-'
+                .$clientPackage->id.'.pdf';
+
+            return response($pdfContent, 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+                'Content-Length' => strlen($pdfContent),
+            ]);
+
+        } catch (Throwable $e) {
+            return $this->dump('Failed to generate certificate: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Convert a numeric amount into words (e.g. 15000 -> "Fifteen Thousand Pesos Only").
+     */
+    private function amountInWords(float $amount): string
+    {
+        $ones = [
+            0 => 'Zero', 1 => 'One', 2 => 'Two', 3 => 'Three', 4 => 'Four',
+            5 => 'Five', 6 => 'Six', 7 => 'Seven', 8 => 'Eight', 9 => 'Nine',
+            10 => 'Ten', 11 => 'Eleven', 12 => 'Twelve', 13 => 'Thirteen',
+            14 => 'Fourteen', 15 => 'Fifteen', 16 => 'Sixteen',
+            17 => 'Seventeen', 18 => 'Eighteen', 19 => 'Nineteen',
+        ];
+        $tens = [
+            20 => 'Twenty', 30 => 'Thirty', 40 => 'Forty', 50 => 'Fifty',
+            60 => 'Sixty', 70 => 'Seventy', 80 => 'Eighty', 90 => 'Ninety',
+        ];
+
+        $whole = (int) $amount;
+        $cents = round(($amount - $whole) * 100);
+
+        $convert = function ($num) use (&$convert, $ones, $tens) {
+            if ($num < 20) {
+                return $ones[$num] ?? '';
+            }
+            if ($num < 100) {
+                return $tens[(int) ($num / 10) * 10]
+                    .($num % 10 ? ' '.$ones[$num % 10] : '');
+            }
+            if ($num < 1000) {
+                return $ones[(int) ($num / 100)].' Hundred'
+                    .($num % 100 ? ' '.$convert($num % 100) : '');
+            }
+            if ($num < 1000000) {
+                return $convert((int) ($num / 1000)).' Thousand'
+                    .($num % 1000 ? ' '.$convert($num % 1000) : '');
+            }
+
+            return $convert((int) ($num / 1000000)).' Million'
+                .($num % 1000000 ? ' '.$convert($num % 1000000) : '');
+        };
+
+        $words = $convert($whole);
+        if ($cents > 0) {
+            $words .= ' and '.$convert($cents).' Cents';
+        }
+
+        return trim($words).' Pesos Only';
+    }
+
     /**
      * ===== HELPER METHODS =====
      **/
