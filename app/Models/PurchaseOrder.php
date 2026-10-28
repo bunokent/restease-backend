@@ -75,6 +75,13 @@ class PurchaseOrder extends Model
         return $this->hasMany(PaymentPurchase::class);
     }
 
+    public function updates(): HasMany
+    {
+        return $this->hasMany(PurchaseOrderUpdate::class)
+            ->orderBy('created_at')
+            ->orderBy('id');
+    }
+
     public function approvedBy(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'approved_by');

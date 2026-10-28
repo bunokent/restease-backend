@@ -14,15 +14,19 @@ use App\Http\Requests\Purchasing\MarkPOAsCompleteRequest;
 use App\Http\Requests\Purchasing\UpdatePurchaseOrderRequest;
 use App\Http\Resources\RequestResource;
 use App\Http\Resources\SupplierResource;
+use App\Models\Employee;
 use App\Models\Item;
+use App\Models\ItemDetail;
 use App\Models\PurchaseItem;
 use App\Models\PurchaseOrder;
+use App\Models\PurchaseOrderUpdate;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\Supplier;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -100,6 +104,7 @@ class PurchaseOrderController extends ApiController
             'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
             'paymentPurchases.recordedBy',
             'paymentBatch',
+            'updates.editedBy',
             'supplier'])->find($id);
 
         if (! $purchaseOrder) {
@@ -126,6 +131,7 @@ class PurchaseOrderController extends ApiController
             'approvedBy',
             'declinedBy',
             'deliveries',
+            'updates.editedBy',
             'supplier'])->find($id);
 
         if (! $purchaseOrder) {
@@ -143,7 +149,11 @@ class PurchaseOrderController extends ApiController
             return $this->badRequest('Invalid Purchase order ID');
         }
 
-        $purchaseOrder = PurchaseOrder::with('purchaseItems.requestItems')->find($id);
+        $purchaseOrder = PurchaseOrder::with([
+            'purchaseItems.requestItems.request',
+            'purchaseItems.itemDetail.item',
+            'supplier',
+        ])->find($id);
 
         if (! $purchaseOrder) {
             return $this->notFound('Purchase order not found');
@@ -153,8 +163,11 @@ class PurchaseOrderController extends ApiController
             return $this->badRequest('Purchase order is not editable');
         }
 
+        // Diff the review edits before the transaction mutates the order.
+        $changes = $this->purchaseOrderUpdateChanges($purchaseOrder, $data);
+
         try {
-            DB::transaction(function () use ($purchaseOrder, $data) {
+            DB::transaction(function () use ($purchaseOrder, $data, $changes) {
                 $updateRequestStatus = app(UpdateRequestStatus::class);
                 $affectedRequestIds = collect();
 
@@ -270,6 +283,17 @@ class PurchaseOrderController extends ApiController
                         ->whereIn('id', $requestIds)
                         ->get()
                         ->each(fn ($req) => $updateRequestStatus->execute($req));
+                }
+
+                // The admin's review edits become part of the PO updates
+                // trail, but only once the order has been submitted (pending).
+                if ($purchaseOrder->status === 'pending' && $changes !== []) {
+                    PurchaseOrderUpdate::record(
+                        $purchaseOrder,
+                        'updated',
+                        $this->updateActor(),
+                        $changes
+                    );
                 }
             });
         } catch (Throwable $throwable) {
@@ -700,5 +724,226 @@ class PurchaseOrderController extends ApiController
         $poCount = PurchaseOrder::where('status', $status)->count();
 
         return $this->ok(strtoupper($status).' status fetched successfully.', $poCount);
+    }
+
+    // ------------------------------------------------------------------
+    // Update trail
+    // ------------------------------------------------------------------
+
+    /**
+     * The employee behind the signed-in user, when there is one.
+     */
+    private function updateActor(): ?Employee
+    {
+        return Auth::user()?->employee;
+    }
+
+    /**
+     * Build the diff for an admin review edit of a purchase order.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<int, array{field: string, label: string, from: ?string, to: ?string}>
+     */
+    private function purchaseOrderUpdateChanges(PurchaseOrder $purchaseOrder, array $data): array
+    {
+        $changes = [];
+
+        $incoming = [
+            'supplier_id' => $data['supplier_id'],
+            'sub_total' => $data['sub_total'],
+            'tax_percentage' => $data['tax_percentage'],
+            'tax_amount' => $data['tax_amount'],
+            'shipping_charge' => $data['shipping_charge'] ?? 0,
+            'total' => (float) $data['sub_total']
+                + (float) $data['tax_amount']
+                + (float) ($data['shipping_charge'] ?? 0),
+            'payment_method' => $data['payment_method'],
+            'payment_terms' => $data['payment_terms'],
+            'needed_at' => $data['needed_at'] ?? null,
+        ];
+
+        $newSupplierName = Supplier::find($data['supplier_id'])?->name;
+
+        $poFields = [
+            'supplier_id' => ['label' => 'Supplier', 'format' => 'text'],
+            'sub_total' => ['label' => 'Subtotal', 'format' => 'money'],
+            'tax_percentage' => ['label' => 'Tax Percentage', 'format' => 'percent'],
+            'tax_amount' => ['label' => 'Tax Amount', 'format' => 'money'],
+            'shipping_charge' => ['label' => 'Shipping Charge', 'format' => 'money'],
+            'total' => ['label' => 'Total', 'format' => 'money'],
+            'payment_method' => ['label' => 'Payment Method', 'format' => 'payment_method'],
+            'payment_terms' => ['label' => 'Payment Terms', 'format' => 'payment_terms'],
+            'needed_at' => ['label' => 'Needed Date', 'format' => 'date'],
+        ];
+
+        foreach ($poFields as $field => $definition) {
+            $from = $field === 'supplier_id'
+                ? $purchaseOrder->supplier?->name
+                : $this->formatUpdateValue($purchaseOrder->getAttribute($field), $definition['format']);
+
+            $to = $field === 'supplier_id'
+                ? $newSupplierName
+                : $this->formatUpdateValue($incoming[$field], $definition['format']);
+
+            if ($from === $to) {
+                continue;
+            }
+
+            $changes[] = [
+                'field' => $field,
+                'label' => $definition['label'],
+                'from' => $from,
+                'to' => $to,
+            ];
+        }
+
+        $existingItems = $purchaseOrder->purchaseItems->keyBy('id');
+        $incomingIds = collect($data['purchase_items'])->pluck('id')->all();
+
+        // Items the admin removed from the order.
+        foreach ($purchaseOrder->purchaseItems as $item) {
+            if (in_array($item->id, $incomingIds, true)) {
+                continue;
+            }
+
+            $changes[] = [
+                'field' => "item.{$item->id}.removed",
+                'label' => $this->purchaseItemName($item).' — Item',
+                'from' => 'Included',
+                'to' => 'Removed',
+            ];
+        }
+
+        // Items the admin edited or declined during the review.
+        foreach ($data['purchase_items'] as $row) {
+            /** @var PurchaseItem|null $item */
+            $item = $existingItems->get($row['id']);
+
+            if (! $item) {
+                continue;
+            }
+
+            $itemName = $this->purchaseItemName($item);
+
+            if ((string) $row['item_detail_id'] !== (string) $item->item_detail_id) {
+                $changes[] = [
+                    'field' => "item.{$item->id}.item_detail_id",
+                    'label' => 'Item',
+                    'from' => $item->itemDetail?->item?->name ?? '—',
+                    'to' => ItemDetail::with('item')->find($row['item_detail_id'])?->item?->name ?? '—',
+                ];
+            }
+
+            $itemFields = [
+                'quantity' => ['label' => 'Quantity', 'format' => 'quantity'],
+                'unit_price' => ['label' => 'Unit Price', 'format' => 'money'],
+                'total' => ['label' => 'Total', 'format' => 'money'],
+            ];
+
+            foreach ($itemFields as $field => $definition) {
+                $from = $this->formatUpdateValue($item->getAttribute($field), $definition['format']);
+                $to = $this->formatUpdateValue($row[$field] ?? null, $definition['format']);
+
+                if ($from === $to) {
+                    continue;
+                }
+
+                $changes[] = [
+                    'field' => "item.{$item->id}.{$field}",
+                    'label' => $itemName.' — '.$definition['label'],
+                    'from' => $from,
+                    'to' => $to,
+                ];
+            }
+
+            // Per-request quantity allocations the admin adjusted.
+            $incomingRequestItemIds = collect($row['request_items'] ?? [])
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            foreach ($item->requestItems as $requestItem) {
+                if (in_array($requestItem->id, $incomingRequestItemIds, true)) {
+                    continue;
+                }
+
+                $requestNumber = $requestItem->request?->request_number;
+
+                $changes[] = [
+                    'field' => "item.{$item->id}.request_item.{$requestItem->id}",
+                    'label' => $itemName.' — '.($requestNumber ? $requestNumber.' Qty' : 'Request Qty'),
+                    'from' => $this->formatUpdateValue($requestItem->pivot?->quantity, 'quantity'),
+                    'to' => 'Removed',
+                ];
+            }
+
+            foreach ($row['request_items'] ?? [] as $requestItemRow) {
+                $requestItem = $item->requestItems->firstWhere('id', (int) $requestItemRow['id']);
+
+                if (! $requestItem) {
+                    continue;
+                }
+
+                $from = $this->formatUpdateValue($requestItem->pivot?->quantity, 'quantity');
+                $to = $this->formatUpdateValue($requestItemRow['quantity'] ?? null, 'quantity');
+
+                if ($from === $to) {
+                    continue;
+                }
+
+                $requestNumber = $requestItem->request?->request_number;
+
+                $changes[] = [
+                    'field' => "item.{$item->id}.request_item.{$requestItem->id}",
+                    'label' => $itemName.' — '.($requestNumber ? $requestNumber.' Qty' : 'Request Qty'),
+                    'from' => $from,
+                    'to' => $to,
+                ];
+            }
+        }
+
+        return $changes;
+    }
+
+    private function purchaseItemName(PurchaseItem $item): string
+    {
+        return $item->itemDetail?->item?->name ?? 'Item';
+    }
+
+    /**
+     * Render a raw column value the way it reads in the timeline.
+     */
+    private function formatUpdateValue(mixed $value, string $format = 'text'): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if ($format === 'date') {
+            try {
+                return Carbon::parse((string) $value)->format('M j, Y');
+            } catch (Throwable) {
+                return (string) $value;
+            }
+        }
+
+        return match ($format) {
+            'money' => '₱'.number_format((float) $value, 2),
+            'percent' => rtrim(rtrim(number_format((float) $value, 2), '0'), '.').'%',
+            'quantity' => rtrim(rtrim(number_format((float) $value, 2), '0'), '.'),
+            'payment_method' => match ((string) $value) {
+                'cash' => 'Cash',
+                'cheque' => 'Cheque',
+                'bank_transfer' => 'Bank Transfer',
+                'online' => 'Online Payment',
+                default => (string) $value,
+            },
+            'payment_terms' => match ((string) $value) {
+                'on_purchase' => 'Pay on Purchase',
+                'credit' => 'Credit',
+                default => (string) $value,
+            },
+            default => (string) $value,
+        };
     }
 }
