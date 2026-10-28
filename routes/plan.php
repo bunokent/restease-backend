@@ -16,6 +16,7 @@ Route::prefix('plan/client')->group(function () {
     Route::get('/data', [ClientPlanController::class, 'getClientData'])->middleware('auth:sanctum');
     Route::get('/{id}', [ClientPlanController::class, 'getClient']);
     Route::get('/{client}/package/{package}/transfer-form', [ClientPlanController::class, 'downloadTransferForm']);
+    Route::get('/{client}/package/{package}/certificate', [ClientPlanController::class, 'downloadCertificate']);
     Route::post('/create', [ClientPlanController::class, 'createClient']);
     Route::post('/{client}/packages/{clientPackage}/transfer', [ClientPlanController::class, 'transfer']);
     Route::patch('/{id}/update', [ClientPlanController::class, 'updateClient']);
