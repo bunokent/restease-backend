@@ -100,7 +100,7 @@ class PurchaseOrder extends Model
     protected function casts(): array
     {
         return [
-            'needed_at' => 'date',
+            'needed_at' => 'date:Y-m-d',
             'completed_at' => 'datetime',
             'po_date' => 'date',
             'created_at' => 'datetime',

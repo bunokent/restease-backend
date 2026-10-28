@@ -34,7 +34,7 @@ return new class extends Migration
             $table->text('declined_reason')->nullable();
             $table->string('receipt_number')->nullable();
 
-            $table->timestamp('needed_at')->nullable();
+            $table->date('needed_at')->nullable();
             $table->timestamp('created_at')->useCurrent();
         });
 
