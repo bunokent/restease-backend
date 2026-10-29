@@ -2,7 +2,6 @@
 
 namespace App\Providers;
 
-use App\Enums\RoleName;
 use App\Models\Announcement;
 use App\Models\BodyRetrievalRecord;
 use App\Models\CashDisbursementRequest;
@@ -17,7 +16,11 @@ use App\Models\PayrollPeriod;
 use App\Models\Payslip;
 use App\Models\PurchaseOrder;
 use App\Models\Request;
+use App\Models\RequestItem;
+use App\Models\RequestItemUpdate;
 use App\Models\User;
+use App\Support\Notifications\PurchaseOrderNotification;
+use App\Support\Notifications\PurchaseRequestNotification;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\ServiceProvider;
 
@@ -60,26 +63,29 @@ class AppServiceProvider extends ServiceProvider
         };
 
         // ================================================================
-        // 1. ITEM REQUESTS (For Employees)
+        // 1. ITEM REQUESTS (For Employees & Property Custodians)
         // ================================================================
-        Request::updated(function ($request) use ($notifyEmployee) {
-            if (! $request->wasChanged('status')) {
-                return;
-            }
+        $purchaseRequestNotifications = app(PurchaseRequestNotification::class);
 
-            $statusMap = [
-                'approved' => ['request_approved', 'Your item request was approved', "Item request {$request->request_number} has been approved."],
-                'declined' => ['request_declined', 'Your item request was declined', "Item request {$request->request_number} was declined."],
-                'disapproved' => ['request_declined', 'Your item request was disapproved', "Item request {$request->request_number} was disapproved."],
-                'returned' => ['request_declined', 'Your item request needs correction', "Item request {$request->request_number} was returned for correction."],
-                'completed' => ['request_completed', 'Your item request is ready', "Item request {$request->request_number} is completed and ready for pickup."],
-            ];
+        // New request filed -> notify the property custodians.
+        Request::created(
+            fn (Request $request) => $purchaseRequestNotifications->notifyCreated($request)
+        );
 
-            if (isset($statusMap[$request->status])) {
-                [$type, $title, $message] = $statusMap[$request->status];
-                $notifyEmployee($request, $type, $title, $message, 'items');
-            }
-        });
+        // Request status changed -> notify the requestor.
+        Request::updated(
+            fn (Request $request) => $purchaseRequestNotifications->notifyUpdated($request)
+        );
+
+        // A single request item processed -> notify the requestor about that item.
+        RequestItem::updated(
+            fn (RequestItem $requestItem) => $purchaseRequestNotifications->notifyItemUpdated($requestItem)
+        );
+
+        // A request item was edited by the PC/Admin -> point the requestor to the updates.
+        RequestItemUpdate::created(
+            fn (RequestItemUpdate $update) => $purchaseRequestNotifications->notifyItemChanged($update)
+        );
 
         // ================================================================
         // 2. JOB REQUESTS (For Employees)
@@ -382,71 +388,14 @@ class AppServiceProvider extends ServiceProvider
         // 9. PURCHASING MODULE NOTIFICATIONS (Purchase Orders)
         // ================================================================
 
-        // A purchase order is submitted for review -> alert every Admin.
-        $notifyAdminsOfPendingPurchaseOrder = function (PurchaseOrder $purchaseOrder) {
-            $admins = User::whereHas('roles', function ($query) {
-                $query->where('name', RoleName::Admin->value);
-            })->get();
+        $purchaseOrderNotifications = app(PurchaseOrderNotification::class);
 
-            foreach ($admins as $admin) {
-                Notification::create([
-                    'user_id' => $admin->id,
-                    'type' => 'purchase_order_pending',
-                    'title' => 'Purchase Order Awaiting Review',
-                    'message' => "Purchase order {$purchaseOrder->po_number} is pending admin review.",
-                    'link' => "/admin/purchase-orders/{$purchaseOrder->id}/review",
-                    'is_read' => false,
-                ]);
-            }
-        };
+        PurchaseOrder::created(
+            fn (PurchaseOrder $purchaseOrder) => $purchaseOrderNotifications->notifyCreated($purchaseOrder)
+        );
 
-        // An admin approves/declines -> alert the Property Custodian who prepared it.
-        $notifyCustodianOfPurchaseOrderDecision = function (PurchaseOrder $purchaseOrder, string $status) {
-            $preparerUserId = $purchaseOrder->prepared_by
-                ? Employee::find($purchaseOrder->prepared_by)?->user_id
-                : null;
-
-            $recipients = $preparerUserId
-                ? User::whereKey($preparerUserId)->get()
-                : User::whereHas('roles', function ($query) {
-                    $query->where('name', RoleName::PropertyCustodian->value);
-                })->get();
-
-            $isApproved = $status === 'approved';
-
-            foreach ($recipients as $recipient) {
-                Notification::create([
-                    'user_id' => $recipient->id,
-                    'type' => $isApproved ? 'purchase_order_approved' : 'purchase_order_declined',
-                    'title' => $isApproved ? 'Purchase Order Approved' : 'Purchase Order Declined',
-                    'message' => $isApproved
-                        ? "Purchase order {$purchaseOrder->po_number} has been approved."
-                        : "Purchase order {$purchaseOrder->po_number} has been declined.",
-                    'link' => "/pc/purchase-orders/{$purchaseOrder->id}",
-                    'is_read' => false,
-                ]);
-            }
-        };
-
-        PurchaseOrder::created(function (PurchaseOrder $purchaseOrder) use ($notifyAdminsOfPendingPurchaseOrder) {
-            // Bulk-created POs rely on the DB default ("pending"), so the
-            // freshly created model has no status attribute set yet.
-            if (($purchaseOrder->status ?? 'pending') === 'pending') {
-                $notifyAdminsOfPendingPurchaseOrder($purchaseOrder);
-            }
-        });
-
-        PurchaseOrder::updated(function (PurchaseOrder $purchaseOrder) use ($notifyAdminsOfPendingPurchaseOrder, $notifyCustodianOfPurchaseOrderDecision) {
-            if (! $purchaseOrder->wasChanged('status')) {
-                return;
-            }
-
-            match ($purchaseOrder->status) {
-                'pending' => $notifyAdminsOfPendingPurchaseOrder($purchaseOrder),
-                'approved' => $notifyCustodianOfPurchaseOrderDecision($purchaseOrder, 'approved'),
-                'declined' => $notifyCustodianOfPurchaseOrderDecision($purchaseOrder, 'declined'),
-                default => null,
-            };
-        });
+        PurchaseOrder::updated(
+            fn (PurchaseOrder $purchaseOrder) => $purchaseOrderNotifications->notifyUpdated($purchaseOrder)
+        );
     }
 }
