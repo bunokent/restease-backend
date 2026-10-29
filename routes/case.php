@@ -3,6 +3,7 @@
 use App\Enums\RoleName;
 use App\Http\Controllers\CaseManagement\FuneralCaseController;
 use App\Http\Controllers\CaseManagement\FuneralCaseEquipmentController;
+use App\Http\Controllers\CaseManagement\IntermentAssignmentController;
 
 Route::middleware([
     'auth:sanctum',
@@ -50,4 +51,32 @@ Route::middleware([
     // frontdesk and property custodian work the board view-only.
     Route::put('/{funeralCase}/deceased-profile', [FuneralCaseController::class, 'updateDeceasedProfile']);
     Route::put('/{funeralCase}/internment', [FuneralCaseController::class, 'updateInternment']);
+});
+
+/*
+ * Interment assignment — admin and frontdesk assign a driver and vehicle
+ * to deliver the deceased to the interment place.
+ */
+Route::middleware([
+    'auth:sanctum',
+    'role:'.RoleName::Admin->value.','.RoleName::Frontdesk->value,
+])->prefix('case')->group(function () {
+    Route::put('/{funeralCase}/interment-assignment', [IntermentAssignmentController::class, 'assign']);
+    Route::get('/drivers', [IntermentAssignmentController::class, 'drivers']);
+    Route::get('/vehicles', [IntermentAssignmentController::class, 'vehicles']);
+});
+
+/*
+ * Driver-facing interment assignment workflow. Mirrors the rider transport
+ * flow: assigned → picked_up → in_transit → completed (or failed).
+ */
+Route::middleware([
+    'auth:sanctum',
+    'role:'.RoleName::Driver->value,
+])->prefix('driver')->group(function () {
+    Route::get('/interment-assignments', [IntermentAssignmentController::class, 'driverIndex']);
+    Route::post('/interment-assignments/{intermentAssignment}/pick-up', [IntermentAssignmentController::class, 'pickUp']);
+    Route::post('/interment-assignments/{intermentAssignment}/start-transit', [IntermentAssignmentController::class, 'startTransit']);
+    Route::post('/interment-assignments/{intermentAssignment}/complete', [IntermentAssignmentController::class, 'complete']);
+    Route::post('/interment-assignments/{intermentAssignment}/fail', [IntermentAssignmentController::class, 'fail']);
 });

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'deceased_profile_id',
@@ -63,5 +64,14 @@ class FuneralCase extends Model
     public function equipmentDispatches(): HasMany
     {
         return $this->hasMany(FuneralCaseEquipmentDispatch::class);
+    }
+
+    /**
+     * The interment assignment for this case, if a driver and vehicle
+     * have been assigned to deliver the deceased to the interment place.
+     */
+    public function intermentAssignment(): HasOne
+    {
+        return $this->hasOne(IntermentAssignment::class);
     }
 }

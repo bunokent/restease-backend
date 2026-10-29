@@ -58,6 +58,39 @@ class WakeScheduleResource extends JsonResource
             'contact_number' => $profile?->phone_number ?: $client?->contact_number,
 
             'status' => $this->status,
+
+            // Interment assignment (driver + vehicle), if any.
+            'interment_assignment' => $this->whenLoaded('intermentAssignment', function () {
+                $assignment = $this->intermentAssignment;
+                if (! $assignment) {
+                    return null;
+                }
+
+                return [
+                    'id' => $assignment->id,
+                    'status' => $assignment->status,
+                    'driver' => $assignment->driver
+                        ? [
+                            'id' => $assignment->driver->id,
+                            'name' => trim($assignment->driver->f_name.' '.$assignment->driver->l_name),
+                        ]
+                        : null,
+                    'vehicle' => $assignment->vehicle
+                        ? [
+                            'id' => $assignment->vehicle->id,
+                            'name' => $assignment->vehicle->name,
+                            'type' => $assignment->vehicle->type,
+                            'plate_number' => $assignment->vehicle->plate_number,
+                        ]
+                        : null,
+                    'picked_up_at' => $assignment->picked_up_at
+                        ? Carbon::parse($assignment->picked_up_at)->toDateTimeString()
+                        : null,
+                    'completed_at' => $assignment->completed_at
+                        ? Carbon::parse($assignment->completed_at)->toDateTimeString()
+                        : null,
+                ];
+            }),
         ];
     }
 }
