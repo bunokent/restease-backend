@@ -14,8 +14,13 @@ use App\Models\JobRequest;
 use App\Models\Notification;
 use App\Models\PayrollPeriod;
 use App\Models\Payslip;
+use App\Models\PurchaseOrder;
 use App\Models\Request;
+use App\Models\RequestItem;
+use App\Models\RequestItemUpdate;
 use App\Models\User;
+use App\Support\Notifications\PurchaseOrderNotification;
+use App\Support\Notifications\PurchaseRequestNotification;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\ServiceProvider;
 
@@ -58,26 +63,29 @@ class AppServiceProvider extends ServiceProvider
         };
 
         // ================================================================
-        // 1. ITEM REQUESTS (For Employees)
+        // 1. ITEM REQUESTS (For Employees & Property Custodians)
         // ================================================================
-        Request::updated(function ($request) use ($notifyEmployee) {
-            if (! $request->wasChanged('status')) {
-                return;
-            }
+        $purchaseRequestNotifications = app(PurchaseRequestNotification::class);
 
-            $statusMap = [
-                'approved' => ['request_approved', 'Your item request was approved', "Item request {$request->request_number} has been approved."],
-                'declined' => ['request_declined', 'Your item request was declined', "Item request {$request->request_number} was declined."],
-                'disapproved' => ['request_declined', 'Your item request was disapproved', "Item request {$request->request_number} was disapproved."],
-                'returned' => ['request_declined', 'Your item request needs correction', "Item request {$request->request_number} was returned for correction."],
-                'completed' => ['request_completed', 'Your item request is ready', "Item request {$request->request_number} is completed and ready for pickup."],
-            ];
+        // New request filed -> notify the property custodians.
+        Request::created(
+            fn (Request $request) => $purchaseRequestNotifications->notifyCreated($request)
+        );
 
-            if (isset($statusMap[$request->status])) {
-                [$type, $title, $message] = $statusMap[$request->status];
-                $notifyEmployee($request, $type, $title, $message, 'items');
-            }
-        });
+        // Request status changed -> notify the requestor.
+        Request::updated(
+            fn (Request $request) => $purchaseRequestNotifications->notifyUpdated($request)
+        );
+
+        // A single request item processed -> notify the requestor about that item.
+        RequestItem::updated(
+            fn (RequestItem $requestItem) => $purchaseRequestNotifications->notifyItemUpdated($requestItem)
+        );
+
+        // A request item was edited by the PC/Admin -> point the requestor to the updates.
+        RequestItemUpdate::created(
+            fn (RequestItemUpdate $update) => $purchaseRequestNotifications->notifyItemChanged($update)
+        );
 
         // ================================================================
         // 2. JOB REQUESTS (For Employees)
@@ -375,5 +383,19 @@ class AppServiceProvider extends ServiceProvider
                 '/frontdesk/body-retrievals'
             );
         });
+
+        // ================================================================
+        // 9. PURCHASING MODULE NOTIFICATIONS (Purchase Orders)
+        // ================================================================
+
+        $purchaseOrderNotifications = app(PurchaseOrderNotification::class);
+
+        PurchaseOrder::created(
+            fn (PurchaseOrder $purchaseOrder) => $purchaseOrderNotifications->notifyCreated($purchaseOrder)
+        );
+
+        PurchaseOrder::updated(
+            fn (PurchaseOrder $purchaseOrder) => $purchaseOrderNotifications->notifyUpdated($purchaseOrder)
+        );
     }
 }
