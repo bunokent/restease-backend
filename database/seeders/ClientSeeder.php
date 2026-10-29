@@ -105,6 +105,7 @@ class ClientSeeder extends Seeder
 
         // 7. Create ClientPackage
         $clientPackage = ClientPackage::create([
+            'package_no' => ClientPackage::nextPackageNumber(),
             'client_id' => $client->id,
             'service_package_id' => $servicePackage->id,
             'quantity' => $quantity,

@@ -136,7 +136,7 @@
 <div class="certificate-body">
     <div class="statement">
         <b>To Whom It May Concern:</b><br><br>
-        This certifies that <b>{{ $client_full_name }}</b>, holder of package no. <b>{{ $package->id }}</b>,
+        This certifies that <b>{{ $client_full_name }}</b>, holder of package no. <b>{{ $package_no }}</b>,
         has fully paid the <b>{{ $package_name }}</b> in the total amount of <b>₱{{ number_format((float) $detail->total_amount, 2) }}</b>
         ({{ $amount_in_words }}).<br><br>
         All scheduled installments have been settled as of {{ $generated_at->format('F d, Y') }}.
@@ -148,6 +148,10 @@
         <tr>
             <td>Certificate Number</td>
             <td>{{ $certificate_no }}</td>
+        </tr>
+        <tr>
+            <td>Package Number</td>
+            <td>{{ $package_no }}</td>
         </tr>
         <tr>
             <td>Plan Holder</td>
