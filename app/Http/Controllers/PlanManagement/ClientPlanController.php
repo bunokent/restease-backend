@@ -219,6 +219,7 @@ class ClientPlanController extends ApiController
 
                 // Create client package (quantity column is legacy and fixed at 1)
                 $clientPackage = ClientPackage::create([
+                    'package_no' => ClientPackage::nextPackageNumber(),
                     'client_id' => $client->id,
                     'service_package_id' => $data['service_package_id'],
                     'quantity' => 1,
@@ -492,6 +493,7 @@ class ClientPlanController extends ApiController
             $clientPackage = DB::transaction(function () use ($data, $client) {
                 // Create client package (quantity column is legacy and fixed at 1)
                 $clientPackage = ClientPackage::create([
+                    'package_no' => ClientPackage::nextPackageNumber(),
                     'client_id' => $client->id,
                     'service_package_id' => $data['service_package_id'],
                     'quantity' => 1,
@@ -1197,6 +1199,7 @@ class ClientPlanController extends ApiController
                 'total_paid' => $totalPaid,
                 'generated_at' => now(),
                 'certificate_no' => $detail->certificate_no,
+                'package_no' => $clientPackage->package_no,
                 'package_name' => $servicePackage?->name ?? 'Funeral Service Package',
                 'client_full_name' => trim($client->f_name.' '.$client->m_name.' '.$client->l_name),
                 'amount_in_words' => $this->amountInWords((float) $detail->total_amount),
