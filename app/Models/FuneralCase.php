@@ -73,9 +73,9 @@ class FuneralCase extends Model
     public function intermentAssignment(): HasOne
     {
         return $this->hasOne(IntermentAssignment::class);
-     * Extra charges raised on the case beyond its service package.
-     */
-      }
+
+    }
+
     public function additionalExpenses(): HasMany
     {
         return $this->hasMany(AdditionalExpense::class);
