@@ -71,6 +71,18 @@ class IntermentAssignmentController extends ApiController
             // available so it can be re-assigned.
             $previousAssignment = $funeralCase->intermentAssignment;
             if ($previousAssignment && $previousAssignment->vehicle) {
+                // Block re-assignment once the trip has started or finished.
+                if (in_array($previousAssignment->status, [
+                    IntermentAssignment::STATUS_PICKED_UP,
+                    IntermentAssignment::STATUS_IN_TRANSIT,
+                    IntermentAssignment::STATUS_COMPLETED,
+                    IntermentAssignment::STATUS_FAILED,
+                ], true)) {
+                    return $this->forbidden(
+                        'Cannot re-assign driver and vehicle. The interment trip has already started or been completed.'
+                    );
+                }
+
                 $previousAssignment->vehicle->update([
                     'status' => Vehicle::STATUS_AVAILABLE,
                 ]);
