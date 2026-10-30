@@ -1,0 +1,423 @@
+<?php
+
+namespace App\Http\Controllers\CaseManagement;
+
+use App\Enums\RoleName;
+use App\Http\Controllers\ApiController;
+use App\Http\Requests\CaseManagement\AssignIntermentRequest;
+use App\Http\Requests\CaseManagement\CompleteIntermentRequest;
+use App\Http\Resources\IntermentAssignmentResource;
+use App\Models\Employee;
+use App\Models\FuneralCase;
+use App\Models\IntermentAssignment;
+use App\Models\Vehicle;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+class IntermentAssignmentController extends ApiController
+{
+    /**
+     * Admin/frontdesk assigns a driver and vehicle to a funeral case's
+     * interment. The case must be ongoing and have an interment date and
+     * place set. The driver must have the Driver role; the vehicle must
+     * be available.
+     */
+    public function assign(
+        AssignIntermentRequest $request,
+        FuneralCase $funeralCase
+    ): JsonResponse {
+        try {
+            if ($funeralCase->status !== 'ongoing') {
+                return $this->forbidden(
+                    'Interment can only be assigned to an ongoing case.'
+                );
+            }
+
+            if (! $funeralCase->interment_date || ! $funeralCase->interment_place) {
+                return $this->forbidden(
+                    'Set the interment date and place before assigning a driver and vehicle.'
+                );
+            }
+
+            $data = $request->validated();
+            $user = Auth::user();
+            $assigningEmployee = Employee::where('user_id', $user->id)->first();
+
+            $driver = Employee::findOrFail($data['driver_id']);
+            $vehicle = Vehicle::findOrFail($data['vehicle_id']);
+
+            // Check if the vehicle is already assigned to another interment
+            // on the same date (chapel-style overlap check).
+            $overlappingAssignment = IntermentAssignment::where('vehicle_id', $vehicle->id)
+                ->whereIn('status', IntermentAssignment::ACTIVE_STATUSES)
+                ->whereHas('funeralCase', function ($query) use ($funeralCase) {
+                    $query->where('id', '!=', $funeralCase->id)
+                        ->where('interment_date', $funeralCase->interment_date);
+                })
+                ->first();
+
+            if ($overlappingAssignment) {
+                return $this->forbidden(
+                    'The selected vehicle is already assigned to another interment on '.
+                    Carbon::parse($funeralCase->interment_date)->format('M d, Y').'.'
+                );
+            }
+
+            // Release the previously assigned vehicle (if any) back to
+            // available so it can be re-assigned.
+            $previousAssignment = $funeralCase->intermentAssignment;
+            if ($previousAssignment && $previousAssignment->vehicle) {
+                $previousAssignment->vehicle->update([
+                    'status' => Vehicle::STATUS_AVAILABLE,
+                ]);
+            }
+
+            DB::transaction(function () use (
+                $funeralCase,
+                $driver,
+                $vehicle,
+                $assigningEmployee,
+                $previousAssignment
+            ) {
+                if ($previousAssignment) {
+                    // Re-activate a previous (failed / completed) assignment.
+                    $previousAssignment->update([
+                        'driver_id' => $driver->id,
+                        'vehicle_id' => $vehicle->id,
+                        'assigned_by' => $assigningEmployee?->id,
+                        'status' => IntermentAssignment::STATUS_ASSIGNED,
+                        'assigned_at' => now(),
+                        'picked_up_at' => null,
+                        'in_transit_at' => null,
+                        'completed_at' => null,
+                        'confirmed_by' => null,
+                        'completion_notes' => null,
+                        'completion_photo_path' => null,
+                        'failure_reason' => null,
+                    ]);
+                    $previousAssignment->load(['driver', 'vehicle']);
+                    $assignment = $previousAssignment;
+                } else {
+                    $assignment = IntermentAssignment::create([
+                        'funeral_case_id' => $funeralCase->id,
+                        'driver_id' => $driver->id,
+                        'vehicle_id' => $vehicle->id,
+                        'assigned_by' => $assigningEmployee?->id,
+                        'status' => IntermentAssignment::STATUS_ASSIGNED,
+                        'assigned_at' => now(),
+                    ]);
+                    $assignment->load(['driver', 'vehicle']);
+                }
+            });
+
+            return $this->created(
+                'Driver and vehicle assigned successfully.',
+                new IntermentAssignmentResource(
+                    IntermentAssignment::with(['driver', 'vehicle'])
+                        ->where('funeral_case_id', $funeralCase->id)
+                        ->firstOrFail()
+                )
+            );
+        } catch (Throwable $e) {
+            return $this->internalServerError(
+                'Failed to assign interment: '.$e->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Eligible drivers — active employees with the Driver role.
+     */
+    public function drivers(): JsonResponse
+    {
+        try {
+            $drivers = Employee::query()
+                ->whereHas('user.roles', function ($query) {
+                    $query->where('name', RoleName::Driver->value);
+                })
+                ->orderBy('f_name')
+                ->get(['id', 'f_name', 'l_name', 'contact_number'])
+                ->map(fn ($employee) => [
+                    'id' => $employee->id,
+                    'name' => trim($employee->f_name.' '.$employee->l_name),
+                    'contact_number' => $employee->contact_number,
+                ]);
+
+            return $this->ok('Drivers fetched successfully.', $drivers);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch drivers: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Available vehicles — status = 'available'.
+     */
+    public function vehicles(Request $request): JsonResponse
+    {
+        try {
+            $vehicles = Vehicle::available()
+                ->orderBy('name')
+                ->get(['id', 'name', 'type', 'plate_number'])
+                ->map(function ($vehicle) {
+                    return [
+                        'id' => $vehicle->id,
+                        'name' => $vehicle->name,
+                        'type' => $vehicle->type,
+                        'plate_number' => $vehicle->plate_number,
+                    ];
+                });
+
+            return $this->ok('Vehicles fetched successfully.', $vehicles);
+        } catch (Throwable $e) {
+            return $this->internalServerError(
+                'Failed to fetch vehicles: '.$e->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Driver's interment assignments — active and recently completed/failed.
+     */
+    public function driverIndex(Request $request): JsonResponse
+    {
+        try {
+            $user = $request->user();
+            $employee = Employee::where('user_id', $user->id)->first();
+
+            if (! $employee) {
+                return $this->forbidden('No employee profile linked to your account.');
+            }
+
+            $scope = $request->query('scope', 'active');
+
+            $statuses = $scope === 'history'
+                ? [IntermentAssignment::STATUS_COMPLETED, IntermentAssignment::STATUS_FAILED]
+                : [
+                    IntermentAssignment::STATUS_ASSIGNED,
+                    IntermentAssignment::STATUS_PICKED_UP,
+                    IntermentAssignment::STATUS_IN_TRANSIT,
+                ];
+
+            $query = IntermentAssignment::with([
+                'funeralCase.deceasedProfile',
+                'vehicle',
+            ])
+                ->where('driver_id', $employee->id)
+                ->whereIn('status', $statuses);
+
+            if ($scope === 'history') {
+                $query->orderByDesc('updated_at');
+            } else {
+                $query->orderBy('assigned_at', 'asc');
+            }
+
+            $assignments = $query->get();
+
+            return $this->ok(
+                'Interment assignments fetched successfully.',
+                IntermentAssignmentResource::collection($assignments)
+            );
+        } catch (Throwable $e) {
+            return $this->internalServerError(
+                'Failed to fetch interment assignments: '.$e->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Driver confirms pickup of the deceased.
+     * assigned → picked_up (starts the payable time frame).
+     */
+    public function pickUp(string $id): JsonResponse
+    {
+        return $this->transitionStatus(
+            $id,
+            IntermentAssignment::STATUS_ASSIGNED,
+            IntermentAssignment::STATUS_PICKED_UP ?? 'picked_up',
+            ['picked_up_at' => now()]
+        );
+    }
+
+    /**
+     * Shared transition helper for pick-up and start-transit.
+     */
+    private function transitionStatus(
+        string $id,
+        string $expectedStatus,
+        string $newStatus,
+        array $timestampUpdate
+    ): JsonResponse {
+        try {
+            $assignment = IntermentAssignment::find($id);
+
+            if (! $assignment) {
+                return $this->notFound('Interment assignment not found.');
+            }
+
+            if ($assignment->status !== $expectedStatus) {
+                return $this->forbidden(
+                    "Cannot transition an interment with status '{$assignment->status}'. Expected '{$expectedStatus}'."
+                );
+            }
+
+            $user = request()->user();
+            $employee = Employee::where('user_id', $user->id)->first();
+
+            if (! $employee || $employee->id !== $assignment->driver_id) {
+                return $this->forbidden('Only the assigned driver can perform this action.');
+            }
+
+            $assignment->update([
+                'status' => $newStatus,
+                ...$timestampUpdate,
+            ]);
+
+            // Flip vehicle to in_use when the trip actually starts.
+            if (in_array($newStatus, [IntermentAssignment::STATUS_PICKED_UP, IntermentAssignment::STATUS_IN_TRANSIT], true)) {
+                $assignment->vehicle->update(['status' => Vehicle::STATUS_IN_USE]);
+            }
+
+            $assignment->load(['driver', 'vehicle']);
+
+            return $this->ok(
+                'Interment status updated successfully.',
+                new IntermentAssignmentResource($assignment)
+            );
+        } catch (Throwable $e) {
+            return $this->internalServerError(
+                'Failed to update interment status: '.$e->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Driver starts transit to the interment place.
+     * picked_up → in_transit.
+     */
+    public function startTransit(string $id): JsonResponse
+    {
+        return $this->transitionStatus(
+            $id,
+            IntermentAssignment::STATUS_PICKED_UP ?? 'picked_up',
+            IntermentAssignment::STATUS_IN_TRANSIT,
+            ['in_transit_at' => now()]
+        );
+    }
+
+    /**
+     * Driver confirms the interment is done.
+     * in_transit → completed. Sets completed_at, confirmed_by, and
+     * optionally stores a completion photo.
+     */
+    public function complete(
+        CompleteIntermentRequest $request,
+        string $id
+    ): JsonResponse {
+        try {
+            $assignment = IntermentAssignment::find($id);
+
+            if (! $assignment) {
+                return $this->notFound('Interment assignment not found.');
+            }
+
+            if ($assignment->status !== IntermentAssignment::STATUS_IN_TRANSIT) {
+                return $this->forbidden(
+                    "Cannot complete an interment with status '{$assignment->status}'. Expected 'in_transit'."
+                );
+            }
+
+            $user = $request->user();
+            $employee = Employee::where('user_id', $user->id)->first();
+
+            if (! $employee || $employee->id !== $assignment->driver_id) {
+                return $this->forbidden('Only the assigned driver can complete this interment.');
+            }
+
+            $photoPath = null;
+            if ($request->hasFile('completion_photo')) {
+                $photoPath = $request->file('completion_photo')
+                    ->store('interment-completions', 'public');
+            }
+
+            DB::transaction(function () use ($assignment, $employee, $photoPath, $request) {
+                $assignment->update([
+                    'status' => IntermentAssignment::STATUS_COMPLETED,
+                    'completed_at' => now(),
+                    'confirmed_by' => $employee->id,
+                    'completion_notes' => $request->input('completion_notes'),
+                ]);
+
+                if ($photoPath) {
+                    $assignment->update(['completion_photo_path' => $photoPath]);
+                }
+
+                // Release the vehicle back to available.
+                $assignment->vehicle->update(['status' => Vehicle::STATUS_AVAILABLE]);
+
+                // Mark the funeral case as completed.
+                $assignment->funeralCase->update(['status' => 'completed']);
+            });
+
+            $assignment->load(['driver', 'vehicle', 'confirmedBy']);
+
+            return $this->ok(
+                'Interment completed successfully.',
+                new IntermentAssignmentResource($assignment)
+            );
+        } catch (Throwable $e) {
+            return $this->internalServerError(
+                'Failed to complete interment: '.$e->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Driver reports that the interment could not be completed.
+     * assigned | picked_up | in_transit → failed.
+     */
+    public function fail(Request $request, string $id): JsonResponse
+    {
+        try {
+            $assignment = IntermentAssignment::find($id);
+
+            if (! $assignment) {
+                return $this->notFound('Interment assignment not found.');
+            }
+
+            if (! in_array($assignment->status, IntermentAssignment::ACTIVE_STATUSES, true)) {
+                return $this->forbidden(
+                    "Cannot mark an interment with status '{$assignment->status}' as failed."
+                );
+            }
+
+            $request->validate([
+                'failure_reason' => ['required', 'string', 'max:500'],
+            ]);
+
+            DB::transaction(function () use ($assignment, $request) {
+                $assignment->update([
+                    'status' => IntermentAssignment::STATUS_FAILED,
+                    'failure_reason' => $request->input('failure_reason'),
+                ]);
+
+                // Release the vehicle back to available.
+                $assignment->vehicle->update(['status' => Vehicle::STATUS_AVAILABLE]);
+            });
+
+            $assignment->load(['driver', 'vehicle']);
+
+            return $this->ok(
+                'Interment marked as failed.',
+                new IntermentAssignmentResource($assignment)
+            );
+        } catch (Throwable $e) {
+            return $this->internalServerError(
+                'Failed to mark interment as failed: '.$e->getMessage()
+            );
+        }
+    }
+}

@@ -7,6 +7,7 @@ require __DIR__.'/plan.php';
 require __DIR__.'/manufacturing.php';
 require __DIR__.'/infodissemination.php';
 require __DIR__.'/chapel.php';
+require __DIR__.'/vehicle.php';
 require __DIR__.'/requisition.php';
 require __DIR__.'/inventory.php';
 require __DIR__.'/case.php';

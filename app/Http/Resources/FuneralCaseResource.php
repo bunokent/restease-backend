@@ -49,6 +49,9 @@ class FuneralCaseResource extends JsonResource
                     ? new ChapelResource($this->chapel)
                     : null
             ),
+            'interment_assignment' => $this->whenLoaded('intermentAssignment', function () {
+                return new IntermentAssignmentResource($this->intermentAssignment);
+            }),
         ];
     }
 }

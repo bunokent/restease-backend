@@ -226,6 +226,8 @@ class FuneralCaseController extends ApiController
             'clientPackage.casket',
             'clientPackage.clientPackageDetails.beneficiary',
             'clientPackage.clientPackageDetails.paymentInvoices',
+            'intermentAssignment.driver',
+            'intermentAssignment.vehicle',
         ]);
 
         return new FuneralCaseResource($funeralCase);
@@ -244,6 +246,8 @@ class FuneralCaseController extends ApiController
                 'deceasedProfile.client',
                 'chapel',
                 'clientPackage.servicePackage',
+                'intermentAssignment.driver',
+                'intermentAssignment.vehicle',
             ]);
 
             // The board only lists wakes that are currently in progress —
