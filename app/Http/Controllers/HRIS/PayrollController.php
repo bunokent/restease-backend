@@ -102,7 +102,8 @@ class PayrollController extends ApiController
 
     /**
      * Paginated history of every payslip, filterable by month / year (based on
-     * the payroll period) and searchable by payslip number.
+     * the payroll period) and role, and searchable by payslip number or the
+     * employee's name.
      */
     public function history(Request $request): JsonResponse
     {
@@ -111,6 +112,7 @@ class PayrollController extends ApiController
         }
 
         $search = trim((string) $request->query('search', ''));
+        $role = trim((string) $request->query('role', ''));
         $month = (int) $request->query('month', 0);
         $year = (int) $request->query('year', 0);
         $perPage = (int) $request->query('per_page', 8);
@@ -120,7 +122,17 @@ class PayrollController extends ApiController
             ->orderByDesc('created_at');
 
         if ($search !== '') {
-            $query->where('payslip_number', 'like', '%'.$search.'%');
+            $query->where(function ($sub) use ($search) {
+                $sub->where('payslip_number', 'like', '%'.$search.'%')
+                    ->orWhereHas('employee', function ($employeeQuery) use ($search) {
+                        $employeeQuery->where('f_name', 'like', '%'.$search.'%')
+                            ->orWhere('l_name', 'like', '%'.$search.'%');
+                    });
+            });
+        }
+
+        if ($role !== '' && in_array($role, RoleName::payrollRoles(), true)) {
+            $query->whereHas('role', fn ($roleQuery) => $roleQuery->where('name', $role));
         }
 
         if ($month >= 1 && $month <= 12) {
@@ -263,13 +275,13 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Refresh the draft payslips of every payroll role in the period.
+     * Sync the draft payslips of every payroll role in the period.
      *
      * Roles without a pay rate covering the period cannot be priced, so they
      * are skipped and reported back — the period details page shows them as a
      * note so the user knows why they have no payslip.
      */
-    public function refresh(string $id): JsonResponse
+    public function sync(string $id): JsonResponse
     {
         if (! $this->canManagePayroll()) {
             return $this->unauthorized();
@@ -303,15 +315,15 @@ class PayrollController extends ApiController
         } catch (CustomValidationException $exception) {
             return $this->payRateUnprocessable($exception);
         } catch (Throwable $throwable) {
-            Log::error('Failed to refresh payslip drafts', [
+            Log::error('Failed to sync payslip drafts', [
                 'message' => $throwable->getMessage(),
                 'period_id' => $id,
             ]);
 
-            return $this->internalServerError('Something went wrong while refreshing the payslip drafts.');
+            return $this->internalServerError('Something went wrong while syncing the payslip drafts.');
         }
 
-        return $this->ok('Payslip items refreshed successfully.', [
+        return $this->ok('Payslips synced successfully.', [
             'period' => $period,
             'payslips' => $payslips->values(),
             'roles_without_pay_rate' => $rolesWithoutPayRate,
@@ -394,6 +406,14 @@ class PayrollController extends ApiController
         if ($payslip === null) {
             return $this->notFound('Payslip not found.');
         }
+
+        // Attach the casket behind each manufacturing task so the breakdown can
+        // name it (and its per-casket rate).
+        $payslip->payslipItems->each(function ($item) {
+            if ($item->source instanceof ManufacturedCasket) {
+                $item->source->loadMissing('casketRequest.casket');
+            }
+        });
 
         return $this->ok('Payslip fetched successfully.', $payslip);
     }
@@ -619,6 +639,40 @@ class PayrollController extends ApiController
     }
 
     /**
+     * Unlock a finalized payslip, returning it to draft so it can be edited
+     * again. Only finalized payslips can be unlocked — a paid one is settled.
+     */
+    public function unfinalize(string $id): JsonResponse
+    {
+        if (! $this->canManagePayroll()) {
+            return $this->unauthorized();
+        }
+
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid payslip ID');
+        }
+
+        $payslip = Payslip::find($id);
+
+        if (! $payslip) {
+            return $this->notFound('Payslip not found.');
+        }
+
+        if (! $payslip->isFinalized()) {
+            return $this->unprocessableEntity([
+                'errors' => ['status' => ['Only finalized payslips can be reverted to draft.']],
+            ]);
+        }
+
+        $payslip->status = PayrollStatus::Draft->value;
+        $payslip->payslip_number = null;
+        $payslip->date_paid = null;
+        $payslip->save();
+
+        return $this->ok('Payslip reverted to draft.', $payslip->load(self::PAYSLIP_RELATIONS));
+    }
+
+    /**
      * Mark a finalized payslip as paid, recording the date it was settled (the
      * caller may pass one; it defaults to today). The payslip simply
      * flips to "paid". Once every payslip in the period is settled, the period
@@ -683,6 +737,12 @@ class PayrollController extends ApiController
         ])->find($id);
 
         abort_unless($payslip, 404, 'Payslip not found');
+
+        $payslip->payslipItems->each(function ($item) {
+            if ($item->source instanceof ManufacturedCasket) {
+                $item->source->loadMissing('casketRequest.casket');
+            }
+        });
 
         $pdf = Pdf::loadView('pdfs.payslip', [
             'payslip' => $payslip,
@@ -1028,6 +1088,12 @@ class PayrollController extends ApiController
             $query->whereNotNull($startColumn);
         }
 
+        // Manufacturing rates are priced per casket, so the casket must tag
+        // along with each finished task.
+        if (RoleName::isManufacturingRole($role->name)) {
+            $query->with('casketRequest');
+        }
+
         return $query->get();
     }
 
@@ -1081,6 +1147,41 @@ class PayrollController extends ApiController
     }
 
     /**
+     * The casket a manufactured task produced. Manufacturing pay rates are
+     * tied to the casket, so a task cannot be priced without one.
+     */
+    private function taskCasketId(Model $task): ?int
+    {
+        if (! $task instanceof ManufacturedCasket) {
+            return null;
+        }
+
+        $task->loadMissing('casketRequest');
+
+        $casketId = $task->casketRequest?->casket_id;
+
+        return $casketId === null ? null : (int) $casketId;
+    }
+
+    /**
+     * A human description of a manufacturing task, used in the "no pay rate"
+     * error so the message names the casket that needs a rate.
+     */
+    private function taskDescription(Model $task): string
+    {
+        if ($task instanceof ManufacturedCasket) {
+            $task->loadMissing('casketRequest.casket');
+            $casket = $task->casketRequest?->casket;
+
+            if ($casket !== null) {
+                return $casket->name;
+            }
+        }
+
+        return 'this task';
+    }
+
+    /**
      * Persist a payslip item for a task, if it is not already priced.
      *
      * Hourly roles (drivers) are paid their rate multiplied by the hours
@@ -1107,9 +1208,13 @@ class PayrollController extends ApiController
             $taskDate = $this->taskTimestamp($role, $task)?->toDateString() ?? 'the task date';
             $roleName = RoleName::tryFrom($role->name)?->displayName() ?? $role->name;
 
+            $subject = RoleName::isManufacturingRole($role->name)
+                ? $this->taskDescription($task)
+                : $roleName;
+
             throw new CustomValidationException(
                 'pay_rate',
-                "No pay rate is set for {$roleName} covering {$taskDate}. Add a pay rate before generating payroll.",
+                "No pay rate is set for {$subject} covering {$taskDate}. Add a pay rate before generating payroll.",
             );
         }
 
@@ -1171,8 +1276,16 @@ class PayrollController extends ApiController
             return [null, null];
         }
 
+        $isManufacturing = RoleName::isManufacturingRole($role->name);
+        $casketId = $isManufacturing ? $this->taskCasketId($task) : null;
+
         $payRate = PayRate::query()
             ->where('role_id', $role->id)
+            ->when(
+                $isManufacturing,
+                fn ($query) => $query->where('casket_id', $casketId),
+                fn ($query) => $query->whereNull('casket_id'),
+            )
             ->whereDate('effective_from', '<=', $date)
             ->where(function ($query) use ($date) {
                 $query->whereNull('effective_to')
@@ -1370,7 +1483,16 @@ class PayrollController extends ApiController
      */
     private function roleHasPayRate(Role $role, Carbon $start, Carbon $end): bool
     {
+        // Manufacturing roles are priced per casket, so a casket-bound rate
+        // must exist; a driver's rate is role-wide (no casket).
+        $isManufacturing = RoleName::isManufacturingRole($role->name);
+
         return PayRate::where('role_id', $role->id)
+            ->when(
+                $isManufacturing,
+                fn ($query) => $query->whereNotNull('casket_id'),
+                fn ($query) => $query->whereNull('casket_id'),
+            )
             ->whereDate('effective_from', '<=', $start->toDateString())
             ->where(function ($query) use ($end) {
                 $query->whereNull('effective_to')

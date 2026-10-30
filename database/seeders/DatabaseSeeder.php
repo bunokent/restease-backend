@@ -27,5 +27,8 @@ class DatabaseSeeder extends Seeder
         $this->call(ManufacturingSeeder::class);
         $this->call(BodyRetrievalRecordSeeder::class);
         $this->call(ChapelSeeder::class);
+        // Runs last so every manufactured casket (including those created by
+        // the manufacturing seeder) gets its pay rates.
+        $this->call(PayRateSeeder::class);
     }
 }

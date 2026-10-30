@@ -8,6 +8,7 @@ use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\HRIS\CreatePayRateRequest;
 use App\Http\Requests\HRIS\UpdatePayRateRequest;
+use App\Models\Casket;
 use App\Models\PayRate;
 use App\Models\Role;
 use Carbon\Carbon;
@@ -29,7 +30,7 @@ class PayRateController extends ApiController
             return $this->unauthorized();
         }
 
-        $payRates = PayRate::with(['role', 'createdBy'])
+        $payRates = PayRate::with(['role', 'casket', 'createdBy'])
             ->orderByDesc('effective_from')
             ->get();
 
@@ -40,9 +41,27 @@ class PayRateController extends ApiController
             ->sortBy(fn (Role $role) => $roleOrder[$role->name] ?? PHP_INT_MAX)
             ->values();
 
+        // The manufactured caskets carry their own manufacturing pay rates, so
+        // the page lists them (purchased caskets are never manufactured).
+        $caskets = Casket::where('is_purchasable', false)
+            ->orderBy('type')
+            ->get()
+            ->map(fn (Casket $casket) => [
+                'id' => $casket->id,
+                // The accessible `name` appends "Casket" to a type that already
+                // ends with it, so the type is the cleaner display label here.
+                'name' => $casket->type,
+                'type' => $casket->type,
+                'color' => $casket->color,
+                'size' => $casket->size,
+                'price' => (float) $casket->price,
+            ])
+            ->values();
+
         return $this->ok('Pay rates fetched successfully.', [
             'pay_rates' => $payRates,
             'roles' => $roles,
+            'caskets' => $caskets,
         ]);
     }
 
@@ -53,8 +72,11 @@ class PayRateController extends ApiController
     {
         $data = $request->validated();
 
+        $casketId = $this->resolveCasketId($data);
+
         $overlap = $this->assertNoOverlap(
             (int) $data['role_id'],
+            $casketId,
             $data['effective_from'],
             $data['effective_to'] ?? null
         );
@@ -66,6 +88,7 @@ class PayRateController extends ApiController
         try {
             $payRate = PayRate::create([
                 'role_id' => $data['role_id'],
+                'casket_id' => $casketId,
                 'day_rate' => $data['day_rate'],
                 'night_rate' => $data['night_rate'] ?? null,
                 'effective_from' => $data['effective_from'],
@@ -83,7 +106,7 @@ class PayRateController extends ApiController
 
         return $this->created(
             'Pay rate created successfully.',
-            $payRate->load(['role', 'createdBy'])
+            $payRate->load(['role', 'casket', 'createdBy'])
         );
     }
 
@@ -104,8 +127,11 @@ class PayRateController extends ApiController
 
         $data = $request->validated();
 
+        $casketId = $this->resolveCasketId($data);
+
         $overlap = $this->assertNoOverlap(
             (int) $data['role_id'],
+            $casketId,
             $data['effective_from'],
             $data['effective_to'] ?? null,
             $payRate->id
@@ -118,6 +144,7 @@ class PayRateController extends ApiController
         try {
             $payRate->update([
                 'role_id' => $data['role_id'],
+                'casket_id' => $casketId,
                 'day_rate' => $data['day_rate'],
                 'night_rate' => $data['night_rate'] ?? null,
                 'effective_from' => $data['effective_from'],
@@ -134,15 +161,27 @@ class PayRateController extends ApiController
 
         return $this->ok(
             'Pay rate updated successfully.',
-            $payRate->fresh()->load(['role', 'createdBy'])
+            $payRate->fresh()->load(['role', 'casket', 'createdBy'])
         );
     }
 
     /**
-     * Ensure the given period does not overlap an existing rate for the same role.
+     * A casket-bound rate id (manufacturing) or null for a role-wide rate.
+     */
+    private function resolveCasketId(array $data): ?int
+    {
+        $value = $data['casket_id'] ?? null;
+
+        return $value === null || $value === '' ? null : (int) $value;
+    }
+
+    /**
+     * Ensure the given period does not overlap an existing rate for the same
+     * role (and the same casket, for manufacturing roles).
      */
     private function assertNoOverlap(
         int $roleId,
+        ?int $casketId,
         string $effectiveFrom,
         ?string $effectiveTo,
         ?string $ignoreId = null
@@ -153,6 +192,11 @@ class PayRateController extends ApiController
             : '9999-12-31';
 
         $query = PayRate::where('role_id', $roleId)
+            ->when(
+                $casketId === null,
+                fn ($builder) => $builder->whereNull('casket_id'),
+                fn ($builder) => $builder->where('casket_id', $casketId),
+            )
             ->whereDate('effective_from', '<=', $to)
             ->where(function ($builder) use ($from) {
                 $builder->whereNull('effective_to')

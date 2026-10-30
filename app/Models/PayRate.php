@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'role_id',
+    'casket_id',
     'day_rate',
     'night_rate',
     'effective_from',
@@ -34,6 +35,15 @@ class PayRate extends Model
     public function role(): BelongsTo
     {
         return $this->belongsTo(Role::class);
+    }
+
+    /**
+     * The casket a manufacturing rate applies to (null for role-wide rates
+     * such as the driver's hourly rate).
+     */
+    public function casket(): BelongsTo
+    {
+        return $this->belongsTo(Casket::class);
     }
 
     public function createdBy(): BelongsTo

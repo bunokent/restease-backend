@@ -18,6 +18,14 @@ return new class extends Migration
                 ->constrained('roles')
                 ->cascadeOnDelete();
 
+            // Manufacturing roles (carpenter / painter / designer) are paid per
+            // casket, so each rate is tied to the casket it applies to. A null
+            // casket marks a role-wide rate (drivers, paid per hour).
+            $table->foreignId('casket_id')
+                ->nullable()
+                ->constrained('caskets')
+                ->cascadeOnDelete();
+
             $table->decimal('day_rate', 12, 2);              // standard / flat rate
             $table->decimal('night_rate', 12, 2)->nullable(); // null = flat-rate role, no shift differential
 
@@ -27,7 +35,7 @@ return new class extends Migration
             $table->foreignUuid('created_by')->nullable()->constrained('employees')->nullOnDelete();
             $table->timestamps();
 
-            $table->index(['role_id', 'effective_from']);
+            $table->index(['role_id', 'casket_id', 'effective_from']);
         });
     }
 
