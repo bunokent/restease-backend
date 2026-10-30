@@ -11,6 +11,7 @@ use App\Models\Employee;
 use App\Models\FuneralCase;
 use App\Models\IntermentAssignment;
 use App\Models\Vehicle;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -48,6 +49,23 @@ class IntermentAssignmentController extends ApiController
 
             $driver = Employee::findOrFail($data['driver_id']);
             $vehicle = Vehicle::findOrFail($data['vehicle_id']);
+
+            // Check if the vehicle is already assigned to another interment
+            // on the same date (chapel-style overlap check).
+            $overlappingAssignment = IntermentAssignment::where('vehicle_id', $vehicle->id)
+                ->whereIn('status', IntermentAssignment::ACTIVE_STATUSES)
+                ->whereHas('funeralCase', function ($query) use ($funeralCase) {
+                    $query->where('id', '!=', $funeralCase->id)
+                        ->where('interment_date', $funeralCase->interment_date);
+                })
+                ->first();
+
+            if ($overlappingAssignment) {
+                return $this->forbidden(
+                    'The selected vehicle is already assigned to another interment on '.
+                    Carbon::parse($funeralCase->interment_date)->format('M d, Y').'.'
+                );
+            }
 
             // Release the previously assigned vehicle (if any) back to
             // available so it can be re-assigned.
@@ -94,9 +112,6 @@ class IntermentAssignmentController extends ApiController
                     ]);
                     $assignment->load(['driver', 'vehicle']);
                 }
-
-                // Mark the vehicle in use while the interment trip is active.
-                $vehicle->update(['status' => Vehicle::STATUS_IN_USE]);
             });
 
             return $this->created(
@@ -260,6 +275,11 @@ class IntermentAssignmentController extends ApiController
                 'status' => $newStatus,
                 ...$timestampUpdate,
             ]);
+
+            // Flip vehicle to in_use when the trip actually starts.
+            if (in_array($newStatus, [IntermentAssignment::STATUS_PICKED_UP, IntermentAssignment::STATUS_IN_TRANSIT], true)) {
+                $assignment->vehicle->update(['status' => Vehicle::STATUS_IN_USE]);
+            }
 
             $assignment->load(['driver', 'vehicle']);
 

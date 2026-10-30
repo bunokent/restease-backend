@@ -7,7 +7,7 @@ use App\Http\Controllers\CaseManagement\IntermentAssignmentController;
 
 Route::middleware([
     'auth:sanctum',
-    'role:'.RoleName::Admin->value.','.RoleName::Frontdesk->value,
+    'role:'.RoleName::Admin->value.','.RoleName::Frontdesk->value.','.RoleName::PropertyCustodian->value,
 ])->prefix('case')->group(function () {
     Route::get('/', [FuneralCaseController::class, 'index']);
     Route::get('/get/{caseId}', [FuneralCaseController::class, 'get']);

@@ -44,6 +44,23 @@ class FuneralCaseEquipmentController extends ApiController
     }
 
     /**
+     * The case's dispatched equipment, ready for the detail view.
+     *
+     * @return array<int, mixed>
+     */
+    private function payload(FuneralCase $funeralCase): array
+    {
+        $dispatches = $funeralCase->equipmentDispatches()
+            ->with(['itemDetail.item', 'dispatcher', 'returns.returnedBy'])
+            ->orderByDesc('dispatched_at')
+            ->get();
+
+        return [
+            'dispatches' => FuneralCaseEquipmentDispatchResource::collection($dispatches)->resolve(),
+        ];
+    }
+
+    /**
      * Fixed item details that can be dispatched (with live stock).
      *
      * Ranked by how often they are actually dispatched so the most common
@@ -57,7 +74,7 @@ class FuneralCaseEquipmentController extends ApiController
             ->pluck('dispatch_count', 'item_detail_id');
 
         $items = ItemDetail::with('item')
-            ->whereHas('item', fn ($query) => $query->where('type', ItemType::Fixed->value))
+            ->whereHas('item', fn ($query) => $query->where('type', ItemType::Standard->value))
             ->get()
             ->map(fn (ItemDetail $detail) => [
                 'id' => $detail->id,
@@ -106,7 +123,7 @@ class FuneralCaseEquipmentController extends ApiController
                         );
                     }
 
-                    if ($itemDetail->item?->type !== ItemType::Fixed->value) {
+                    if ($itemDetail->item?->type !== ItemType::Standard->value) {
                         throw new CustomValidationException(
                             "items.{$index}.item_detail_id",
                             'Only reusable equipment (Fixed items) can be dispatched.'
@@ -194,6 +211,27 @@ class FuneralCaseEquipmentController extends ApiController
         }
 
         return $this->ok('Equipment dispatched successfully.', $this->payload($funeralCase));
+    }
+
+    /**
+     * Status derived from how much of the dispatched quantity is accounted for
+     * (good returns + damaged + lost).
+     */
+    private function resolveStatus(FuneralCaseEquipmentDispatch $dispatch): string
+    {
+        $accounted = (float) $dispatch->quantity_returned
+            + (float) $dispatch->quantity_damaged
+            + (float) $dispatch->quantity_lost;
+
+        if ($accounted <= 0) {
+            return FuneralCaseEquipmentDispatch::STATUS_DISPATCHED;
+        }
+
+        if ($accounted + 1e-9 >= (float) $dispatch->quantity) {
+            return FuneralCaseEquipmentDispatch::STATUS_RETURNED;
+        }
+
+        return FuneralCaseEquipmentDispatch::STATUS_PARTIALLY_RETURNED;
     }
 
     /**
@@ -373,43 +411,5 @@ class FuneralCaseEquipmentController extends ApiController
         ];
 
         return $this->ok('Damage and loss report fetched successfully.', $paginator);
-    }
-
-    /**
-     * Status derived from how much of the dispatched quantity is accounted for
-     * (good returns + damaged + lost).
-     */
-    private function resolveStatus(FuneralCaseEquipmentDispatch $dispatch): string
-    {
-        $accounted = (float) $dispatch->quantity_returned
-            + (float) $dispatch->quantity_damaged
-            + (float) $dispatch->quantity_lost;
-
-        if ($accounted <= 0) {
-            return FuneralCaseEquipmentDispatch::STATUS_DISPATCHED;
-        }
-
-        if ($accounted + 1e-9 >= (float) $dispatch->quantity) {
-            return FuneralCaseEquipmentDispatch::STATUS_RETURNED;
-        }
-
-        return FuneralCaseEquipmentDispatch::STATUS_PARTIALLY_RETURNED;
-    }
-
-    /**
-     * The case's dispatched equipment, ready for the detail view.
-     *
-     * @return array<int, mixed>
-     */
-    private function payload(FuneralCase $funeralCase): array
-    {
-        $dispatches = $funeralCase->equipmentDispatches()
-            ->with(['itemDetail.item', 'dispatcher', 'returns.returnedBy'])
-            ->orderByDesc('dispatched_at')
-            ->get();
-
-        return [
-            'dispatches' => FuneralCaseEquipmentDispatchResource::collection($dispatches)->resolve(),
-        ];
     }
 }
