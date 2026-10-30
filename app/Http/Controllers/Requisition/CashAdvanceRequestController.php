@@ -204,6 +204,8 @@ class CashAdvanceRequestController extends CashRequestController
                     'signed_at' => null,
                     'remarks' => $data['remarks'] ?? $advance->remarks,
                 ]);
+
+                $this->recordHistory($advance, 'released', $this->currentEmployee());
             });
 
             $advance = $this->loadResource($advance->refresh());

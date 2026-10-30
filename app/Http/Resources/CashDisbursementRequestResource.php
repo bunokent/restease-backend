@@ -13,6 +13,7 @@ class CashDisbursementRequestResource extends JsonResource
             'id' => $this->id,
             'request_number' => $this->request_number,
             'employee_id' => $this->employee_id,
+            'payroll_period_id' => $this->payroll_period_id,
             'purpose' => $this->purpose,
             'expense_category' => $this->expense_category,
             'requested_amount' => (float) $this->requested_amount,

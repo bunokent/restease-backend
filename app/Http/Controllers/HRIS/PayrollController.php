@@ -12,8 +12,11 @@ use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\HRIS\GeneratePayrollRequest;
 use App\Http\Requests\HRIS\UpdatePayrollDeductionsRequest;
+use App\Http\Resources\CashDisbursementRequestResource;
 use App\Models\BodyRetrievalRecord;
 use App\Models\CashAdvanceRequest;
+use App\Models\CashDisbursementRequest;
+use App\Models\CashRequestUpdate;
 use App\Models\ManufacturedCasket;
 use App\Models\PayRate;
 use App\Models\PayrollPeriod;
@@ -180,7 +183,7 @@ class PayrollController extends ApiController
     /**
      * Show a payroll period with all its payslips.
      */
-    public function showPeriod(string $id): JsonResponse
+    public function showPeriod(Request $request, string $id): JsonResponse
     {
         if (! $this->canManagePayroll()) {
             return $this->unauthorized();
@@ -205,11 +208,58 @@ class PayrollController extends ApiController
         $start = Carbon::parse($period->start_date)->startOfDay();
         $end = Carbon::parse($period->end_date)->endOfDay();
 
+        // Every disbursement request ever raised for this period, newest first,
+        // paginated (8 per page) with its full workflow trail so the page can
+        // show the lifetime of each.
+        $page = max(1, (int) $request->query('page', 1));
+
+        $disbursements = CashDisbursementRequest::with([
+            'employee',
+            'reviewedBy',
+            'formGeneratedBy',
+            'completedBy',
+            'updates',
+            'updates.editedBy',
+        ])
+            ->where('payroll_period_id', $period->id)
+            ->latest()
+            ->paginate(8, ['*'], 'page', $page);
+
+        $disbursements->through(
+            fn (CashDisbursementRequest $disbursement) => (new CashDisbursementRequestResource($disbursement))->resolve()
+        );
+
+        // The request still in flight — one that was cancelled or rejected no
+        // longer blocks a fresh request. Queried separately since the active
+        // request may not sit on the current page.
+        $activeDisbursement = $this->periodDisbursement($period->id);
+
         return $this->ok('Payroll period fetched successfully.', [
             'period' => $period,
             'payslips' => $payslips,
             'roles_without_pay_rate' => $this->rolesWithoutPayRate($start, $end),
+            'disbursement_request' => $activeDisbursement !== null
+                ? new CashDisbursementRequestResource($activeDisbursement)
+                : null,
+            'disbursement_requests' => [
+                ...$disbursements->toArray(),
+            ],
         ]);
+    }
+
+    /**
+     * The active cash disbursement request raised for a payroll period, if any.
+     *
+     * Cancelled / rejected requests no longer count, so a fresh one may be
+     * raised after the previous attempt was dropped.
+     */
+    private function periodDisbursement(string $periodId): ?CashDisbursementRequest
+    {
+        return CashDisbursementRequest::with(['employee', 'reviewedBy'])
+            ->where('payroll_period_id', $periodId)
+            ->whereNotIn('status', ['cancelled', 'rejected'])
+            ->latest()
+            ->first();
     }
 
     /**
@@ -706,6 +756,181 @@ class PayrollController extends ApiController
         $period->save();
 
         return $this->ok('Payroll period closed successfully.', $period);
+    }
+
+    /**
+     * Raise a cash disbursement request for a payroll period.
+     *
+     * Only allowed once every payslip in the period is finalized, and only one
+     * active request may exist per period. The requested amount is the net
+     * total of the period's payslips — the cash actually needed to pay the
+     * workers after their deductions.
+     */
+    public function requestDisbursement(Request $request, string $id): JsonResponse
+    {
+        if (! $this->canManagePayroll()) {
+            return $this->unauthorized();
+        }
+
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid payroll period ID');
+        }
+
+        $period = PayrollPeriod::find($id);
+
+        if ($period === null) {
+            return $this->notFound('Payroll period not found.');
+        }
+
+        if ($period->status === PayrollPeriodStatus::Closed->value) {
+            return $this->unprocessableEntity([
+                'message' => 'Closed payroll periods cannot request a disbursement.',
+                'errors' => ['period' => ['Closed payroll periods cannot request a disbursement.']],
+            ]);
+        }
+
+        $employee = Auth::user()?->employee;
+
+        if ($employee === null) {
+            return $this->forbidden('No employee record is associated with your account.');
+        }
+
+        // Every payslip that represents an obligation must be finalized before
+        // the money for the whole period can be requested.
+        $payslips = Payslip::query()
+            ->where('payroll_period_id', $period->id)
+            ->whereNotIn('status', [PayrollStatus::Void->value])
+            ->get();
+
+        if ($payslips->isEmpty()) {
+            return $this->unprocessableEntity([
+                'message' => 'This payroll period has no payslips to disburse.',
+                'errors' => ['period' => ['This payroll period has no payslips to disburse.']],
+            ]);
+        }
+
+        if ($payslips->contains(fn (Payslip $payslip) => $payslip->status === PayrollStatus::Draft->value)) {
+            return $this->unprocessableEntity([
+                'message' => 'All payslips must be finalized before requesting a disbursement.',
+                'errors' => ['period' => ['All payslips must be finalized before requesting a disbursement.']],
+            ]);
+        }
+
+        if ($payslips->contains(fn (Payslip $payslip) => $payslip->status !== PayrollStatus::Finalized->value)) {
+            return $this->unprocessableEntity([
+                'message' => 'This period already has payslips marked as paid.',
+                'errors' => ['period' => ['This period already has payslips marked as paid.']],
+            ]);
+        }
+
+        if ($this->periodDisbursement($period->id) !== null) {
+            return $this->unprocessableEntity([
+                'message' => 'A cash disbursement request already exists for this payroll period.',
+                'errors' => ['period' => ['A cash disbursement request already exists for this payroll period.']],
+            ]);
+        }
+
+        $validated = $request->validate([
+            'required_disbursement_date' => ['required', 'date', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'payment_method' => ['required', 'in:cash,cheque,bank_transfer,online'],
+            'remarks' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $total = round((float) $payslips->sum('net_amount'), 2);
+
+        if ($total <= 0) {
+            return $this->unprocessableEntity([
+                'message' => 'The net total of this period is zero, so there is nothing to disburse.',
+                'errors' => ['period' => ['The net total of this period is zero.']],
+            ]);
+        }
+
+        try {
+            $disbursement = DB::transaction(function () use ($period, $employee, $validated, $total) {
+                $disbursement = CashDisbursementRequest::create([
+                    'request_number' => $this->generateDisbursementNumber(),
+                    'employee_id' => $employee->id,
+                    'payroll_period_id' => $period->id,
+                    'purpose' => sprintf(
+                        'Payroll disbursement for %s to %s',
+                        Carbon::parse($period->start_date)->format('M j, Y'),
+                        Carbon::parse($period->end_date)->format('M j, Y'),
+                    ),
+                    'expense_category' => 'Payroll',
+                    'requested_amount' => $total,
+                    'required_disbursement_date' => $validated['required_disbursement_date'],
+                    'payment_method' => $validated['payment_method'],
+                    'status' => 'pending',
+                    'remarks' => $validated['remarks'] ?? null,
+                ]);
+
+                $this->recordDisbursementHistory($disbursement, $employee->id);
+
+                return $disbursement;
+            });
+        } catch (Throwable $throwable) {
+            Log::error('Failed to create payroll cash disbursement request', [
+                'message' => $throwable->getMessage(),
+                'period_id' => $period->id,
+            ]);
+
+            return $this->internalServerError('Something went wrong while creating the cash disbursement request.');
+        }
+
+        $disbursement = $disbursement->load(['employee', 'reviewedBy', 'updates']);
+
+        return $this->created(
+            'Cash disbursement request created successfully.',
+            new CashDisbursementRequestResource($disbursement)
+        );
+    }
+
+    /**
+     * Unique reference for a payroll disbursement, formatted CDR-XXXXXXXX to
+     * match the cash disbursement requests raised from the request module.
+     */
+    private function generateDisbursementNumber(): string
+    {
+        do {
+            $number = 'CDR-'.Str::upper(Str::random(8));
+        } while (CashDisbursementRequest::where('request_number', $number)->exists());
+
+        return $number;
+    }
+
+    /**
+     * Opening entry of the request's history trail, mirroring the cash request
+     * module so the trail reads the same wherever the request is viewed.
+     */
+    private function recordDisbursementHistory(CashDisbursementRequest $disbursement, string $employeeId): void
+    {
+        $changes = [
+            ['field' => 'purpose', 'label' => 'Purpose', 'from' => null, 'to' => $disbursement->purpose],
+            ['field' => 'expense_category', 'label' => 'Category', 'from' => null, 'to' => $disbursement->expense_category],
+            ['field' => 'requested_amount', 'label' => 'Amount requested', 'from' => null, 'to' => '₱'.number_format((float) $disbursement->requested_amount, 2)],
+            ['field' => 'required_disbursement_date', 'label' => 'Required date', 'from' => null, 'to' => Carbon::parse($disbursement->required_disbursement_date)->format('M j, Y')],
+            ['field' => 'payment_method', 'label' => 'Payment method', 'from' => null, 'to' => match ($disbursement->payment_method) {
+                'cash' => 'Cash',
+                'cheque' => 'Cheque',
+                'bank_transfer' => 'Bank Transfer',
+                'online' => 'Online Payment',
+                default => $disbursement->payment_method,
+            }],
+        ];
+
+        if ($disbursement->remarks !== null) {
+            $changes[] = ['field' => 'remarks', 'label' => 'Remarks', 'from' => null, 'to' => $disbursement->remarks];
+        }
+
+        CashRequestUpdate::create([
+            'requestable_type' => $disbursement->getMorphClass(),
+            'requestable_id' => $disbursement->getKey(),
+            'edited_by' => $employeeId,
+            'action' => 'created',
+            'status' => $disbursement->status,
+            'changes' => $changes,
+            'note' => null,
+        ]);
     }
 
     /**

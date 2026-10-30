@@ -18,4 +18,5 @@ enum AdminPermission: string
     case CAN_MANAGE_CASES = 'can.manage.cases';
     case CAN_MANAGE_PURCHASE_PAYMENTS = 'can.manage.purchase.payments';
     case CAN_MANAGE_ANNOUNCEMENTS = 'can.manage.announcements';
+    case CAN_MANAGE_PAY_RATES = 'can.manage.pay.rates';
 }

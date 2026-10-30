@@ -26,8 +26,11 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
 
 /**
  * ★─────── PAY RATES (Task-based Payroll) ───────★
+ *
+ * Admin-owned: setting (and changing) the pay rates that payroll is priced
+ * from is an administrative control, so HR personnel no longer handle it.
  */
-Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.RoleName::Admin->value])->prefix('pay-rates')->group(function () {
+Route::middleware(['auth:sanctum', 'role:'.RoleName::Admin->value])->prefix('pay-rates')->group(function () {
     Route::get('/', [PayRateController::class, 'index']);
     Route::post('/create', [PayRateController::class, 'create']);
     Route::patch('/{id}/edit', [PayRateController::class, 'update']);
@@ -58,6 +61,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
     Route::get('/periods/{id}', [PayrollController::class, 'showPeriod']);
     Route::patch('/periods/{id}', [PayrollController::class, 'updatePeriod']);
     Route::patch('/periods/{id}/close', [PayrollController::class, 'closePeriod']);
+    Route::post('/periods/{id}/request-disbursement', [PayrollController::class, 'requestDisbursement']);
     Route::post('/period/{id}', [PayrollController::class, 'refresh']);
     Route::get('/history', [PayrollController::class, 'history']);
     Route::get('/{id}', [PayrollController::class, 'show']);
