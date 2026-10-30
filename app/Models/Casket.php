@@ -49,6 +49,12 @@ class Casket extends Model
         return $this->hasOne(ItemDetail::class);
     }
 
+    /** The manufacturing pay rates recorded for this casket. */
+    public function payRates(): HasMany
+    {
+        return $this->hasMany(PayRate::class);
+    }
+
     protected function casts(): array
     {
         return [

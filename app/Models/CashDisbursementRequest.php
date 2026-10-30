@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 #[Fillable([
     'request_number',
     'employee_id',
+    'payroll_period_id',
     'reviewed_by',
     'purpose',
     'expense_category',
@@ -43,6 +44,12 @@ class CashDisbursementRequest extends Model
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class);
+    }
+
+    /** The payroll period this request settles, when raised from payroll. */
+    public function payrollPeriod(): BelongsTo
+    {
+        return $this->belongsTo(PayrollPeriod::class, 'payroll_period_id');
     }
 
     public function reviewedBy(): BelongsTo

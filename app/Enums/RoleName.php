@@ -48,4 +48,24 @@ enum RoleName: string
             self::Designer->value,
         ];
     }
+
+    /**
+     * The manufacturing team — paid per finished casket, at a rate that
+     * depends on the casket itself.
+     *
+     * @return array<int, string>
+     */
+    public static function manufacturingRoles(): array
+    {
+        return [
+            self::Carpenter->value,
+            self::Painter->value,
+            self::Designer->value,
+        ];
+    }
+
+    public static function isManufacturingRole(string $name): bool
+    {
+        return in_array($name, self::manufacturingRoles(), true);
+    }
 }

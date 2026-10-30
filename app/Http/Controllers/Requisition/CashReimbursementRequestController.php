@@ -220,6 +220,8 @@ class CashReimbursementRequestController extends CashRequestController
                     'signed_at' => null,
                     'remarks' => $data['remarks'] ?? $reimbursement->remarks,
                 ]);
+
+                $this->recordHistory($reimbursement, 'released', $this->currentEmployee());
             });
 
             $reimbursement = $this->loadResource($reimbursement->refresh());

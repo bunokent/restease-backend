@@ -221,6 +221,8 @@ class CashDisbursementRequestController extends CashRequestController
                     'signed_at' => null,
                     'remarks' => $data['remarks'] ?? $disbursement->remarks,
                 ]);
+
+                $this->recordHistory($disbursement, 'released', $this->currentEmployee());
             });
 
             $disbursement = $this->loadResource($disbursement->refresh());

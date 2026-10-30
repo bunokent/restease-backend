@@ -12,8 +12,11 @@ use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\HRIS\GeneratePayrollRequest;
 use App\Http\Requests\HRIS\UpdatePayrollDeductionsRequest;
+use App\Http\Resources\CashDisbursementRequestResource;
 use App\Models\BodyRetrievalRecord;
 use App\Models\CashAdvanceRequest;
+use App\Models\CashDisbursementRequest;
+use App\Models\CashRequestUpdate;
 use App\Models\ManufacturedCasket;
 use App\Models\PayRate;
 use App\Models\PayrollPeriod;
@@ -99,7 +102,8 @@ class PayrollController extends ApiController
 
     /**
      * Paginated history of every payslip, filterable by month / year (based on
-     * the payroll period) and searchable by payslip number.
+     * the payroll period) and role, and searchable by payslip number or the
+     * employee's name.
      */
     public function history(Request $request): JsonResponse
     {
@@ -108,6 +112,7 @@ class PayrollController extends ApiController
         }
 
         $search = trim((string) $request->query('search', ''));
+        $role = trim((string) $request->query('role', ''));
         $month = (int) $request->query('month', 0);
         $year = (int) $request->query('year', 0);
         $perPage = (int) $request->query('per_page', 8);
@@ -117,7 +122,17 @@ class PayrollController extends ApiController
             ->orderByDesc('created_at');
 
         if ($search !== '') {
-            $query->where('payslip_number', 'like', '%'.$search.'%');
+            $query->where(function ($sub) use ($search) {
+                $sub->where('payslip_number', 'like', '%'.$search.'%')
+                    ->orWhereHas('employee', function ($employeeQuery) use ($search) {
+                        $employeeQuery->where('f_name', 'like', '%'.$search.'%')
+                            ->orWhere('l_name', 'like', '%'.$search.'%');
+                    });
+            });
+        }
+
+        if ($role !== '' && in_array($role, RoleName::payrollRoles(), true)) {
+            $query->whereHas('role', fn ($roleQuery) => $roleQuery->where('name', $role));
         }
 
         if ($month >= 1 && $month <= 12) {
@@ -180,7 +195,7 @@ class PayrollController extends ApiController
     /**
      * Show a payroll period with all its payslips.
      */
-    public function showPeriod(string $id): JsonResponse
+    public function showPeriod(Request $request, string $id): JsonResponse
     {
         if (! $this->canManagePayroll()) {
             return $this->unauthorized();
@@ -205,21 +220,68 @@ class PayrollController extends ApiController
         $start = Carbon::parse($period->start_date)->startOfDay();
         $end = Carbon::parse($period->end_date)->endOfDay();
 
+        // Every disbursement request ever raised for this period, newest first,
+        // paginated (8 per page) with its full workflow trail so the page can
+        // show the lifetime of each.
+        $page = max(1, (int) $request->query('page', 1));
+
+        $disbursements = CashDisbursementRequest::with([
+            'employee',
+            'reviewedBy',
+            'formGeneratedBy',
+            'completedBy',
+            'updates',
+            'updates.editedBy',
+        ])
+            ->where('payroll_period_id', $period->id)
+            ->latest()
+            ->paginate(8, ['*'], 'page', $page);
+
+        $disbursements->through(
+            fn (CashDisbursementRequest $disbursement) => (new CashDisbursementRequestResource($disbursement))->resolve()
+        );
+
+        // The request still in flight — one that was cancelled or rejected no
+        // longer blocks a fresh request. Queried separately since the active
+        // request may not sit on the current page.
+        $activeDisbursement = $this->periodDisbursement($period->id);
+
         return $this->ok('Payroll period fetched successfully.', [
             'period' => $period,
             'payslips' => $payslips,
             'roles_without_pay_rate' => $this->rolesWithoutPayRate($start, $end),
+            'disbursement_request' => $activeDisbursement !== null
+                ? new CashDisbursementRequestResource($activeDisbursement)
+                : null,
+            'disbursement_requests' => [
+                ...$disbursements->toArray(),
+            ],
         ]);
     }
 
     /**
-     * Refresh the draft payslips of every payroll role in the period.
+     * The active cash disbursement request raised for a payroll period, if any.
+     *
+     * Cancelled / rejected requests no longer count, so a fresh one may be
+     * raised after the previous attempt was dropped.
+     */
+    private function periodDisbursement(string $periodId): ?CashDisbursementRequest
+    {
+        return CashDisbursementRequest::with(['employee', 'reviewedBy'])
+            ->where('payroll_period_id', $periodId)
+            ->whereNotIn('status', ['cancelled', 'rejected'])
+            ->latest()
+            ->first();
+    }
+
+    /**
+     * Sync the draft payslips of every payroll role in the period.
      *
      * Roles without a pay rate covering the period cannot be priced, so they
      * are skipped and reported back — the period details page shows them as a
      * note so the user knows why they have no payslip.
      */
-    public function refresh(string $id): JsonResponse
+    public function sync(string $id): JsonResponse
     {
         if (! $this->canManagePayroll()) {
             return $this->unauthorized();
@@ -253,15 +315,15 @@ class PayrollController extends ApiController
         } catch (CustomValidationException $exception) {
             return $this->payRateUnprocessable($exception);
         } catch (Throwable $throwable) {
-            Log::error('Failed to refresh payslip drafts', [
+            Log::error('Failed to sync payslip drafts', [
                 'message' => $throwable->getMessage(),
                 'period_id' => $id,
             ]);
 
-            return $this->internalServerError('Something went wrong while refreshing the payslip drafts.');
+            return $this->internalServerError('Something went wrong while syncing the payslip drafts.');
         }
 
-        return $this->ok('Payslip items refreshed successfully.', [
+        return $this->ok('Payslips synced successfully.', [
             'period' => $period,
             'payslips' => $payslips->values(),
             'roles_without_pay_rate' => $rolesWithoutPayRate,
@@ -344,6 +406,14 @@ class PayrollController extends ApiController
         if ($payslip === null) {
             return $this->notFound('Payslip not found.');
         }
+
+        // Attach the casket behind each manufacturing task so the breakdown can
+        // name it (and its per-casket rate).
+        $payslip->payslipItems->each(function ($item) {
+            if ($item->source instanceof ManufacturedCasket) {
+                $item->source->loadMissing('casketRequest.casket');
+            }
+        });
 
         return $this->ok('Payslip fetched successfully.', $payslip);
     }
@@ -569,6 +639,40 @@ class PayrollController extends ApiController
     }
 
     /**
+     * Unlock a finalized payslip, returning it to draft so it can be edited
+     * again. Only finalized payslips can be unlocked — a paid one is settled.
+     */
+    public function unfinalize(string $id): JsonResponse
+    {
+        if (! $this->canManagePayroll()) {
+            return $this->unauthorized();
+        }
+
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid payslip ID');
+        }
+
+        $payslip = Payslip::find($id);
+
+        if (! $payslip) {
+            return $this->notFound('Payslip not found.');
+        }
+
+        if (! $payslip->isFinalized()) {
+            return $this->unprocessableEntity([
+                'errors' => ['status' => ['Only finalized payslips can be reverted to draft.']],
+            ]);
+        }
+
+        $payslip->status = PayrollStatus::Draft->value;
+        $payslip->payslip_number = null;
+        $payslip->date_paid = null;
+        $payslip->save();
+
+        return $this->ok('Payslip reverted to draft.', $payslip->load(self::PAYSLIP_RELATIONS));
+    }
+
+    /**
      * Mark a finalized payslip as paid, recording the date it was settled (the
      * caller may pass one; it defaults to today). The payslip simply
      * flips to "paid". Once every payslip in the period is settled, the period
@@ -633,6 +737,12 @@ class PayrollController extends ApiController
         ])->find($id);
 
         abort_unless($payslip, 404, 'Payslip not found');
+
+        $payslip->payslipItems->each(function ($item) {
+            if ($item->source instanceof ManufacturedCasket) {
+                $item->source->loadMissing('casketRequest.casket');
+            }
+        });
 
         $pdf = Pdf::loadView('pdfs.payslip', [
             'payslip' => $payslip,
@@ -706,6 +816,181 @@ class PayrollController extends ApiController
         $period->save();
 
         return $this->ok('Payroll period closed successfully.', $period);
+    }
+
+    /**
+     * Raise a cash disbursement request for a payroll period.
+     *
+     * Only allowed once every payslip in the period is finalized, and only one
+     * active request may exist per period. The requested amount is the net
+     * total of the period's payslips — the cash actually needed to pay the
+     * workers after their deductions.
+     */
+    public function requestDisbursement(Request $request, string $id): JsonResponse
+    {
+        if (! $this->canManagePayroll()) {
+            return $this->unauthorized();
+        }
+
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid payroll period ID');
+        }
+
+        $period = PayrollPeriod::find($id);
+
+        if ($period === null) {
+            return $this->notFound('Payroll period not found.');
+        }
+
+        if ($period->status === PayrollPeriodStatus::Closed->value) {
+            return $this->unprocessableEntity([
+                'message' => 'Closed payroll periods cannot request a disbursement.',
+                'errors' => ['period' => ['Closed payroll periods cannot request a disbursement.']],
+            ]);
+        }
+
+        $employee = Auth::user()?->employee;
+
+        if ($employee === null) {
+            return $this->forbidden('No employee record is associated with your account.');
+        }
+
+        // Every payslip that represents an obligation must be finalized before
+        // the money for the whole period can be requested.
+        $payslips = Payslip::query()
+            ->where('payroll_period_id', $period->id)
+            ->whereNotIn('status', [PayrollStatus::Void->value])
+            ->get();
+
+        if ($payslips->isEmpty()) {
+            return $this->unprocessableEntity([
+                'message' => 'This payroll period has no payslips to disburse.',
+                'errors' => ['period' => ['This payroll period has no payslips to disburse.']],
+            ]);
+        }
+
+        if ($payslips->contains(fn (Payslip $payslip) => $payslip->status === PayrollStatus::Draft->value)) {
+            return $this->unprocessableEntity([
+                'message' => 'All payslips must be finalized before requesting a disbursement.',
+                'errors' => ['period' => ['All payslips must be finalized before requesting a disbursement.']],
+            ]);
+        }
+
+        if ($payslips->contains(fn (Payslip $payslip) => $payslip->status !== PayrollStatus::Finalized->value)) {
+            return $this->unprocessableEntity([
+                'message' => 'This period already has payslips marked as paid.',
+                'errors' => ['period' => ['This period already has payslips marked as paid.']],
+            ]);
+        }
+
+        if ($this->periodDisbursement($period->id) !== null) {
+            return $this->unprocessableEntity([
+                'message' => 'A cash disbursement request already exists for this payroll period.',
+                'errors' => ['period' => ['A cash disbursement request already exists for this payroll period.']],
+            ]);
+        }
+
+        $validated = $request->validate([
+            'required_disbursement_date' => ['required', 'date', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'payment_method' => ['required', 'in:cash,cheque,bank_transfer,online'],
+            'remarks' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $total = round((float) $payslips->sum('net_amount'), 2);
+
+        if ($total <= 0) {
+            return $this->unprocessableEntity([
+                'message' => 'The net total of this period is zero, so there is nothing to disburse.',
+                'errors' => ['period' => ['The net total of this period is zero.']],
+            ]);
+        }
+
+        try {
+            $disbursement = DB::transaction(function () use ($period, $employee, $validated, $total) {
+                $disbursement = CashDisbursementRequest::create([
+                    'request_number' => $this->generateDisbursementNumber(),
+                    'employee_id' => $employee->id,
+                    'payroll_period_id' => $period->id,
+                    'purpose' => sprintf(
+                        'Payroll disbursement for %s to %s',
+                        Carbon::parse($period->start_date)->format('M j, Y'),
+                        Carbon::parse($period->end_date)->format('M j, Y'),
+                    ),
+                    'expense_category' => 'Payroll',
+                    'requested_amount' => $total,
+                    'required_disbursement_date' => $validated['required_disbursement_date'],
+                    'payment_method' => $validated['payment_method'],
+                    'status' => 'pending',
+                    'remarks' => $validated['remarks'] ?? null,
+                ]);
+
+                $this->recordDisbursementHistory($disbursement, $employee->id);
+
+                return $disbursement;
+            });
+        } catch (Throwable $throwable) {
+            Log::error('Failed to create payroll cash disbursement request', [
+                'message' => $throwable->getMessage(),
+                'period_id' => $period->id,
+            ]);
+
+            return $this->internalServerError('Something went wrong while creating the cash disbursement request.');
+        }
+
+        $disbursement = $disbursement->load(['employee', 'reviewedBy', 'updates']);
+
+        return $this->created(
+            'Cash disbursement request created successfully.',
+            new CashDisbursementRequestResource($disbursement)
+        );
+    }
+
+    /**
+     * Unique reference for a payroll disbursement, formatted CDR-XXXXXXXX to
+     * match the cash disbursement requests raised from the request module.
+     */
+    private function generateDisbursementNumber(): string
+    {
+        do {
+            $number = 'CDR-'.Str::upper(Str::random(8));
+        } while (CashDisbursementRequest::where('request_number', $number)->exists());
+
+        return $number;
+    }
+
+    /**
+     * Opening entry of the request's history trail, mirroring the cash request
+     * module so the trail reads the same wherever the request is viewed.
+     */
+    private function recordDisbursementHistory(CashDisbursementRequest $disbursement, string $employeeId): void
+    {
+        $changes = [
+            ['field' => 'purpose', 'label' => 'Purpose', 'from' => null, 'to' => $disbursement->purpose],
+            ['field' => 'expense_category', 'label' => 'Category', 'from' => null, 'to' => $disbursement->expense_category],
+            ['field' => 'requested_amount', 'label' => 'Amount requested', 'from' => null, 'to' => '₱'.number_format((float) $disbursement->requested_amount, 2)],
+            ['field' => 'required_disbursement_date', 'label' => 'Required date', 'from' => null, 'to' => Carbon::parse($disbursement->required_disbursement_date)->format('M j, Y')],
+            ['field' => 'payment_method', 'label' => 'Payment method', 'from' => null, 'to' => match ($disbursement->payment_method) {
+                'cash' => 'Cash',
+                'cheque' => 'Cheque',
+                'bank_transfer' => 'Bank Transfer',
+                'online' => 'Online Payment',
+                default => $disbursement->payment_method,
+            }],
+        ];
+
+        if ($disbursement->remarks !== null) {
+            $changes[] = ['field' => 'remarks', 'label' => 'Remarks', 'from' => null, 'to' => $disbursement->remarks];
+        }
+
+        CashRequestUpdate::create([
+            'requestable_type' => $disbursement->getMorphClass(),
+            'requestable_id' => $disbursement->getKey(),
+            'edited_by' => $employeeId,
+            'action' => 'created',
+            'status' => $disbursement->status,
+            'changes' => $changes,
+            'note' => null,
+        ]);
     }
 
     /**
@@ -803,6 +1088,12 @@ class PayrollController extends ApiController
             $query->whereNotNull($startColumn);
         }
 
+        // Manufacturing rates are priced per casket, so the casket must tag
+        // along with each finished task.
+        if (RoleName::isManufacturingRole($role->name)) {
+            $query->with('casketRequest');
+        }
+
         return $query->get();
     }
 
@@ -856,6 +1147,41 @@ class PayrollController extends ApiController
     }
 
     /**
+     * The casket a manufactured task produced. Manufacturing pay rates are
+     * tied to the casket, so a task cannot be priced without one.
+     */
+    private function taskCasketId(Model $task): ?int
+    {
+        if (! $task instanceof ManufacturedCasket) {
+            return null;
+        }
+
+        $task->loadMissing('casketRequest');
+
+        $casketId = $task->casketRequest?->casket_id;
+
+        return $casketId === null ? null : (int) $casketId;
+    }
+
+    /**
+     * A human description of a manufacturing task, used in the "no pay rate"
+     * error so the message names the casket that needs a rate.
+     */
+    private function taskDescription(Model $task): string
+    {
+        if ($task instanceof ManufacturedCasket) {
+            $task->loadMissing('casketRequest.casket');
+            $casket = $task->casketRequest?->casket;
+
+            if ($casket !== null) {
+                return $casket->name;
+            }
+        }
+
+        return 'this task';
+    }
+
+    /**
      * Persist a payslip item for a task, if it is not already priced.
      *
      * Hourly roles (drivers) are paid their rate multiplied by the hours
@@ -882,9 +1208,13 @@ class PayrollController extends ApiController
             $taskDate = $this->taskTimestamp($role, $task)?->toDateString() ?? 'the task date';
             $roleName = RoleName::tryFrom($role->name)?->displayName() ?? $role->name;
 
+            $subject = RoleName::isManufacturingRole($role->name)
+                ? $this->taskDescription($task)
+                : $roleName;
+
             throw new CustomValidationException(
                 'pay_rate',
-                "No pay rate is set for {$roleName} covering {$taskDate}. Add a pay rate before generating payroll.",
+                "No pay rate is set for {$subject} covering {$taskDate}. Add a pay rate before generating payroll.",
             );
         }
 
@@ -946,8 +1276,16 @@ class PayrollController extends ApiController
             return [null, null];
         }
 
+        $isManufacturing = RoleName::isManufacturingRole($role->name);
+        $casketId = $isManufacturing ? $this->taskCasketId($task) : null;
+
         $payRate = PayRate::query()
             ->where('role_id', $role->id)
+            ->when(
+                $isManufacturing,
+                fn ($query) => $query->where('casket_id', $casketId),
+                fn ($query) => $query->whereNull('casket_id'),
+            )
             ->whereDate('effective_from', '<=', $date)
             ->where(function ($query) use ($date) {
                 $query->whereNull('effective_to')
@@ -1145,7 +1483,16 @@ class PayrollController extends ApiController
      */
     private function roleHasPayRate(Role $role, Carbon $start, Carbon $end): bool
     {
+        // Manufacturing roles are priced per casket, so a casket-bound rate
+        // must exist; a driver's rate is role-wide (no casket).
+        $isManufacturing = RoleName::isManufacturingRole($role->name);
+
         return PayRate::where('role_id', $role->id)
+            ->when(
+                $isManufacturing,
+                fn ($query) => $query->whereNotNull('casket_id'),
+                fn ($query) => $query->whereNull('casket_id'),
+            )
             ->whereDate('effective_from', '<=', $start->toDateString())
             ->where(function ($query) use ($end) {
                 $query->whereNull('effective_to')

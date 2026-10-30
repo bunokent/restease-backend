@@ -12,13 +12,12 @@ use App\Models\FuneralCase;
 use App\Models\JobFulfillment;
 use App\Models\JobRequest;
 use App\Models\Notification;
-use App\Models\PayrollPeriod;
-use App\Models\Payslip;
 use App\Models\PurchaseOrder;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\RequestItemUpdate;
 use App\Models\User;
+use App\Support\Notifications\CashDisbursementNotification;
 use App\Support\Notifications\PurchaseOrderNotification;
 use App\Support\Notifications\PurchaseRequestNotification;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -112,26 +111,18 @@ class AppServiceProvider extends ServiceProvider
         });
 
         // ================================================================
-        // 3. CASH DISBURSEMENT REQUESTS (For Employees)
+        // 3. CASH DISBURSEMENT REQUESTS (Admins + HR on filing, requester on
+        //    each workflow step)
         // ================================================================
-        CashDisbursementRequest::updated(function ($request) use ($notifyEmployee) {
-            if (! $request->wasChanged('status')) {
-                return;
-            }
+        $cashDisbursementNotifications = app(CashDisbursementNotification::class);
 
-            $statusMap = [
-                'awaiting_disbursement' => ['request_approved', 'Your cash disbursement was approved', "Request {$request->request_number} is approved and awaiting disbursement."],
-                'rejected' => ['request_declined', 'Your cash disbursement was rejected', "Request {$request->request_number} was rejected."],
-                'returned' => ['request_declined', 'Your cash disbursement needs correction', "Request {$request->request_number} was returned for correction."],
-                'form_generated' => ['request_approved', 'Your disbursement form is ready', "The form for {$request->request_number} is ready for download and signature."],
-                'completed' => ['request_completed', 'Your cash disbursement is completed', "Request {$request->request_number} has been fully completed."],
-            ];
+        CashDisbursementRequest::created(
+            fn (CashDisbursementRequest $request) => $cashDisbursementNotifications->notifyCreated($request)
+        );
 
-            if (isset($statusMap[$request->status])) {
-                [$type, $title, $message] = $statusMap[$request->status];
-                $notifyEmployee($request, $type, $title, $message, 'disburse');
-            }
-        });
+        CashDisbursementRequest::updated(
+            fn (CashDisbursementRequest $request) => $cashDisbursementNotifications->notifyUpdated($request)
+        );
 
         // ================================================================
         // 4. CASH REIMBURSEMENT REQUESTS (For Employees)
@@ -209,49 +200,6 @@ class AppServiceProvider extends ServiceProvider
                         'title' => 'Employee Status Updated',
                         'message' => "{$employee->f_name} {$employee->l_name} is now marked as {$employee->employment_status}.",
                         'link' => "/hr/employees/{$employee->id}",
-                        'is_read' => false,
-                    ]);
-                }
-            }
-        });
-
-        // Payroll Period Generated
-        PayrollPeriod::created(function ($period) {
-            $hrUsers = User::whereHas('roles', function ($r) {
-                $r->whereIn('name', ['admin', 'hr_personnel']);
-            })->get();
-
-            foreach ($hrUsers as $user) {
-                Notification::create([
-                    'user_id' => $user->id,
-                    'type' => 'payroll_generated',
-                    'title' => 'New Payroll Period Generated',
-                    'message' => "A payroll period for {$period->start_date} to {$period->end_date} has been created.",
-                    'link' => "/hr/payroll/{$period->id}",
-                    'is_read' => false,
-                ]);
-            }
-        });
-
-        // Payslip Finalized or Paid
-        Payslip::updated(function ($payslip) {
-            if ($payslip->wasChanged('status') && in_array($payslip->status, ['finalized', 'paid'])) {
-                $hrUsers = User::whereHas('roles', function ($r) {
-                    $r->whereIn('name', ['admin', 'hr_personnel']);
-                })->get();
-
-                $title = $payslip->status === 'finalized' ? 'Payslip Finalized' : 'Payslip Paid';
-                $message = $payslip->status === 'finalized'
-                    ? "Payslip {$payslip->payslip_number} has been finalized and locked."
-                    : "Payslip {$payslip->payslip_number} has been marked as paid.";
-
-                foreach ($hrUsers as $user) {
-                    Notification::create([
-                        'user_id' => $user->id,
-                        'type' => $payslip->status === 'paid' ? 'payslip_paid' : 'payslip_finalized',
-                        'title' => $title,
-                        'message' => $message,
-                        'link' => "/hr/payslips/{$payslip->id}",
                         'is_read' => false,
                     ]);
                 }

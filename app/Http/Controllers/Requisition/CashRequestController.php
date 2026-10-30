@@ -548,6 +548,8 @@ abstract class CashRequestController extends ApiController
                     'returned_at' => null,
                     'remarks' => $data['remarks'] ?? $model->remarks,
                 ]);
+
+                $this->recordHistory($model, 'approved', $this->currentEmployee());
             });
 
             $model = $this->loadResource($model->refresh());
@@ -582,6 +584,8 @@ abstract class CashRequestController extends ApiController
                     'reviewed_at' => now(),
                     'rejection_reason' => $data['rejection_reason'],
                 ]);
+
+                $this->recordHistory($model, 'rejected', $this->currentEmployee(), note: $data['rejection_reason']);
             });
 
             $model = $this->loadResource($model->refresh());
@@ -710,6 +714,8 @@ abstract class CashRequestController extends ApiController
                     'status' => 'awaiting_signed_form',
                     'awaiting_signature_at' => now(),
                 ]);
+
+                $this->recordHistory($model, 'awaiting_signature', $this->currentEmployee());
             });
 
             $model = $this->loadResource($model->refresh());
@@ -748,6 +754,8 @@ abstract class CashRequestController extends ApiController
                     'completed_at' => now(),
                     'completed_by' => $this->currentEmployee()?->id,
                 ]);
+
+                $this->recordHistory($model, 'completed', $this->currentEmployee());
             });
 
             $model = $this->loadResource($model->refresh());
