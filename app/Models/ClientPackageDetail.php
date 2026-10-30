@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'service_end_date',
     'payment_start_date',
     'payment_end_date',
+    'certificate_no',
 ])]
 
 class ClientPackageDetail extends Model

@@ -159,8 +159,9 @@ class FuneralCaseController extends ApiController
         try {
             $data = $request->validated();
 
-            // The dialog marks the address optional; the column is NOT NULL,
-            // so a blanked address means "leave the stored value alone".
+            // The dialog marks the address optional; a blanked address means
+            // "leave the stored value alone" — clearing the field should not
+            // wipe the wake location a previous booking stored.
             if (array_key_exists('address', $data)
                 && $data['address'] === null) {
                 unset($data['address']);
@@ -406,11 +407,11 @@ class FuneralCaseController extends ApiController
                     'body_retrieval_record_id' => $record?->id,
                     'client_package_id' => $clientPackage->id,
                     'case_number' => 'FC-'.Str::upper(Str::random(8)),
-                    'address' => $data['address'] ?? $client->address,
+                    'address' => $data['address'] ?? null,
                     'interment_date' => $data['interment_date'] ?? null,
                     'interment_time' => $data['interment_time'] ?? null,
                     'interment_place' => $data['interment_place'] ?? null,
-                    'interment_type' => $data['interment_type'],
+                    'interment_type' => $data['interment_type'] ?? null,
                     'status' => 'pending',
                 ]);
 

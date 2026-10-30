@@ -8,8 +8,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Str;
 
 #[Fillable([
+    'package_no',
     'client_id',
     'service_package_id',
     'casket_id',
@@ -23,6 +25,38 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[WithoutTimestamps]
 class ClientPackage extends Model
 {
+    /**
+     * Every package gets a readable reference on creation, e.g. PKG-2026-000001.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (ClientPackage $package) {
+            if (empty($package->package_no)) {
+                $package->package_no = static::nextPackageNumber();
+            }
+        });
+    }
+
+    /**
+     * Build a unique package number (PKG-YYYY-000001) from the packages that
+     * already exist for the current year, retrying until the number is free.
+     */
+    public static function nextPackageNumber(): string
+    {
+        $prefix = 'PKG-'.now()->format('Y').'-';
+
+        $sequence = (int) static::query()
+            ->where('package_no', 'like', $prefix.'%')
+            ->count() + 1;
+
+        do {
+            $number = $prefix.Str::padLeft((string) $sequence, 6, '0');
+            $sequence++;
+        } while (static::where('package_no', $number)->exists());
+
+        return $number;
+    }
+
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);

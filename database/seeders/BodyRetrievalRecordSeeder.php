@@ -70,7 +70,6 @@ class BodyRetrievalRecordSeeder extends Seeder
                 $attachClient = $clientIds->isNotEmpty() && $i % 3 !== 0;
 
                 $profile = DeceasedProfile::create([
-                    'client_id' => $attachClient ? $clientIds->random() : null,
                     'f_name' => fake()->firstName(),
                     'l_name' => fake()->lastName(),
                     'sex' => fake()->randomElement(['male', 'female']),

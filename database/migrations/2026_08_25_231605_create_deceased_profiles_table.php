@@ -38,13 +38,13 @@ return new class extends Migration
             $table->foreignUuid('deceased_profile_id')->constrained()->cascadeOnDelete();
             $table->foreignId('client_package_id')->unique()->constrained()->cascadeOnDelete();
             $table->ForeignUuid('chapel_id')->nullable()->constrained()->nullOnDelete();
-            $table->string('address');
+            $table->string('address')->nullable();
             $table->string('case_number');
             $table->date('wake_start_date')->nullable();
             $table->date('interment_date')->nullable();
             $table->time('interment_time')->nullable();
             $table->string('interment_place')->nullable();
-            $table->enum('interment_type', ['burial', 'cremation'])->default('burial');
+            $table->enum('interment_type', ['burial', 'cremation'])->nullable();
             $table->string('notes')->nullable();
             $table->enum('status', ['pending', 'ongoing', 'completed'])->default('pending');
             $table->timestamp('created_at')->useCurrent();

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\RoleName;
+use App\Http\Controllers\CaseManagement\AdditionalExpenseController;
 use App\Http\Controllers\CaseManagement\FuneralCaseController;
 use App\Http\Controllers\CaseManagement\FuneralCaseEquipmentController;
 use App\Http\Controllers\CaseManagement\IntermentAssignmentController;
@@ -14,6 +15,12 @@ Route::middleware([
     Route::post('/store/new-client', [FuneralCaseController::class, 'storeWithNewClient']);
     Route::post('/store/{client}', [FuneralCaseController::class, 'store']);
     Route::post('/{funeralCase}/approve', [FuneralCaseController::class, 'approve']);
+
+    // Extra charges raised on a case, tracked as paid or unpaid.
+    Route::get('/{funeralCase}/additional-expenses', [AdditionalExpenseController::class, 'index']);
+    Route::post('/{funeralCase}/additional-expenses', [AdditionalExpenseController::class, 'store']);
+    Route::patch('/{funeralCase}/additional-expenses/{additionalExpense}', [AdditionalExpenseController::class, 'update'])->scopeBindings();
+    Route::delete('/{funeralCase}/additional-expenses/{additionalExpense}', [AdditionalExpenseController::class, 'destroy'])->scopeBindings();
 });
 
 /*

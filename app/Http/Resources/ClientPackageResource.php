@@ -17,6 +17,7 @@ class ClientPackageResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'package_no' => $this->package_no,
             'client_id' => $this->client_id,
             'casket_id' => $this->casket_id,
             'quantity' => $this->quantity,
