@@ -64,4 +64,12 @@ class FuneralCase extends Model
     {
         return $this->hasMany(FuneralCaseEquipmentDispatch::class);
     }
+
+    /**
+     * Extra charges raised on the case beyond its service package.
+     */
+    public function additionalExpenses(): HasMany
+    {
+        return $this->hasMany(AdditionalExpense::class);
+    }
 }
