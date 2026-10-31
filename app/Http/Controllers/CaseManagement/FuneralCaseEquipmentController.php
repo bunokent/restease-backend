@@ -74,7 +74,10 @@ class FuneralCaseEquipmentController extends ApiController
             ->pluck('dispatch_count', 'item_detail_id');
 
         $items = ItemDetail::with('item')
-            ->whereHas('item', fn ($query) => $query->where('type', ItemType::Standard->value))
+            ->whereHas('item', function ($query) {
+                $query->where('type', ItemType::Standard->value)
+                    ->where('is_wake_item', 'true');
+            })
             ->get()
             ->map(fn (ItemDetail $detail) => [
                 'id' => $detail->id,
