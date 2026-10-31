@@ -51,6 +51,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::post('/{id}/approve', [PurchaseOrderController::class, 'approve']);
     Route::post('/{id}/decline', [PurchaseOrderController::class, 'decline']);
     Route::post('/{id}/mark-complete', [PurchaseOrderController::class, 'markAsCompleted']);
+    Route::post('/{id}/disbursements', [PurchaseOrderController::class, 'storeDisbursement']);
     Route::get('/{id}/receipt', [PurchaseOrderController::class, 'viewReceipt']);
     Route::get('/{id}/pdf', [PurchaseOrderController::class, 'downloadPdf']);
     Route::patch('/{id}/mark-pending', [PurchaseOrderController::class, 'markAsPending']);

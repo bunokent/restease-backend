@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\CreatePurchaseOrderDisbursement;
 use App\Actions\UpdateRequestStatus;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
@@ -293,6 +294,10 @@ class PurchaseRequestController extends ApiController
                             'tax_amount' => $taxAmount,
                             'total' => $orderSubtotal + $taxAmount + $shippingCharge,
                         ]);
+
+                        // A submitted order raises the cash disbursement that
+                        // pays for it; drafts are skipped inside the action.
+                        app(CreatePurchaseOrderDisbursement::class)->execute($purchaseOrder);
                     }
                 }
 

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\CreatePurchaseOrderDisbursement;
+use App\Actions\SyncPurchaseOrderDisbursement;
 use App\Actions\UpdateRequestStatus;
 use App\Actions\UpdateStock;
 use App\Enums\ItemInventoryLogType;
@@ -9,11 +11,13 @@ use App\Enums\ItemType;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\ApprovePORequest;
+use App\Http\Requests\Purchasing\CreatePurchaseOrderDisbursementRequest;
 use App\Http\Requests\Purchasing\DeclinePORequest;
 use App\Http\Requests\Purchasing\MarkPOAsCompleteRequest;
 use App\Http\Requests\Purchasing\UpdatePurchaseOrderRequest;
 use App\Http\Resources\RequestResource;
 use App\Http\Resources\SupplierResource;
+use App\Models\CashDisbursementRequest;
 use App\Models\Employee;
 use App\Models\Item;
 use App\Models\ItemDetail;
@@ -87,7 +91,7 @@ class PurchaseOrderController extends ApiController
         ]);
     }
 
-    public function show(string $id): JsonResponse
+    public function show(HttpRequest $request, string $id): JsonResponse
     {
         if (! Str::isUuid($id)) {
             return $this->badRequest('Invalid Purchase order ID');
@@ -111,7 +115,101 @@ class PurchaseOrderController extends ApiController
             return $this->notFound('Purchase order not found');
         }
 
-        return $this->ok('Purchase order fetched successfully', $purchaseOrder);
+        // Every cash disbursement raised for this order, newest first,
+        // paginated (8 per page) with its full workflow trail so the details
+        // page can show the lifetime of each.
+        $page = max(1, (int) $request->query('page', 1));
+
+        $disbursements = CashDisbursementRequest::with([
+            'employee',
+            'reviewedBy',
+            'formGeneratedBy',
+            'completedBy',
+            'purchaseOrder',
+            'updates',
+            'updates.editedBy',
+        ])
+            ->where('purchase_order_id', $purchaseOrder->id)
+            ->latest()
+            ->paginate(8, ['*'], 'page', $page);
+
+        return $this->ok('Purchase order fetched successfully', [
+            ...$purchaseOrder->toArray(),
+            'cash_disbursements' => [...$disbursements->toArray()],
+        ]);
+    }
+
+    /**
+     * Raise an additional cash disbursement for an approved pay-on-purchase
+     * order — the fallback for a price mismatch that left the released funds
+     * short.
+     */
+    public function storeDisbursement(CreatePurchaseOrderDisbursementRequest $request, string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        // Raising the fallback request is the property custodian's action;
+        // an administrator only views purchase orders.
+        if (! Auth::user()->hasRoleName(RoleName::PropertyCustodian->value)) {
+            return $this->forbidden('Only a property custodian can raise an additional disbursement.');
+        }
+
+        if ($purchaseOrder->status !== 'approved') {
+            return $this->badRequest('Additional disbursements can only be raised for approved purchase orders.');
+        }
+
+        if (($purchaseOrder->payment_terms ?? null) !== 'on_purchase') {
+            return $this->badRequest('Additional disbursements are only available for pay-on-purchase orders.');
+        }
+
+        // The requester may attach a supporting document (quotation, receipt…).
+        $documentPath = null;
+        $documentUrl = null;
+
+        if ($request->hasFile('supporting_document')) {
+            $documentPath = $request->file('supporting_document')
+                ->store('cash_disbursement_documents', 'public');
+            $documentUrl = Storage::disk('public')->url($documentPath);
+        }
+
+        try {
+            $disbursement = DB::transaction(
+                fn () => app(CreatePurchaseOrderDisbursement::class)
+                    ->createAdditional($purchaseOrder, $request->validated(), $documentPath, $documentUrl)
+            );
+
+            $disbursement = $disbursement->load([
+                'employee',
+                'reviewedBy',
+                'formGeneratedBy',
+                'completedBy',
+                'updates',
+                'updates.editedBy',
+                'purchaseOrder',
+            ]);
+
+            return $this->created(
+                'Cash disbursement request submitted successfully.',
+                $disbursement
+            );
+        } catch (Throwable $throwable) {
+            Log::error('Failed to create purchase order disbursement', [
+                'purchase_order_id' => $id,
+                'message' => $throwable->getMessage(),
+            ]);
+
+            return $this->internalServerError(
+                'Something went wrong while creating the cash disbursement.'
+            );
+        }
     }
 
     public function updateIndex(string $id): JsonResponse
@@ -295,6 +393,10 @@ class PurchaseOrderController extends ApiController
                         $changes
                     );
                 }
+
+                // Keep a still-pending linked disbursement's amount in step
+                // with the order total the admin just edited.
+                app(SyncPurchaseOrderDisbursement::class)->syncAmount($purchaseOrder);
             });
         } catch (Throwable $throwable) {
             return $this->badRequest($throwable->getMessage());
@@ -393,6 +495,9 @@ class PurchaseOrderController extends ApiController
                     'status' => 'declined',
                     'declined_reason' => $data['reason'],
                 ]);
+
+                // Declining the order declines the disbursement that pays for it.
+                app(SyncPurchaseOrderDisbursement::class)->decline($purchaseOrder, $data['reason']);
             });
         } catch (Throwable $throwable) {
             return $this->dump($throwable->getMessage());
@@ -443,6 +548,9 @@ class PurchaseOrderController extends ApiController
                     'status' => 'approved',
                     'remarks' => $data['remarks'] ?? null,
                 ]);
+
+                // Approving the order approves the disbursement that pays for it.
+                app(SyncPurchaseOrderDisbursement::class)->approve($purchaseOrder);
             });
         } catch (Throwable $throwable) {
             return $this->dump($throwable->getMessage());
@@ -707,6 +815,9 @@ class PurchaseOrderController extends ApiController
             'status' => 'pending',
             'completed_at' => null,
         ]);
+
+        // Submitting a draft order raises its linked cash disbursement.
+        app(CreatePurchaseOrderDisbursement::class)->execute($purchaseOrder);
 
         return $this->ok('Purchase order marked as pending successfully.');
     }

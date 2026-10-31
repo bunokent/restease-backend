@@ -12,7 +12,6 @@ use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\HRIS\GeneratePayrollRequest;
 use App\Http\Requests\HRIS\UpdatePayrollDeductionsRequest;
-use App\Http\Resources\CashDisbursementRequestResource;
 use App\Models\BodyRetrievalRecord;
 use App\Models\CashAdvanceRequest;
 use App\Models\CashDisbursementRequest;
@@ -237,10 +236,6 @@ class PayrollController extends ApiController
             ->latest()
             ->paginate(8, ['*'], 'page', $page);
 
-        $disbursements->through(
-            fn (CashDisbursementRequest $disbursement) => (new CashDisbursementRequestResource($disbursement))->resolve()
-        );
-
         // The request still in flight — one that was cancelled or rejected no
         // longer blocks a fresh request. Queried separately since the active
         // request may not sit on the current page.
@@ -250,9 +245,7 @@ class PayrollController extends ApiController
             'period' => $period,
             'payslips' => $payslips,
             'roles_without_pay_rate' => $this->rolesWithoutPayRate($start, $end),
-            'disbursement_request' => $activeDisbursement !== null
-                ? new CashDisbursementRequestResource($activeDisbursement)
-                : null,
+            'disbursement_request' => $activeDisbursement,
             'disbursement_requests' => [
                 ...$disbursements->toArray(),
             ],
@@ -941,7 +934,7 @@ class PayrollController extends ApiController
 
         return $this->created(
             'Cash disbursement request created successfully.',
-            new CashDisbursementRequestResource($disbursement)
+            $disbursement
         );
     }
 

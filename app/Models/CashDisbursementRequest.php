@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
     'request_number',
     'employee_id',
     'payroll_period_id',
+    'purchase_order_id',
     'reviewed_by',
     'purpose',
     'expense_category',
@@ -50,6 +51,12 @@ class CashDisbursementRequest extends Model
     public function payrollPeriod(): BelongsTo
     {
         return $this->belongsTo(PayrollPeriod::class, 'payroll_period_id');
+    }
+
+    /** The purchase order this request pays for, when raised from one. */
+    public function purchaseOrder(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseOrder::class, 'purchase_order_id');
     }
 
     public function reviewedBy(): BelongsTo

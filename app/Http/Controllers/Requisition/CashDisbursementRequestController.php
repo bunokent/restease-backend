@@ -5,9 +5,10 @@ namespace App\Http\Controllers\Requisition;
 use App\Http\Requests\Requisition\CreateCashDisbursementRequest;
 use App\Http\Requests\Requisition\ReleaseCashDisbursementRequest;
 use App\Http\Requests\Requisition\UpdateCashDisbursementRequest;
-use App\Http\Resources\CashDisbursementRequestResource;
 use App\Models\CashDisbursementRequest;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
@@ -20,9 +21,10 @@ class CashDisbursementRequestController extends CashRequestController
         return CashDisbursementRequest::class;
     }
 
-    protected function resourceClass(): string
+    protected function resourceClass(): ?string
     {
-        return CashDisbursementRequestResource::class;
+        // The disbursement is returned as-is — no API resource.
+        return null;
     }
 
     protected function numberColumn(): string
@@ -63,6 +65,20 @@ class CashDisbursementRequestController extends CashRequestController
             'payment_method' => ['label' => 'Payment method', 'format' => 'payment_method'],
             'remarks' => ['label' => 'Remarks', 'format' => 'text'],
         ];
+    }
+
+    /**
+     * Disbursements may have been raised from a purchase order; carry that
+     * link into every list/detail payload.
+     */
+    protected function baseQuery(): Builder
+    {
+        return parent::baseQuery()->with('purchaseOrder');
+    }
+
+    protected function loadResource(Model $model): Model
+    {
+        return parent::loadResource($model)->load('purchaseOrder');
     }
 
     public function store(CreateCashDisbursementRequest $request): JsonResponse
@@ -112,7 +128,7 @@ class CashDisbursementRequestController extends CashRequestController
 
             return $this->created(
                 'Cash disbursement request created successfully.',
-                new CashDisbursementRequestResource($disbursement)
+                $disbursement
             );
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
@@ -189,7 +205,7 @@ class CashDisbursementRequestController extends CashRequestController
 
             return $this->ok(
                 'Cash disbursement request updated successfully.',
-                new CashDisbursementRequestResource($disbursement)
+                $disbursement
             );
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
@@ -229,7 +245,7 @@ class CashDisbursementRequestController extends CashRequestController
 
             return $this->ok(
                 'Disbursement details recorded. The disbursement form is ready to download.',
-                new CashDisbursementRequestResource($disbursement)
+                $disbursement
             );
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());

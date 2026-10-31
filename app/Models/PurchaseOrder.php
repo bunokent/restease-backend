@@ -75,6 +75,12 @@ class PurchaseOrder extends Model
         return $this->hasMany(PaymentPurchase::class);
     }
 
+    /** The cash disbursements raised to pay for this order. */
+    public function cashDisbursements(): HasMany
+    {
+        return $this->hasMany(CashDisbursementRequest::class, 'purchase_order_id');
+    }
+
     public function updates(): HasMany
     {
         return $this->hasMany(PurchaseOrderUpdate::class)
