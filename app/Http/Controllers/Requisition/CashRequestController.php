@@ -778,6 +778,9 @@ abstract class CashRequestController extends ApiController
                 ]);
 
                 $this->recordHistory($model, 'completed', $this->currentEmployee());
+
+                // Make the released funds spendable (disbursements only).
+                $this->markFundsReleased($model);
             });
 
             $model = $this->loadResource($model->refresh());
@@ -789,6 +792,16 @@ abstract class CashRequestController extends ApiController
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
         }
+    }
+
+    /**
+     * Hook run when a request is completed. Request types that track a
+     * spendable balance (cash disbursements) override this to make the released
+     * funds available; the others do nothing.
+     */
+    protected function markFundsReleased(Model $model): void
+    {
+        //
     }
 
     /**

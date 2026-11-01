@@ -29,6 +29,8 @@ return new class extends Migration
             $table->string('payment_terms')->nullable();
             $table->decimal('remaining_balance', 15, 2)->default(0);
             $table->string('status')->default('pending');
+            // Payment lifecycle: null until received, then pending -> ongoing -> paid.
+            $table->string('payment_status')->nullable();
             $table->timestamp('completed_at')->nullable();
             $table->text('remarks')->nullable();
             $table->text('declined_reason')->nullable();

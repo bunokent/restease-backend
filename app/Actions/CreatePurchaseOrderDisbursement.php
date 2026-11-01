@@ -116,6 +116,8 @@ class CreatePurchaseOrderDisbursement
             'purpose' => $attributes['purpose'],
             'expense_category' => $attributes['expense_category'],
             'requested_amount' => $attributes['requested_amount'],
+            // No spendable balance until the funds are actually disbursed.
+            'balance' => 0,
             'required_disbursement_date' => $requiredDate->toDateString(),
             'payment_method' => $attributes['payment_method'],
             'supporting_document_path' => $attributes['supporting_document_path'] ?? null,

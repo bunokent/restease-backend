@@ -104,5 +104,6 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->group(function () {
     Route::get('/purchase-payments', [PaymentPurchaseController::class, 'index']);
+    Route::get('/purchase-orders/{id}/payment-form', [PaymentPurchaseController::class, 'createIndex']);
     Route::post('/purchase-orders/{id}/record-payment', [PaymentPurchaseController::class, 'store']);
 });

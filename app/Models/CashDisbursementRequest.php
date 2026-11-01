@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
     'purpose',
     'expense_category',
     'requested_amount',
+    'balance',
     'required_disbursement_date',
     'payment_method',
     'supporting_document_path',
@@ -86,6 +87,7 @@ class CashDisbursementRequest extends Model
     {
         return [
             'requested_amount' => 'decimal:2',
+            'balance' => 'decimal:2',
             'actual_disbursed_amount' => 'decimal:2',
             'required_disbursement_date' => 'date',
             'disbursed_at' => 'date',

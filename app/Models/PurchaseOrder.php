@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'payment_terms',
     'remaining_balance',
     'status',
+    'payment_status',
     'completed_at',
     'remarks',
     'declined_reason',

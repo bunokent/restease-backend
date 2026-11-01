@@ -81,6 +81,17 @@ class CashDisbursementRequestController extends CashRequestController
         return parent::loadResource($model)->load('purchaseOrder');
     }
 
+    /**
+     * A disbursement only becomes spendable once it is disbursed — the balance
+     * is the amount actually released to the requester.
+     */
+    protected function markFundsReleased(Model $model): void
+    {
+        $model->update([
+            'balance' => $model->actual_disbursed_amount ?? $model->requested_amount,
+        ]);
+    }
+
     public function store(CreateCashDisbursementRequest $request): JsonResponse
     {
         $employee = $this->currentEmployee();
@@ -105,6 +116,8 @@ class CashDisbursementRequestController extends CashRequestController
                     'purpose' => $data['purpose'],
                     'expense_category' => $data['expense_category'],
                     'requested_amount' => $data['requested_amount'],
+                    // No spendable balance until the funds are actually disbursed.
+                    'balance' => 0,
                     'required_disbursement_date' => $data['required_disbursement_date'],
                     'payment_method' => $data['payment_method'],
                     'supporting_document_path' => $documentPath,

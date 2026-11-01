@@ -107,6 +107,7 @@ class PurchaseOrderController extends ApiController
             'deliveries.rider',
             'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
             'paymentPurchases.recordedBy',
+            'paymentPurchases.lines.purchaseItem.itemDetail.item',
             'paymentBatch',
             'updates.editedBy',
             'supplier'])->find($id);
@@ -543,10 +544,15 @@ class PurchaseOrderController extends ApiController
                     }
                 }
 
+                $alreadyPaid = (float) $purchaseOrder->paymentPurchases()->sum('amount_paid');
+
                 $purchaseOrder->update([
                     'approved_by' => Auth::user()->employee->id,
                     'status' => 'approved',
                     'remarks' => $data['remarks'] ?? null,
+                    // Approval opens the order for payment.
+                    'payment_status' => $purchaseOrder->payment_status ?? 'pending',
+                    'remaining_balance' => max(0, (float) $purchaseOrder->total - $alreadyPaid),
                 ]);
 
                 // Approving the order approves the disbursement that pays for it.
@@ -626,6 +632,9 @@ class PurchaseOrderController extends ApiController
                     'completed_at' => now(),
                     'receipt_number' => $data['receipt_number'],
                     'remaining_balance' => $initialRemaining,
+                    // Received orders enter the payment queue; they are only
+                    // settled through payments, never by the PO status itself.
+                    'payment_status' => $purchaseOrder->payment_status ?? 'pending',
                 ]);
             });
         } catch (Throwable $e) {
