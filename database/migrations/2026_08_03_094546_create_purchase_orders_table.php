@@ -31,10 +31,10 @@ return new class extends Migration
             $table->string('status')->default('pending');
             // Payment lifecycle: null until received, then pending -> ongoing -> paid.
             $table->string('payment_status')->nullable();
+            $table->timestamp('approved_at')->nullable();
             $table->timestamp('completed_at')->nullable();
             $table->text('remarks')->nullable();
             $table->text('declined_reason')->nullable();
-            $table->string('receipt_number')->nullable();
 
             $table->date('needed_at')->nullable();
             $table->timestamp('created_at')->useCurrent();

@@ -187,6 +187,8 @@ class PaymentPurchaseController extends ApiController
                 'payment_method' => $purchaseOrder->payment_method,
                 'payment_terms' => $purchaseOrder->payment_terms,
                 'total' => (float) $purchaseOrder->total,
+                'tax_amount' => (float) $purchaseOrder->tax_amount,
+                'shipping_charge' => (float) $purchaseOrder->shipping_charge,
                 'remaining_balance' => (float) $purchaseOrder->remaining_balance,
                 'available_balance' => $this->availableDisbursedBalance($purchaseOrder),
                 'supplier' => $purchaseOrder->supplier ? [
@@ -286,10 +288,10 @@ class PaymentPurchaseController extends ApiController
         $subtotal = collect($data['lines'])->sum(
             fn ($line) => (float) $line['quantity'] * (float) $line['unit_cost']
         );
-        $taxAmount = (float) ($data['tax_amount'] ?? 0);
-        $shippingCost = (float) ($data['shipping_cost'] ?? 0);
-        $discountAmount = (float) ($data['discount_amount'] ?? 0);
-        $amountPaid = round($subtotal + $taxAmount + $shippingCost - $discountAmount, 2);
+        // Tax and shipping are taken straight from the purchase order.
+        $taxAmount = (float) $purchaseOrder->tax_amount;
+        $shippingCost = (float) $purchaseOrder->shipping_charge;
+        $amountPaid = round($subtotal + $taxAmount + $shippingCost, 2);
 
         if ($amountPaid <= 0) {
             return $this->unprocessableEntity([
@@ -335,7 +337,6 @@ class PaymentPurchaseController extends ApiController
                 $remainingBalance,
                 $taxAmount,
                 $shippingCost,
-                $discountAmount,
                 $receiptPath,
                 $receiptUrl
             ) {
@@ -344,7 +345,6 @@ class PaymentPurchaseController extends ApiController
                     'amount_paid' => $amountPaid,
                     'tax_amount' => $taxAmount,
                     'shipping_cost' => $shippingCost,
-                    'discount_amount' => $discountAmount,
                     // The payment follows the order's agreed method.
                     'payment_method' => $purchaseOrder->payment_method,
                     'reference_number' => $data['reference_number'] ?? null,

@@ -17,7 +17,6 @@ return new class extends Migration
             $table->decimal('amount_paid', 15, 2);
             $table->decimal('tax_amount', 15, 2)->default(0);
             $table->decimal('shipping_cost', 15, 2)->default(0);
-            $table->decimal('discount_amount', 15, 2)->default(0);
             $table->string('payment_method'); // cash, cheque
             $table->string('reference_number')->nullable();
             $table->string('receipt_number')->nullable();

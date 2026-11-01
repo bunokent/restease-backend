@@ -549,6 +549,7 @@ class PurchaseOrderController extends ApiController
                 $purchaseOrder->update([
                     'approved_by' => Auth::user()->employee->id,
                     'status' => 'approved',
+                    'approved_at' => now(),
                     'remarks' => $data['remarks'] ?? null,
                     // Approval opens the order for payment.
                     'payment_status' => $purchaseOrder->payment_status ?? 'pending',
@@ -587,7 +588,7 @@ class PurchaseOrderController extends ApiController
         }
 
         try {
-            DB::transaction(function () use ($purchaseOrder, $data) {
+            DB::transaction(function () use ($purchaseOrder) {
                 $updateRequestStatus = app(UpdateRequestStatus::class);
 
                 foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
@@ -630,7 +631,6 @@ class PurchaseOrderController extends ApiController
                 $purchaseOrder->update([
                     'status' => 'completed',
                     'completed_at' => now(),
-                    'receipt_number' => $data['receipt_number'],
                     'remaining_balance' => $initialRemaining,
                     // Received orders enter the payment queue; they are only
                     // settled through payments, never by the PO status itself.

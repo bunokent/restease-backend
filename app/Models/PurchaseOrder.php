@@ -26,10 +26,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'remaining_balance',
     'status',
     'payment_status',
+    'approved_at',
     'completed_at',
     'remarks',
     'declined_reason',
-    'receipt_number',
     'needed_at',
     'created_at',
 ])]
@@ -108,6 +108,7 @@ class PurchaseOrder extends Model
     {
         return [
             'needed_at' => 'date:Y-m-d',
+            'approved_at' => 'datetime',
             'completed_at' => 'datetime',
             'po_date' => 'date',
             'created_at' => 'datetime',

@@ -21,9 +21,6 @@ class RecordPurchaseOrderPaymentRequest extends FormRequest
     {
         return [
             'paid_at' => ['required', 'date'],
-            'tax_amount' => ['nullable', 'numeric', 'min:0'],
-            'shipping_cost' => ['nullable', 'numeric', 'min:0'],
-            'discount_amount' => ['nullable', 'numeric', 'min:0'],
             'reference_number' => ['nullable', 'string', 'max:255'],
             'receipt_number' => ['required', 'string', 'max:255'],
             'receipt_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
