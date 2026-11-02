@@ -19,6 +19,13 @@ return new class extends Migration
             $table->foreignId('casket_request_id')->constrained('casket_requests')->onDelete('cascade');
             $table->string('serial_num')->unique();
 
+            // Manufacturing pay rates captured when the job order is requested,
+            // taken from the casket's active rates. Payroll prices the job from
+            // these, not from the current pay_rates.
+            $table->decimal('carpenter_rate', 12, 2)->nullable();
+            $table->decimal('painter_rate', 12, 2)->nullable();
+            $table->decimal('designer_rate', 12, 2)->nullable();
+
             $table->enum('status', [
                 'pending',
                 'carpenter_accepted',

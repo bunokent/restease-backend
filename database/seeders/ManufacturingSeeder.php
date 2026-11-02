@@ -123,6 +123,23 @@ class ManufacturingSeeder extends Seeder
         });
     }
 
+    /**
+     * Per-worker manufacturing rates for a casket, matching PayRateSeeder so the
+     * seeded job orders carry the same rates payroll would price them from.
+     *
+     * @return array{carpenter_rate: float, painter_rate: float, designer_rate: float}
+     */
+    private function ratesFor(Casket $casket): array
+    {
+        $price = (float) $casket->price;
+
+        return [
+            'carpenter_rate' => round(max(100.0, $price * 0.020), 2),
+            'painter_rate' => round(max(100.0, $price * 0.015), 2),
+            'designer_rate' => round(max(100.0, $price * 0.018), 2),
+        ];
+    }
+
     private function createJobOrder(
         Casket $casket,
         string $carpenterEmployeeId,
@@ -160,6 +177,7 @@ class ManufacturingSeeder extends Seeder
             'painted' => $paintedAt,
             'designer_accepted_at' => $designerAcceptedAt,
             'designed' => $designedAt,
+            ...$this->ratesFor($casket),
         ]);
 
         $displayName = trim("{$casket->color} {$casket->type} Casket");

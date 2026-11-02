@@ -57,6 +57,7 @@ class EditEmployeeRequest extends FormRequest
             'civil_status' => ['required', 'string', Rule::in(['single', 'married', 'widowed', 'separated'])],
             'contact_number' => ['required', 'string', 'phone:PH'],
             'address' => ['required', 'string', 'max:255'],
+            'signature' => ['nullable', 'string', 'max:2000000'],
 
             // The educational background is a single row. Sending null removes
             // it; sending an object replaces it. Once the object is present,

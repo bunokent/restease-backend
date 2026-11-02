@@ -84,6 +84,16 @@ class CasketInventoryController extends ApiController
         ]);
     }
 
+    /**
+     * Out-of-stock caskets (stock has hit zero) — drives the sidebar badge.
+     */
+    public function countOutOfStock(): JsonResponse
+    {
+        $count = Casket::where('stock', '<=', 0)->count();
+
+        return $this->ok('Out-of-stock caskets fetched successfully.', $count);
+    }
+
     public function show(Request $request, string $id): JsonResponse
     {
         $casket = Casket::with('itemDetail')->findOrFail($id);

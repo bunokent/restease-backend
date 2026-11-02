@@ -13,6 +13,8 @@ use App\Http\Resources\Manufacturing\JobOrderResource;
 use App\Models\Casket;
 use App\Models\CasketRequest;
 use App\Models\ManufacturedCasket;
+use App\Models\PayRate;
+use App\Models\Role;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -27,6 +29,17 @@ class JobOrderController extends ApiController
         $validated = $request->validated();
         $quantity = $validated['quantity'] ?? 1;
         $casketName = $this->getCasketName($casket);
+
+        // Rates default to the casket's active rates, but the requester may
+        // override them for this batch of job orders.
+        $rates = array_merge(
+            $this->activeRatesForCasket($casket),
+            array_filter([
+                'carpenter_rate' => $validated['carpenter_rate'] ?? null,
+                'painter_rate' => $validated['painter_rate'] ?? null,
+                'designer_rate' => $validated['designer_rate'] ?? null,
+            ], fn ($value) => $value !== null),
+        );
 
         for ($i = 0; $i < $quantity; $i++) {
             $casketRequest = CasketRequest::create([
@@ -46,6 +59,7 @@ class JobOrderController extends ApiController
                 'designed_by' => $validated['designer_id'] ?? null,
                 'serial_num' => $serialNumber,
                 'status' => ManufacturedCasket::STATUS_PENDING,
+                ...$rates,
             ]);
 
             if (empty($validated['carpenter_id'])) {
@@ -62,6 +76,54 @@ class JobOrderController extends ApiController
         }
 
         return response()->json(['message' => "{$quantity} job order(s) created successfully.", 'count' => $quantity], 201);
+    }
+
+    /**
+     * The casket's active manufacturing rates (carpenter / painter / designer)
+     * as of today, so the request-production dialog can show the defaults.
+     */
+    public function activeRates(Casket $casket): JsonResponse
+    {
+        return $this->ok(
+            'Active manufacturing rates fetched successfully.',
+            $this->activeRatesForCasket($casket)
+        );
+    }
+
+    /**
+     * The casket's active manufacturing rates, taken from the pay rates in
+     * effect today. A null value means no rate is configured for that role.
+     *
+     * @return array{carpenter_rate: float|null, painter_rate: float|null, designer_rate: float|null}
+     */
+    private function activeRatesForCasket(Casket $casket): array
+    {
+        $roleIds = Role::whereIn('name', ['carpenter', 'painter', 'designer'])
+            ->pluck('id', 'name');
+
+        $today = now()->toDateString();
+
+        $ratesByRole = PayRate::where('casket_id', $casket->id)
+            ->whereIn('role_id', $roleIds->values())
+            ->whereDate('effective_from', '<=', $today)
+            ->where(function ($query) use ($today) {
+                $query->whereNull('effective_to')
+                    ->orWhereDate('effective_to', '>=', $today);
+            })
+            ->orderByDesc('effective_from')
+            ->get()
+            ->groupBy('role_id')
+            ->map(fn ($rows) => (float) $rows->first()->day_rate);
+
+        $rateFor = fn (string $role) => $roleIds->has($role)
+            ? ($ratesByRole[$roleIds[$role]] ?? null)
+            : null;
+
+        return [
+            'carpenter_rate' => $rateFor('carpenter'),
+            'painter_rate' => $rateFor('painter'),
+            'designer_rate' => $rateFor('designer'),
+        ];
     }
 
     public function storeJobOrder(StoreJobOrderRequest $request): JsonResponse
@@ -85,6 +147,7 @@ class JobOrderController extends ApiController
             'created_by' => $validated['carpenter_id'] ?? null,
             'painted_by' => $validated['painter_id'] ?? null,
             'designed_by' => $validated['designer_id'] ?? null,
+            ...$this->activeRatesForCasket(Casket::findOrFail($validated['casket_id'])),
         ]);
 
         $casketRequest->load(['casket', 'manufacturedCasket']);

@@ -23,6 +23,7 @@ Route::prefix('manufacturing')->group(function () {
     // =============================================
     // Production request triggers job order creation
     Route::post('/caskets/{casket}/request-production', [JobOrderController::class, 'requestProduction']);
+    Route::get('/caskets/{casket}/active-rates', [JobOrderController::class, 'activeRates']);
 
     Route::get('/job-orders', [JobOrderController::class, 'indexJobOrders']);
     Route::post('/job-orders', [JobOrderController::class, 'storeJobOrder']);

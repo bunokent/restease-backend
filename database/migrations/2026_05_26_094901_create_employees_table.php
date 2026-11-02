@@ -16,7 +16,6 @@ return new class extends Migration
             $table->foreignUuid('user_id')->constrained()->cascadeOnDelete();
 
             $table->string('code')->unique();
-            $table->enum('status', ['available', 'assigned'])->default('available');
             $table->enum('employment_status', ['active', 'resigned', 'terminated'])->default('active');
 
             $table->string('f_name');
@@ -27,6 +26,8 @@ return new class extends Migration
             $table->string('civil_status');
             $table->string('contact_number');
             $table->string('address');
+            // E-signature captured on create/edit — a base64 PNG data URL.
+            $table->text('signature')->nullable();
 
             $table->timestamp('created_at')->useCurrent();
         });
