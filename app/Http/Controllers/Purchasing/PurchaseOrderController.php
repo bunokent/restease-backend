@@ -11,6 +11,7 @@ use App\Enums\ItemType;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\ApprovePORequest;
+use App\Http\Requests\Purchasing\CancelRemainingRequest;
 use App\Http\Requests\Purchasing\CreatePurchaseOrderDisbursementRequest;
 use App\Http\Requests\Purchasing\DeclinePORequest;
 use App\Http\Requests\Purchasing\MarkPOAsCompleteRequest;
@@ -27,6 +28,7 @@ use App\Models\PurchaseOrderUpdate;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\Supplier;
+use App\Support\Notifications\PurchaseRequestNotification;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
@@ -564,6 +566,139 @@ class PurchaseOrderController extends ApiController
         }
 
         return $this->ok('Purchase order approved successfully.');
+    }
+
+    /**
+     * Close a purchase-order line early (short fulfilment).
+     *
+     * The delivered quantity is attributed to the requestors through the
+     * `purchase_request_items` pivot; the original request allocations are left
+     * intact so the request history stays truthful. The involved request items
+     * reach a terminal state (so they leave the request pool) and their
+     * requestors are notified to file a fresh request for any shortfall.
+     */
+    public function cancelRemaining(CancelRemainingRequest $request, string $id, int $itemId): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::with([
+            'purchaseItems.requestItems.request.employee',
+            'purchaseItems.requestItems.itemDetail.item',
+        ])->find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        $purchaseItem = $purchaseOrder->purchaseItems->firstWhere('id', $itemId);
+
+        if (! $purchaseItem) {
+            return $this->notFound('Purchase item not found');
+        }
+
+        if (! in_array($purchaseItem->status, ['approved', 'partially_delivered'], true)) {
+            return $this->badRequest('Only approved or partially delivered items can be closed short.');
+        }
+
+        if ($purchaseItem->fulfillment_status !== null) {
+            return $this->badRequest('This purchase item has already been closed.');
+        }
+
+        $data = $request->validated();
+
+        /** @var array<int, float> $attributions */
+        $attributions = collect($data['items'] ?? [])
+            ->mapWithKeys(fn ($row) => [(int) $row['request_item_id'] => (float) $row['quantity_received']])
+            ->all();
+
+        $ordered = (float) $purchaseItem->quantity;
+        $delivered = (float) $purchaseItem->number_of_deliveries;
+
+        $requestItems = $purchaseItem->requestItems;
+        $linkedIds = $requestItems->pluck('id')->map(fn ($value) => (int) $value)->all();
+
+        foreach (array_keys($attributions) as $requestItemId) {
+            if (! in_array($requestItemId, $linkedIds, true)) {
+                return $this->unprocessableEntity([
+                    'errors' => ['items' => ['One of the request items does not belong to this purchase item.']],
+                ]);
+            }
+        }
+
+        if (array_sum($attributions) > $delivered + 1e-9) {
+            return $this->unprocessableEntity([
+                'errors' => ['items' => [
+                    'The distributed quantity cannot exceed the delivered quantity of '
+                        .rtrim(rtrim(number_format($delivered, 2), '0'), '.').'.',
+                ]],
+            ]);
+        }
+
+        // Fully-received lines settle as `complete`; anything less is left
+        // `cancelled_remaining` (the shortfall returns to the request pool).
+        $fulfillment = $delivered + 1e-9 >= $ordered ? 'complete' : 'cancelled_remaining';
+
+        $notification = app(PurchaseRequestNotification::class);
+
+        try {
+            DB::transaction(function () use (
+                $purchaseItem,
+                $requestItems,
+                $attributions,
+                $delivered,
+                $fulfillment,
+                $notification
+            ) {
+                $affectedRequestIds = collect();
+
+                foreach ($requestItems as $requestItem) {
+                    $requested = (float) $requestItem->quantity;
+                    $received = $delivered > 0 ? (float) ($attributions[$requestItem->id] ?? 0.0) : 0.0;
+                    $received = max(0, min($received, $requested));
+
+                    // Record how much this allocation actually supplied.
+                    $purchaseItem->requestItems()->updateExistingPivot($requestItem->id, [
+                        'quantity_received' => $received,
+                    ]);
+
+                    // Notify the requestor first, then release the shortfall back
+                    // to the pool. Fully supplied lines settle as `completed`;
+                    // anything less goes back to `pending` so it can be
+                    // re-requested.
+                    $notification->notifyShortFulfilled($requestItem, $received);
+
+                    $requestItem->update([
+                        'status' => $received + 1e-9 >= $requested ? 'completed' : 'pending',
+                    ]);
+
+                    $affectedRequestIds->push($requestItem->request_id);
+                }
+
+                $purchaseItem->update(['fulfillment_status' => $fulfillment]);
+
+                Request::with('requestItems')
+                    ->whereIn('id', $affectedRequestIds->filter()->unique()->values())
+                    ->get()
+                    ->each(fn (Request $affected) => app(UpdateRequestStatus::class)->execute($affected));
+            });
+        } catch (Throwable $e) {
+            Log::error('Failed to close purchase item short', [
+                'message' => $e->getMessage(),
+                'purchase_order_id' => $id,
+                'purchase_item_id' => $itemId,
+            ]);
+
+            return $this->internalServerError('Failed to close the purchase item.');
+        }
+
+        $purchaseOrder->refresh()->load([
+            'purchaseItems.requestItems.request.employee',
+            'purchaseItems.itemDetail.item',
+        ]);
+
+        return $this->ok('Purchase item closed.', $purchaseOrder);
     }
 
     public function markAsCompleted(string $id, MarkPOAsCompleteRequest $request): JsonResponse

@@ -109,6 +109,43 @@ class PurchaseRequestNotification
     }
 
     /**
+     * A purchase-order line was closed short of the requested quantity -> tell
+     * the requestor exactly how much was supplied and invite them to file a new
+     * request for the shortfall (the old line is terminal, so it never returns
+     * to the pool on its own).
+     */
+    public function notifyShortFulfilled(RequestItem $requestItem, float $received): void
+    {
+        $request = $requestItem->request;
+
+        if (! $request) {
+            return;
+        }
+
+        $requested = (float) $requestItem->quantity;
+        $short = max($requested - $received, 0);
+        $label = $this->itemLabel($requestItem);
+        $shortText = rtrim(rtrim(number_format($short, 2), '0'), '.');
+        $receivedText = rtrim(rtrim(number_format($received, 2), '0'), '.');
+        $requestedText = rtrim(rtrim(number_format($requested, 2), '0'), '.');
+
+        if ($short > 0) {
+            $type = 'request_item_short';
+            $title = 'Request Item Supplied Short';
+            $message = "{$label} in request {$request->request_number} was supplied short: "
+                ."{$receivedText} of {$requestedText} received ({$shortText} short). "
+                .'You can file a new request for the remaining quantity.';
+        } else {
+            $type = 'request_item_fulfilled';
+            $title = 'Request Item Fulfilled';
+            $message = "{$label} in request {$request->request_number} has been fully supplied "
+                ."({$receivedText} of {$requestedText}).";
+        }
+
+        $this->notifyRequestor($request, $type, $title, $message);
+    }
+
+    /**
      * A Property Custodian / Admin changed a request item -> tell the requestor
      * to review the request item updates trail. The requestor's own edits are
      * ignored.

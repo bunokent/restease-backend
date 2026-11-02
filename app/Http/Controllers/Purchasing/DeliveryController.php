@@ -226,11 +226,15 @@ class DeliveryController extends ApiController
                     }
 
                     $netReceivedTotal = $previouslyReceived + $received;
+                    $isDelivered = $netReceivedTotal >= $ordered;
 
                     $purchaseItem->update([
-                        'status' => $netReceivedTotal >= $ordered
+                        'status' => $isDelivered
                             ? 'delivered'
                             : 'partially_delivered',
+                        // A fully received line is settled as `complete`; the
+                        // short case is set when the line is closed early.
+                        'fulfillment_status' => $isDelivered ? 'complete' : $purchaseItem->fulfillment_status,
                     ]);
                 }
 
@@ -613,7 +617,12 @@ class DeliveryController extends ApiController
                         $status = 'partially_delivered';
                     }
 
-                    $purchaseItem->update(['status' => $status]);
+                    $purchaseItem->update([
+                        'status' => $status,
+                        'fulfillment_status' => $status === 'delivered'
+                            ? 'complete'
+                            : $purchaseItem->fulfillment_status,
+                    ]);
                 }
 
                 $allDelivered = $purchaseOrder->purchaseItems->every(function ($purchaseItem) use ($delivery) {

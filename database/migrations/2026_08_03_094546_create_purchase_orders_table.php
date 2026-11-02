@@ -54,6 +54,9 @@ return new class extends Migration
             // Pay-on-purchase payments and delivery "remaining" are based on this
             // (return / replacement deliveries never move it).
             $table->decimal('number_of_deliveries')->default(0);
+            // How the line was finally settled: null until closed, then
+            // 'complete' (fully delivered) or 'short' (closed with a shortfall).
+            $table->string('fulfillment_status')->nullable();
 
             $table->unique(['purchase_order_id', 'item_detail_id']);
         });
@@ -62,6 +65,11 @@ return new class extends Migration
             $table->foreignId('purchase_item_id')->constrained()->cascadeOnDelete();
             $table->foreignId('request_item_id')->constrained()->cascadeOnDelete();
             $table->decimal('quantity');
+            // How much of this allocation was actually supplied, captured once
+            // the purchase line is closed (see fulfillment_status). Kept
+            // separate from request_items.quantity_received, which the transport
+            // dispatch flow owns.
+            $table->decimal('quantity_received')->default(0);
 
             $table->primary(['purchase_item_id', 'request_item_id']);
         });
