@@ -46,9 +46,9 @@ class EmployeeResource extends JsonResource
             'dob' => $this->dob->toDateString(),
             'civil_status' => $this->civil_status,
             'contact_number' => phone($this->contact_number, 'PH')->formatNational(),
-            'status' => $this->status,
             'employment_status' => $this->employment_status,
             'address' => $this->address,
+            'signature' => $this->signature,
 
             // relationship
             'user' => $this->whenLoaded('user', fn () => new UserResource($this->user)),
