@@ -39,11 +39,17 @@ class ManufacturedCasket extends Model
         'painter_accepted_at',
         'designed',
         'designer_accepted_at',
+        'carpenter_rate',
+        'painter_rate',
+        'designer_rate',
     ];
 
     protected function casts(): array
     {
         return [
+            'carpenter_rate' => 'decimal:2',
+            'painter_rate' => 'decimal:2',
+            'designer_rate' => 'decimal:2',
             'carpented' => 'datetime',
             'carpenter_accepted_at' => 'datetime',
             'painted' => 'datetime',

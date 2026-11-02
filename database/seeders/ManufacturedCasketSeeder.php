@@ -82,8 +82,10 @@ class ManufacturedCasketSeeder extends Seeder
                     default => ManufacturedCasket::STATUS_CARPENTED,
                 };
 
+                $casket = $caskets->random();
+
                 $casketRequest = CasketRequest::create([
-                    'casket_id' => $caskets->random()->id,
+                    'casket_id' => $casket->id,
                     'deadline' => now()->addDays(rand(5, 30))->toDateString(),
                 ]);
 
@@ -100,6 +102,7 @@ class ManufacturedCasketSeeder extends Seeder
                     'carpenter_accepted_at' => $this->clamp($carpentedAt->copy()->subHours(2)),
                     'painter_accepted_at' => $paintedAt ? $this->clamp($paintedAt->copy()->subHours(2)) : null,
                     'designer_accepted_at' => $designedAt ? $this->clamp($designedAt->copy()->subHours(2)) : null,
+                    ...$this->ratesFor($casket),
                 ]);
 
                 $created++;
@@ -140,5 +143,21 @@ class ManufacturedCasketSeeder extends Seeder
     private function clamp(Carbon $moment): Carbon
     {
         return $moment->lessThan(now()) ? $moment : now()->subMinutes(30);
+    }
+
+    /**
+     * Per-worker manufacturing rates for a casket, matching PayRateSeeder.
+     *
+     * @return array{carpenter_rate: float, painter_rate: float, designer_rate: float}
+     */
+    private function ratesFor(Casket $casket): array
+    {
+        $price = (float) $casket->price;
+
+        return [
+            'carpenter_rate' => round(max(100.0, $price * 0.020), 2),
+            'painter_rate' => round(max(100.0, $price * 0.015), 2),
+            'designer_rate' => round(max(100.0, $price * 0.018), 2),
+        ];
     }
 }

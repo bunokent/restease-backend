@@ -24,6 +24,11 @@ class RequestProductionRequest extends FormRequest
             'custom_size' => 'nullable|string|max:255',
             'custom_color' => 'nullable|string|max:255',
             'custom_price' => 'nullable|numeric|min:0|max:999999.99',
+            // Manufacturing rates for this batch; default to the casket's
+            // active rates when omitted.
+            'carpenter_rate' => 'nullable|numeric|min:0|max:999999.99',
+            'painter_rate' => 'nullable|numeric|min:0|max:999999.99',
+            'designer_rate' => 'nullable|numeric|min:0|max:999999.99',
         ];
     }
 }
