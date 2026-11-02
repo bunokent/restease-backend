@@ -50,6 +50,10 @@ return new class extends Migration
             $table->decimal('total', 15, 2);
             $table->string('status')->default('pending');
             $table->string('declined_reason')->nullable();
+            // Cumulative quantity received through *inbound* deliveries only.
+            // Pay-on-purchase payments and delivery "remaining" are based on this
+            // (return / replacement deliveries never move it).
+            $table->decimal('number_of_deliveries')->default(0);
 
             $table->unique(['purchase_order_id', 'item_detail_id']);
         });

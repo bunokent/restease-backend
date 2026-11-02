@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\RecomputeCreditOrderTotals;
 use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
 use App\Enums\CasketInventoryLogType;
@@ -115,7 +116,6 @@ class DeliveryController extends ApiController
             },
             'purchaseItems.itemDetail',
             'purchaseItems.itemDetail.item',
-            'purchaseItems.deliveryItems',
             'supplier',
         ])->find($id);
 
@@ -123,17 +123,13 @@ class DeliveryController extends ApiController
             return $this->notFound('PO not found');
         }
 
+        // How much is still deliverable: the ordered quantity less everything
+        // received through *inbound* deliveries (the materialized counter).
         $po->purchaseItems->each(function ($purchaseItem) {
-            $netReceived = $purchaseItem->deliveryItems->sum(
-                fn ($di) => (float) $di->quantity
-            );
-
             $purchaseItem->remaining_quantity = max(
-                (float) $purchaseItem->quantity - $netReceived,
+                (float) $purchaseItem->quantity - (float) $purchaseItem->number_of_deliveries,
                 0
             );
-
-            $purchaseItem->unsetRelation('deliveryItems');
         });
 
         return $this->ok('Data fetched successfully.', $po);
@@ -149,8 +145,12 @@ class DeliveryController extends ApiController
             return $this->forbidden('No employee record is attached to your account.');
         }
 
+        // Only inbound deliveries add to the pay-on-purchase delivered quantity;
+        // return / replacement deliveries are tracked separately.
+        $isInbound = ($data['type'] ?? 'inbound') === 'inbound';
+
         try {
-            $delivery = DB::transaction(function () use ($data, $employee) {
+            $delivery = DB::transaction(function () use ($data, $employee, $isInbound) {
                 $delivery = Delivery::create([
                     'purchase_order_id' => $data['purchase_order_id'],
                     'type' => $data['type'] ?? 'inbound',
@@ -168,9 +168,7 @@ class DeliveryController extends ApiController
                 ]);
 
                 $purchaseOrder = PurchaseOrder::with([
-                    'deliveries.deliveryItems',
                     'purchaseItems.itemDetail.item',
-                    'purchaseItems.deliveryItems',
                 ])->findOrFail($data['purchase_order_id']);
 
                 foreach ($data['delivery_items'] as $index => $item) {
@@ -185,10 +183,9 @@ class DeliveryController extends ApiController
                     }
 
                     $received = (float) $item['quantity'];
-                    $previouslyReceived = (float) $purchaseOrder->deliveries
-                        ->flatMap->deliveryItems
-                        ->where('purchase_item_id', $purchaseItem->id)
-                        ->sum(fn ($di) => (float) $di->quantity);
+                    // Received so far comes from the inbound-only counter, so
+                    // return/replacement deliveries never free up quantity.
+                    $previouslyReceived = (float) $purchaseItem->number_of_deliveries;
 
                     $ordered = (float) $purchaseItem->quantity;
                     $remaining = max($ordered - $previouslyReceived, 0);
@@ -213,6 +210,10 @@ class DeliveryController extends ApiController
                         'quantity_returned' => 0,
                     ]);
 
+                    if ($isInbound) {
+                        $purchaseItem->increment('number_of_deliveries', $received);
+                    }
+
                     if ($received > 0 && $purchaseItem->itemDetail) {
                         app(UpdateStock::class)->execute(
                             itemDetail: $purchaseItem->itemDetail,
@@ -233,13 +234,10 @@ class DeliveryController extends ApiController
                     ]);
                 }
 
-                $purchaseOrder->load('purchaseItems.deliveryItems');
+                // The counter on each item was refreshed above, so completion is
+                // judged on inbound receipts only.
                 $allDelivered = $purchaseOrder->purchaseItems->every(function ($purchaseItem) {
-                    $netReceived = $purchaseItem->deliveryItems->sum(
-                        fn ($deliveryItem) => (float) $deliveryItem->quantity
-                    );
-
-                    return $netReceived >= (float) $purchaseItem->quantity;
+                    return (float) $purchaseItem->number_of_deliveries >= (float) $purchaseItem->quantity;
                 });
 
                 if ($allDelivered) {
@@ -497,6 +495,10 @@ class DeliveryController extends ApiController
 
                     }
 
+                    if ($purchaseItem) {
+                        $purchaseItem->decrement('number_of_deliveries', (float) $line->quantity);
+                    }
+
                     $affectedPurchaseItemIds[] = $piId;
                     $line->delete();
                 }
@@ -581,6 +583,10 @@ class DeliveryController extends ApiController
                             delivery: $delivery,
                             note: "Updated from delivery {$delivery->delivery_number} by {$updaterName}",
                         );
+                    }
+
+                    if ($deliveryDelta != 0.0) {
+                        $purchaseItem->increment('number_of_deliveries', $deliveryDelta);
                     }
 
                 }
@@ -797,6 +803,10 @@ class DeliveryController extends ApiController
         }
 
         $purchaseOrder->update(['payment_cycle_id' => $batch->id]);
+
+        // Bill the order from what was actually received, then refresh the
+        // batch totals so the roll-up stays accurate.
+        app(RecomputeCreditOrderTotals::class)->execute($purchaseOrder);
 
         $attached = PurchaseOrder::where('payment_cycle_id', $batch->id)->get();
 

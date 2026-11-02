@@ -6,7 +6,6 @@ use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\RecordPurchaseOrderPaymentRequest;
 use App\Http\Requests\Purchasing\RecordPurchasePaymentRequest;
 use App\Models\CashDisbursementRequest;
-use App\Models\DeliveryItem;
 use App\Models\PaymentBatch;
 use App\Models\PaymentPurchase;
 use App\Models\PurchaseItem;
@@ -143,16 +142,6 @@ class PaymentPurchaseController extends ApiController
 
         $itemIds = $purchaseOrder->purchaseItems->pluck('id');
 
-        // Net delivered quantity per purchase item (quantity - returned),
-        // summed over every delivery.
-        $delivered = DeliveryItem::query()
-            ->whereIn('purchase_item_id', $itemIds)
-            ->get()
-            ->groupBy('purchase_item_id')
-            ->map(fn ($items) => $items->sum(
-                fn (DeliveryItem $item) => (float) $item->quantity - (float) $item->quantity_returned
-            ));
-
         // Quantity already covered by recorded payment lines for this order.
         $paid = PurchasePaymentLine::whereIn('purchase_item_id', $itemIds)
             ->whereHas('paymentPurchase', fn ($query) => $query->where('purchase_order_id', $purchaseOrder->id))
@@ -161,8 +150,10 @@ class PaymentPurchaseController extends ApiController
             ->map(fn ($lines) => $lines->sum(fn (PurchasePaymentLine $line) => (float) $line->quantity));
 
         $items = $purchaseOrder->purchaseItems
-            ->map(function (PurchaseItem $item) use ($delivered, $paid) {
-                $deliveredQty = (float) ($delivered[$item->id] ?? 0);
+            ->map(function (PurchaseItem $item) use ($paid) {
+                // Pay-on-purchase delivered quantity is the cumulative *inbound*
+                // delivered quantity — returns do not reduce what is payable.
+                $deliveredQty = (float) $item->number_of_deliveries;
                 $paidQty = (float) ($paid[$item->id] ?? 0);
 
                 return [
@@ -262,9 +253,9 @@ class PaymentPurchaseController extends ApiController
                 continue;
             }
 
-            $delivered = (float) DeliveryItem::where('purchase_item_id', $purchaseItemId)
-                ->get()
-                ->sum(fn (DeliveryItem $item) => (float) $item->quantity - (float) $item->quantity_returned);
+            // Pay-on-purchase delivered quantity — cumulative inbound only,
+            // returns are never subtracted here.
+            $delivered = (float) ($ownedItems->get($purchaseItemId)?->number_of_deliveries ?? 0);
 
             $alreadyPaid = (float) PurchasePaymentLine::where('purchase_item_id', $purchaseItemId)
                 ->whereHas('paymentPurchase', fn ($query) => $query->where('purchase_order_id', $purchaseOrder->id))

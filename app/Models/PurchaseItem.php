@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'status',
     'total',
     'declined_reason',
+    'number_of_deliveries',
 ])]
 #[WithoutTimestamps]
 class PurchaseItem extends Model
