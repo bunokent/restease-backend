@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\CreatePurchaseOrderDisbursement;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\BulkCreatePORequest;
 use App\Http\Requests\Purchasing\CreatePORequest;
@@ -124,6 +125,10 @@ class POCreationController extends ApiController
                         'total' => $orderSubtotal + $taxAmount + $shippingCharge,
                     ]);
 
+                    // A submitted order raises the cash disbursement that pays
+                    // for it; drafts are skipped inside the action.
+                    app(CreatePurchaseOrderDisbursement::class)->execute($purchaseOrder);
+
                     $results[] = $purchaseOrder->load(
                         'supplier',
                         'purchaseItems.itemDetail.item'
@@ -167,6 +172,7 @@ class POCreationController extends ApiController
                         $purchaseOrder = PurchaseOrder::create([
                             'po_number' => $poNumber,
                             'supplier_id' => $po['supplier_id'],
+                            'prepared_by' => Auth::user()->employee->id,
                             'sub_total' => $po['sub_total'],
                             'total' => $po['total'],
                             'tax_percentage' => $po['tax_percentage'],
@@ -226,6 +232,10 @@ class POCreationController extends ApiController
                                 }
                             }
                         }
+
+                        // Bulk-created orders are submitted straight away, so
+                        // each raises its linked cash disbursement.
+                        app(CreatePurchaseOrderDisbursement::class)->execute($purchaseOrder);
                     }
                 }
 

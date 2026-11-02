@@ -20,6 +20,8 @@ return new class extends Migration
             $table->string('purpose');
             $table->string('expense_category');
             $table->decimal('requested_amount', 15, 2);
+            // Remaining unspent amount — reduced as payments are recorded.
+            $table->decimal('balance', 15, 2)->default(0);
             $table->date('required_disbursement_date');
             $table->string('payment_method');
 

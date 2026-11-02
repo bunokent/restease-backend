@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\CreatePurchaseOrderDisbursement;
+use App\Actions\SyncPurchaseOrderDisbursement;
 use App\Actions\UpdateRequestStatus;
 use App\Actions\UpdateStock;
 use App\Enums\ItemInventoryLogType;
@@ -9,11 +11,14 @@ use App\Enums\ItemType;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\ApprovePORequest;
+use App\Http\Requests\Purchasing\CancelRemainingRequest;
+use App\Http\Requests\Purchasing\CreatePurchaseOrderDisbursementRequest;
 use App\Http\Requests\Purchasing\DeclinePORequest;
 use App\Http\Requests\Purchasing\MarkPOAsCompleteRequest;
 use App\Http\Requests\Purchasing\UpdatePurchaseOrderRequest;
 use App\Http\Resources\RequestResource;
 use App\Http\Resources\SupplierResource;
+use App\Models\CashDisbursementRequest;
 use App\Models\Employee;
 use App\Models\Item;
 use App\Models\ItemDetail;
@@ -23,6 +28,7 @@ use App\Models\PurchaseOrderUpdate;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\Supplier;
+use App\Support\Notifications\PurchaseRequestNotification;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
@@ -87,7 +93,7 @@ class PurchaseOrderController extends ApiController
         ]);
     }
 
-    public function show(string $id): JsonResponse
+    public function show(HttpRequest $request, string $id): JsonResponse
     {
         if (! Str::isUuid($id)) {
             return $this->badRequest('Invalid Purchase order ID');
@@ -103,6 +109,7 @@ class PurchaseOrderController extends ApiController
             'deliveries.rider',
             'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
             'paymentPurchases.recordedBy',
+            'paymentPurchases.lines.purchaseItem.itemDetail.item',
             'paymentBatch',
             'updates.editedBy',
             'supplier'])->find($id);
@@ -111,7 +118,101 @@ class PurchaseOrderController extends ApiController
             return $this->notFound('Purchase order not found');
         }
 
-        return $this->ok('Purchase order fetched successfully', $purchaseOrder);
+        // Every cash disbursement raised for this order, newest first,
+        // paginated (8 per page) with its full workflow trail so the details
+        // page can show the lifetime of each.
+        $page = max(1, (int) $request->query('page', 1));
+
+        $disbursements = CashDisbursementRequest::with([
+            'employee',
+            'reviewedBy',
+            'formGeneratedBy',
+            'completedBy',
+            'purchaseOrder',
+            'updates',
+            'updates.editedBy',
+        ])
+            ->where('purchase_order_id', $purchaseOrder->id)
+            ->latest()
+            ->paginate(8, ['*'], 'page', $page);
+
+        return $this->ok('Purchase order fetched successfully', [
+            ...$purchaseOrder->toArray(),
+            'cash_disbursements' => [...$disbursements->toArray()],
+        ]);
+    }
+
+    /**
+     * Raise an additional cash disbursement for an approved pay-on-purchase
+     * order — the fallback for a price mismatch that left the released funds
+     * short.
+     */
+    public function storeDisbursement(CreatePurchaseOrderDisbursementRequest $request, string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        // Raising the fallback request is the property custodian's action;
+        // an administrator only views purchase orders.
+        if (! Auth::user()->hasRoleName(RoleName::PropertyCustodian->value)) {
+            return $this->forbidden('Only a property custodian can raise an additional disbursement.');
+        }
+
+        if ($purchaseOrder->status !== 'approved') {
+            return $this->badRequest('Additional disbursements can only be raised for approved purchase orders.');
+        }
+
+        if (($purchaseOrder->payment_terms ?? null) !== 'on_purchase') {
+            return $this->badRequest('Additional disbursements are only available for pay-on-purchase orders.');
+        }
+
+        // The requester may attach a supporting document (quotation, receipt…).
+        $documentPath = null;
+        $documentUrl = null;
+
+        if ($request->hasFile('supporting_document')) {
+            $documentPath = $request->file('supporting_document')
+                ->store('cash_disbursement_documents', 'public');
+            $documentUrl = Storage::disk('public')->url($documentPath);
+        }
+
+        try {
+            $disbursement = DB::transaction(
+                fn () => app(CreatePurchaseOrderDisbursement::class)
+                    ->createAdditional($purchaseOrder, $request->validated(), $documentPath, $documentUrl)
+            );
+
+            $disbursement = $disbursement->load([
+                'employee',
+                'reviewedBy',
+                'formGeneratedBy',
+                'completedBy',
+                'updates',
+                'updates.editedBy',
+                'purchaseOrder',
+            ]);
+
+            return $this->created(
+                'Cash disbursement request submitted successfully.',
+                $disbursement
+            );
+        } catch (Throwable $throwable) {
+            Log::error('Failed to create purchase order disbursement', [
+                'purchase_order_id' => $id,
+                'message' => $throwable->getMessage(),
+            ]);
+
+            return $this->internalServerError(
+                'Something went wrong while creating the cash disbursement.'
+            );
+        }
     }
 
     public function updateIndex(string $id): JsonResponse
@@ -295,6 +396,10 @@ class PurchaseOrderController extends ApiController
                         $changes
                     );
                 }
+
+                // Keep a still-pending linked disbursement's amount in step
+                // with the order total the admin just edited.
+                app(SyncPurchaseOrderDisbursement::class)->syncAmount($purchaseOrder);
             });
         } catch (Throwable $throwable) {
             return $this->badRequest($throwable->getMessage());
@@ -393,6 +498,9 @@ class PurchaseOrderController extends ApiController
                     'status' => 'declined',
                     'declined_reason' => $data['reason'],
                 ]);
+
+                // Declining the order declines the disbursement that pays for it.
+                app(SyncPurchaseOrderDisbursement::class)->decline($purchaseOrder, $data['reason']);
             });
         } catch (Throwable $throwable) {
             return $this->dump($throwable->getMessage());
@@ -438,17 +546,159 @@ class PurchaseOrderController extends ApiController
                     }
                 }
 
+                $alreadyPaid = (float) $purchaseOrder->paymentPurchases()->sum('amount_paid');
+
                 $purchaseOrder->update([
                     'approved_by' => Auth::user()->employee->id,
                     'status' => 'approved',
+                    'approved_at' => now(),
                     'remarks' => $data['remarks'] ?? null,
+                    // Approval opens the order for payment.
+                    'payment_status' => $purchaseOrder->payment_status ?? 'pending',
+                    'remaining_balance' => max(0, (float) $purchaseOrder->total - $alreadyPaid),
                 ]);
+
+                // Approving the order approves the disbursement that pays for it.
+                app(SyncPurchaseOrderDisbursement::class)->approve($purchaseOrder);
             });
         } catch (Throwable $throwable) {
             return $this->dump($throwable->getMessage());
         }
 
         return $this->ok('Purchase order approved successfully.');
+    }
+
+    /**
+     * Close a purchase-order line early (short fulfilment).
+     *
+     * The delivered quantity is attributed to the requestors through the
+     * `purchase_request_items` pivot; the original request allocations are left
+     * intact so the request history stays truthful. The involved request items
+     * reach a terminal state (so they leave the request pool) and their
+     * requestors are notified to file a fresh request for any shortfall.
+     */
+    public function cancelRemaining(CancelRemainingRequest $request, string $id, int $itemId): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::with([
+            'purchaseItems.requestItems.request.employee',
+            'purchaseItems.requestItems.itemDetail.item',
+        ])->find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        $purchaseItem = $purchaseOrder->purchaseItems->firstWhere('id', $itemId);
+
+        if (! $purchaseItem) {
+            return $this->notFound('Purchase item not found');
+        }
+
+        if (! in_array($purchaseItem->status, ['approved', 'partially_delivered'], true)) {
+            return $this->badRequest('Only approved or partially delivered items can be closed short.');
+        }
+
+        if ($purchaseItem->fulfillment_status !== null) {
+            return $this->badRequest('This purchase item has already been closed.');
+        }
+
+        $data = $request->validated();
+
+        /** @var array<int, float> $attributions */
+        $attributions = collect($data['items'] ?? [])
+            ->mapWithKeys(fn ($row) => [(int) $row['request_item_id'] => (float) $row['quantity_received']])
+            ->all();
+
+        $ordered = (float) $purchaseItem->quantity;
+        $delivered = (float) $purchaseItem->number_of_deliveries;
+
+        $requestItems = $purchaseItem->requestItems;
+        $linkedIds = $requestItems->pluck('id')->map(fn ($value) => (int) $value)->all();
+
+        foreach (array_keys($attributions) as $requestItemId) {
+            if (! in_array($requestItemId, $linkedIds, true)) {
+                return $this->unprocessableEntity([
+                    'errors' => ['items' => ['One of the request items does not belong to this purchase item.']],
+                ]);
+            }
+        }
+
+        if (array_sum($attributions) > $delivered + 1e-9) {
+            return $this->unprocessableEntity([
+                'errors' => ['items' => [
+                    'The distributed quantity cannot exceed the delivered quantity of '
+                        .rtrim(rtrim(number_format($delivered, 2), '0'), '.').'.',
+                ]],
+            ]);
+        }
+
+        // Fully-received lines settle as `complete`; anything less is left
+        // `cancelled_remaining` (the shortfall returns to the request pool).
+        $fulfillment = $delivered + 1e-9 >= $ordered ? 'complete' : 'cancelled_remaining';
+
+        $notification = app(PurchaseRequestNotification::class);
+
+        try {
+            DB::transaction(function () use (
+                $purchaseItem,
+                $requestItems,
+                $attributions,
+                $delivered,
+                $fulfillment,
+                $notification
+            ) {
+                $affectedRequestIds = collect();
+
+                foreach ($requestItems as $requestItem) {
+                    $requested = (float) $requestItem->quantity;
+                    $received = $delivered > 0 ? (float) ($attributions[$requestItem->id] ?? 0.0) : 0.0;
+                    $received = max(0, min($received, $requested));
+
+                    // Record how much this allocation actually supplied.
+                    $purchaseItem->requestItems()->updateExistingPivot($requestItem->id, [
+                        'quantity_received' => $received,
+                    ]);
+
+                    // Notify the requestor first, then release the shortfall back
+                    // to the pool. Fully supplied lines settle as `completed`;
+                    // anything less goes back to `pending` so it can be
+                    // re-requested.
+                    $notification->notifyShortFulfilled($requestItem, $received);
+
+                    $requestItem->update([
+                        'status' => $received + 1e-9 >= $requested ? 'completed' : 'pending',
+                    ]);
+
+                    $affectedRequestIds->push($requestItem->request_id);
+                }
+
+                $purchaseItem->update(['fulfillment_status' => $fulfillment]);
+
+                Request::with('requestItems')
+                    ->whereIn('id', $affectedRequestIds->filter()->unique()->values())
+                    ->get()
+                    ->each(fn (Request $affected) => app(UpdateRequestStatus::class)->execute($affected));
+            });
+        } catch (Throwable $e) {
+            Log::error('Failed to close purchase item short', [
+                'message' => $e->getMessage(),
+                'purchase_order_id' => $id,
+                'purchase_item_id' => $itemId,
+            ]);
+
+            return $this->internalServerError('Failed to close the purchase item.');
+        }
+
+        $purchaseOrder->refresh()->load([
+            'purchaseItems.requestItems.request.employee',
+            'purchaseItems.itemDetail.item',
+        ]);
+
+        return $this->ok('Purchase item closed.', $purchaseOrder);
     }
 
     public function markAsCompleted(string $id, MarkPOAsCompleteRequest $request): JsonResponse
@@ -473,7 +723,7 @@ class PurchaseOrderController extends ApiController
         }
 
         try {
-            DB::transaction(function () use ($purchaseOrder, $data) {
+            DB::transaction(function () use ($purchaseOrder) {
                 $updateRequestStatus = app(UpdateRequestStatus::class);
 
                 foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
@@ -516,8 +766,10 @@ class PurchaseOrderController extends ApiController
                 $purchaseOrder->update([
                     'status' => 'completed',
                     'completed_at' => now(),
-                    'receipt_number' => $data['receipt_number'],
                     'remaining_balance' => $initialRemaining,
+                    // Received orders enter the payment queue; they are only
+                    // settled through payments, never by the PO status itself.
+                    'payment_status' => $purchaseOrder->payment_status ?? 'pending',
                 ]);
             });
         } catch (Throwable $e) {
@@ -707,6 +959,9 @@ class PurchaseOrderController extends ApiController
             'status' => 'pending',
             'completed_at' => null,
         ]);
+
+        // Submitting a draft order raises its linked cash disbursement.
+        app(CreatePurchaseOrderDisbursement::class)->execute($purchaseOrder);
 
         return $this->ok('Purchase order marked as pending successfully.');
     }

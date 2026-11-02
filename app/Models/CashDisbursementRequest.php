@@ -12,10 +12,12 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
     'request_number',
     'employee_id',
     'payroll_period_id',
+    'purchase_order_id',
     'reviewed_by',
     'purpose',
     'expense_category',
     'requested_amount',
+    'balance',
     'required_disbursement_date',
     'payment_method',
     'supporting_document_path',
@@ -52,6 +54,12 @@ class CashDisbursementRequest extends Model
         return $this->belongsTo(PayrollPeriod::class, 'payroll_period_id');
     }
 
+    /** The purchase order this request pays for, when raised from one. */
+    public function purchaseOrder(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseOrder::class, 'purchase_order_id');
+    }
+
     public function reviewedBy(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'reviewed_by');
@@ -79,6 +87,7 @@ class CashDisbursementRequest extends Model
     {
         return [
             'requested_amount' => 'decimal:2',
+            'balance' => 'decimal:2',
             'actual_disbursed_amount' => 'decimal:2',
             'required_disbursement_date' => 'date',
             'disbursed_at' => 'date',

@@ -7,13 +7,19 @@ use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'purchase_order_id',
     'payment_cycle_id',
     'amount_paid',
+    'tax_amount',
+    'shipping_cost',
     'payment_method',
     'reference_number',
+    'receipt_number',
+    'receipt_file',
+    'receipt_url',
     'bank_name',
     'check_number',
     'check_date',
@@ -56,10 +62,18 @@ class PaymentPurchase extends Model
         return $this->belongsTo(Employee::class, 'recorded_by');
     }
 
+    /** The itemised lines of a pay-on-purchase payment. */
+    public function lines(): HasMany
+    {
+        return $this->hasMany(PurchasePaymentLine::class, 'payment_purchase_id');
+    }
+
     protected function casts(): array
     {
         return [
             'amount_paid' => 'decimal:2',
+            'tax_amount' => 'decimal:2',
+            'shipping_cost' => 'decimal:2',
             'check_date' => 'date',
             'paid_at' => 'datetime',
             'created_at' => 'datetime',

@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -39,8 +40,13 @@ abstract class CashRequestController extends ApiController
     /** @return class-string<Model> */
     abstract protected function modelClass(): string;
 
-    /** @return class-string */
-    abstract protected function resourceClass(): string;
+    /**
+     * The resource used to shape responses, or null to return the models
+     * as-is.
+     *
+     * @return class-string|null
+     */
+    abstract protected function resourceClass(): ?string;
 
     abstract protected function numberColumn(): string;
 
@@ -210,6 +216,31 @@ abstract class CashRequestController extends ApiController
             'updates',
             'updates.editedBy',
         ]);
+    }
+
+    /**
+     * Shape a single model for the response — the model itself when the
+     * controller opts out of a resource.
+     */
+    protected function present(Model $model): mixed
+    {
+        $resourceClass = $this->resourceClass();
+
+        return $resourceClass === null ? $model : new $resourceClass($model);
+    }
+
+    /**
+     * Shape a collection of models for the response.
+     *
+     * @param  Collection<int, Model>  $models
+     */
+    protected function presentCollection(Collection $models): mixed
+    {
+        $resourceClass = $this->resourceClass();
+
+        return $resourceClass === null
+            ? $models->values()
+            : $resourceClass::collection($models);
     }
 
     // ------------------------------------------------------------------
@@ -435,9 +466,14 @@ abstract class CashRequestController extends ApiController
         if ($requestedAll) {
             $perPage = max(1, min((int) $request->query('per_page', 10), 100));
 
-            $paginator = $results->paginate($perPage)->through(
-                fn (Model $model) => (new $resourceClass($model))->resolve()
-            );
+            $paginator = $results->paginate($perPage);
+
+            if ($resourceClass !== null) {
+                $paginator->through(
+                    fn (Model $model) => (new $resourceClass($model))->resolve()
+                );
+            }
+
             $paginator->setPath($request->url());
 
             return $this->ok('Cash requests retrieved successfully.', [
@@ -450,7 +486,7 @@ abstract class CashRequestController extends ApiController
         return $this->ok(
             'Cash requests retrieved successfully.',
             [
-                'requests' => $resourceClass::collection($results->get()),
+                'requests' => $this->presentCollection($results->get()),
                 'stats' => $stats,
             ]
         );
@@ -476,11 +512,9 @@ abstract class CashRequestController extends ApiController
             return $this->forbidden('You are not allowed to view this request.');
         }
 
-        $resourceClass = $this->resourceClass();
-
         return $this->ok(
             'Cash request retrieved successfully.',
-            new $resourceClass($model)
+            $this->present($model)
         );
     }
 
@@ -515,9 +549,7 @@ abstract class CashRequestController extends ApiController
 
             $model = $this->loadResource($model->refresh());
 
-            $resourceClass = $this->resourceClass();
-
-            return $this->ok('Request cancelled successfully.', new $resourceClass($model));
+            return $this->ok('Request cancelled successfully.', $this->present($model));
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
         }
@@ -554,9 +586,7 @@ abstract class CashRequestController extends ApiController
 
             $model = $this->loadResource($model->refresh());
 
-            $resourceClass = $this->resourceClass();
-
-            return $this->ok('Request approved successfully.', new $resourceClass($model));
+            return $this->ok('Request approved successfully.', $this->present($model));
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
         }
@@ -590,9 +620,7 @@ abstract class CashRequestController extends ApiController
 
             $model = $this->loadResource($model->refresh());
 
-            $resourceClass = $this->resourceClass();
-
-            return $this->ok('Request rejected successfully.', new $resourceClass($model));
+            return $this->ok('Request rejected successfully.', $this->present($model));
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
         }
@@ -636,9 +664,7 @@ abstract class CashRequestController extends ApiController
 
             $model = $this->loadResource($model->refresh());
 
-            $resourceClass = $this->resourceClass();
-
-            return $this->ok('Request returned for correction.', new $resourceClass($model));
+            return $this->ok('Request returned for correction.', $this->present($model));
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
         }
@@ -684,9 +710,7 @@ abstract class CashRequestController extends ApiController
 
             $model = $this->loadResource($model->refresh());
 
-            $resourceClass = $this->resourceClass();
-
-            return $this->ok('Request resubmitted successfully.', new $resourceClass($model));
+            return $this->ok('Request resubmitted successfully.', $this->present($model));
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
         }
@@ -720,9 +744,7 @@ abstract class CashRequestController extends ApiController
 
             $model = $this->loadResource($model->refresh());
 
-            $resourceClass = $this->resourceClass();
-
-            return $this->ok('Form marked as awaiting signature.', new $resourceClass($model));
+            return $this->ok('Form marked as awaiting signature.', $this->present($model));
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
         }
@@ -756,19 +778,30 @@ abstract class CashRequestController extends ApiController
                 ]);
 
                 $this->recordHistory($model, 'completed', $this->currentEmployee());
+
+                // Make the released funds spendable (disbursements only).
+                $this->markFundsReleased($model);
             });
 
             $model = $this->loadResource($model->refresh());
 
-            $resourceClass = $this->resourceClass();
-
             return $this->ok(
                 'Transaction marked as completed.',
-                new $resourceClass($model)
+                $this->present($model)
             );
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
         }
+    }
+
+    /**
+     * Hook run when a request is completed. Request types that track a
+     * spendable balance (cash disbursements) override this to make the released
+     * funds available; the others do nothing.
+     */
+    protected function markFundsReleased(Model $model): void
+    {
+        //
     }
 
     /**

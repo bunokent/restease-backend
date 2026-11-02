@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\RecomputeCreditOrderTotals;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\CreatePaymentBatchRequest;
@@ -258,6 +259,16 @@ class PaymentBatchController extends ApiController
         if ($matching->isNotEmpty()) {
             PurchaseOrder::whereIn('id', $matching)
                 ->update(['payment_cycle_id' => $batch->id]);
+        }
+
+        $attached = PurchaseOrder::where('payment_cycle_id', $batch->id)->get();
+
+        // Credit orders are billed for what was actually received, so re-price
+        // each one from its delivered quantity before rolling the totals up.
+        $recompute = app(RecomputeCreditOrderTotals::class);
+
+        foreach ($attached as $order) {
+            $recompute->execute($order);
         }
 
         $attached = PurchaseOrder::where('payment_cycle_id', $batch->id)->get();

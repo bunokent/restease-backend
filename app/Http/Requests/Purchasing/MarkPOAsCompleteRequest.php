@@ -22,12 +22,6 @@ class MarkPOAsCompleteRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [
-            'receipt_number' => [
-                'required',
-                'string',
-                'unique:purchase_orders,receipt_number',
-            ],
-        ];
+        return [];
     }
 }
