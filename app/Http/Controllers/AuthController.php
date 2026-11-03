@@ -8,6 +8,7 @@ use App\Actions\GenerateToken;
 use App\Actions\SendVerificationEmail;
 use App\Enums\RoleName;
 use App\Enums\TokenType;
+use App\Http\Requests\Authentication\ChangePasswordRequest;
 use App\Http\Requests\Authentication\LoginUserRequest;
 use App\Http\Requests\Authentication\PasswordResetLinkRequest;
 use App\Http\Requests\Authentication\SwitchRoleRequest;
@@ -24,7 +25,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Throwable;
 
 class AuthController extends ApiController
 {
@@ -230,6 +233,54 @@ class AuthController extends ApiController
         Mail::to($user->email)->send($mail);
 
         return $this->ok('Password updated successfully.');
+    }
+
+    /**
+     * Change the authenticated user's password after confirming the current one.
+     */
+    public function changePassword(ChangePasswordRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $user = $request->user();
+
+        if (! Hash::check($data['current_password'], (string) $user->password)) {
+            return $this->unprocessableEntity([
+                'errors' => ['current_password' => ['The current password is incorrect.']],
+            ]);
+        }
+
+        try {
+            $user->update(['password' => $data['password']]);
+
+            // A password change invalidates any previously issued bearer tokens
+            // so a leaked token can no longer be used against the account. The
+            // current SPA session (cookie-based) is left untouched.
+            $user->tokens()->delete();
+
+            try {
+                Mail::to($user->email)->send(new ChangePasswordMail(
+                    $user->updated_at,
+                    $user->firstName(),
+                    config('app.frontend_login_url'),
+                ));
+            } catch (Throwable $mailThrowable) {
+                // The password is already changed - a failed notification email
+                // must never turn the successful change into an error response.
+                Log::warning('Failed to send password change confirmation email', [
+                    'user_id' => $user->id,
+                    'message' => $mailThrowable->getMessage(),
+                ]);
+            }
+
+            return $this->ok('Password changed successfully.');
+        } catch (Throwable $throwable) {
+            Log::error('Failed to change password', [
+                'user_id' => $user->id,
+                'message' => $throwable->getMessage(),
+            ]);
+
+            return $this->internalServerError('Something went wrong while changing your password.');
+        }
     }
 
     public function switchRole(SwitchRoleRequest $request): JsonResponse

@@ -17,4 +17,7 @@ Route::prefix('auth')->group(function () {
     Route::get('/user', [AuthController::class, 'getUser'])->middleware('auth:sanctum');
     Route::post('/switch-role', [AuthController::class, 'switchRole'])->middleware('auth:sanctum');
     Route::get('/user-roles', [AuthController::class, 'getUserRoles'])->middleware('auth:sanctum');
+
+    Route::patch('/change-password', [AuthController::class, 'changePassword'])
+        ->middleware(['auth:sanctum', 'throttle:10,1']);
 });
