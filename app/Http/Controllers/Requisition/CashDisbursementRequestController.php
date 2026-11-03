@@ -5,9 +5,10 @@ namespace App\Http\Controllers\Requisition;
 use App\Http\Requests\Requisition\CreateCashDisbursementRequest;
 use App\Http\Requests\Requisition\ReleaseCashDisbursementRequest;
 use App\Http\Requests\Requisition\UpdateCashDisbursementRequest;
-use App\Http\Resources\CashDisbursementRequestResource;
 use App\Models\CashDisbursementRequest;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
@@ -20,9 +21,10 @@ class CashDisbursementRequestController extends CashRequestController
         return CashDisbursementRequest::class;
     }
 
-    protected function resourceClass(): string
+    protected function resourceClass(): ?string
     {
-        return CashDisbursementRequestResource::class;
+        // The disbursement is returned as-is — no API resource.
+        return null;
     }
 
     protected function numberColumn(): string
@@ -65,6 +67,31 @@ class CashDisbursementRequestController extends CashRequestController
         ];
     }
 
+    /**
+     * Disbursements may have been raised from a purchase order; carry that
+     * link into every list/detail payload.
+     */
+    protected function baseQuery(): Builder
+    {
+        return parent::baseQuery()->with('purchaseOrder');
+    }
+
+    protected function loadResource(Model $model): Model
+    {
+        return parent::loadResource($model)->load('purchaseOrder');
+    }
+
+    /**
+     * A disbursement only becomes spendable once it is disbursed — the balance
+     * is the amount actually released to the requester.
+     */
+    protected function markFundsReleased(Model $model): void
+    {
+        $model->update([
+            'balance' => $model->actual_disbursed_amount ?? $model->requested_amount,
+        ]);
+    }
+
     public function store(CreateCashDisbursementRequest $request): JsonResponse
     {
         $employee = $this->currentEmployee();
@@ -89,6 +116,8 @@ class CashDisbursementRequestController extends CashRequestController
                     'purpose' => $data['purpose'],
                     'expense_category' => $data['expense_category'],
                     'requested_amount' => $data['requested_amount'],
+                    // No spendable balance until the funds are actually disbursed.
+                    'balance' => 0,
                     'required_disbursement_date' => $data['required_disbursement_date'],
                     'payment_method' => $data['payment_method'],
                     'supporting_document_path' => $documentPath,
@@ -112,7 +141,7 @@ class CashDisbursementRequestController extends CashRequestController
 
             return $this->created(
                 'Cash disbursement request created successfully.',
-                new CashDisbursementRequestResource($disbursement)
+                $disbursement
             );
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
@@ -189,7 +218,7 @@ class CashDisbursementRequestController extends CashRequestController
 
             return $this->ok(
                 'Cash disbursement request updated successfully.',
-                new CashDisbursementRequestResource($disbursement)
+                $disbursement
             );
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());
@@ -229,7 +258,7 @@ class CashDisbursementRequestController extends CashRequestController
 
             return $this->ok(
                 'Disbursement details recorded. The disbursement form is ready to download.',
-                new CashDisbursementRequestResource($disbursement)
+                $disbursement
             );
         } catch (Throwable $e) {
             return $this->internalServerError($e->getMessage());

@@ -16,6 +16,19 @@ class LoginUserRequest extends FormRequest
     }
 
     /**
+     * Normalize the email before validation so login is case-insensitive and
+     * tolerant of leading/trailing whitespace.
+     */
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->input('email'))) {
+            $this->merge([
+                'email' => strtolower(trim($this->input('email'))),
+            ]);
+        }
+    }
+
+    /**
      * Get the validation rules that apply to the request.
      *
      * @return array<string, ValidationRule|array<mixed>|string>

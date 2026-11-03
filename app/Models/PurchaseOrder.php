@@ -25,10 +25,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'payment_terms',
     'remaining_balance',
     'status',
+    'payment_status',
+    'approved_at',
     'completed_at',
     'remarks',
     'declined_reason',
-    'receipt_number',
     'needed_at',
     'created_at',
 ])]
@@ -75,6 +76,12 @@ class PurchaseOrder extends Model
         return $this->hasMany(PaymentPurchase::class);
     }
 
+    /** The cash disbursements raised to pay for this order. */
+    public function cashDisbursements(): HasMany
+    {
+        return $this->hasMany(CashDisbursementRequest::class, 'purchase_order_id');
+    }
+
     public function updates(): HasMany
     {
         return $this->hasMany(PurchaseOrderUpdate::class)
@@ -101,6 +108,7 @@ class PurchaseOrder extends Model
     {
         return [
             'needed_at' => 'date:Y-m-d',
+            'approved_at' => 'datetime',
             'completed_at' => 'datetime',
             'po_date' => 'date',
             'created_at' => 'datetime',

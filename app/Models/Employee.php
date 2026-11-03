@@ -17,7 +17,6 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'user_id',
     'code',
-    'status',
     'employment_status',
     'f_name',
     'l_name',
@@ -27,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'civil_status',
     'contact_number',
     'address',
+    'signature',
 ])]
 #[WithoutTimestamps]
 class Employee extends Model

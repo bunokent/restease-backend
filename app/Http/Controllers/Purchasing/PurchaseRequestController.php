@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\CreatePurchaseOrderDisbursement;
 use App\Actions\UpdateRequestStatus;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
@@ -135,12 +136,22 @@ class PurchaseRequestController extends ApiController
             'requestItems' => function ($builder) {
                 $builder
                     ->where('status', 'pending')
+                    // Every allocation counts as consumed (declined orders
+                    // included, so a declined quantity is not re-offered). Only a
+                    // line closed as `cancelled_remaining` gives quantity back:
+                    // for those we consume just what was actually supplied, so
+                    // the shortfall reappears as the remaining quantity.
                     ->withSum(
-                        ['purchaseItems as consumed_quantity_sum' => function ($q) {
-                            $q->whereHas('purchaseOrder', fn ($po) => $po->where('status', '!=', 'declined')
-                            );
-                        }],
+                        ['purchaseItems as consumed_quantity_sum' => fn ($q) => $q],
                         'purchase_request_items.quantity'
+                    )
+                    ->withSum(
+                        ['purchaseItems as cancelled_quantity_sum' => fn ($q) => $q->where('fulfillment_status', 'cancelled_remaining')],
+                        'purchase_request_items.quantity'
+                    )
+                    ->withSum(
+                        ['purchaseItems as cancelled_received_sum' => fn ($q) => $q->where('fulfillment_status', 'cancelled_remaining')],
+                        'purchase_request_items.quantity_received'
                     );
             },
             'requestItems.itemDetail',
@@ -152,10 +163,18 @@ class PurchaseRequestController extends ApiController
         }
 
         $req->requestItems->each(function ($ri) {
-            $consumed = (float) ($ri->consumed_quantity_sum ?? 0);
+            // Consume every allocation, then hand back the shortfall of any line
+            // that was closed as `cancelled_remaining`.
+            $consumed = (float) ($ri->consumed_quantity_sum ?? 0)
+                - (float) ($ri->cancelled_quantity_sum ?? 0)
+                + (float) ($ri->cancelled_received_sum ?? 0);
             $remaining = max(0, (float) $ri->quantity - $consumed);
 
-            unset($ri->consumed_quantity_sum);
+            unset(
+                $ri->consumed_quantity_sum,
+                $ri->cancelled_quantity_sum,
+                $ri->cancelled_received_sum
+            );
 
             $ri->setAttribute('consumed_quantity', $consumed);
             $ri->setAttribute('remaining_quantity', $remaining);
@@ -293,6 +312,10 @@ class PurchaseRequestController extends ApiController
                             'tax_amount' => $taxAmount,
                             'total' => $orderSubtotal + $taxAmount + $shippingCharge,
                         ]);
+
+                        // A submitted order raises the cash disbursement that
+                        // pays for it; drafts are skipped inside the action.
+                        app(CreatePurchaseOrderDisbursement::class)->execute($purchaseOrder);
                     }
                 }
 

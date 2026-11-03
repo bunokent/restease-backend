@@ -12,7 +12,6 @@ use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\HRIS\GeneratePayrollRequest;
 use App\Http\Requests\HRIS\UpdatePayrollDeductionsRequest;
-use App\Http\Resources\CashDisbursementRequestResource;
 use App\Models\BodyRetrievalRecord;
 use App\Models\CashAdvanceRequest;
 use App\Models\CashDisbursementRequest;
@@ -237,10 +236,6 @@ class PayrollController extends ApiController
             ->latest()
             ->paginate(8, ['*'], 'page', $page);
 
-        $disbursements->through(
-            fn (CashDisbursementRequest $disbursement) => (new CashDisbursementRequestResource($disbursement))->resolve()
-        );
-
         // The request still in flight — one that was cancelled or rejected no
         // longer blocks a fresh request. Queried separately since the active
         // request may not sit on the current page.
@@ -250,9 +245,7 @@ class PayrollController extends ApiController
             'period' => $period,
             'payslips' => $payslips,
             'roles_without_pay_rate' => $this->rolesWithoutPayRate($start, $end),
-            'disbursement_request' => $activeDisbursement !== null
-                ? new CashDisbursementRequestResource($activeDisbursement)
-                : null,
+            'disbursement_request' => $activeDisbursement,
             'disbursement_requests' => [
                 ...$disbursements->toArray(),
             ],
@@ -941,7 +934,7 @@ class PayrollController extends ApiController
 
         return $this->created(
             'Cash disbursement request created successfully.',
-            new CashDisbursementRequestResource($disbursement)
+            $disbursement
         );
     }
 
@@ -1038,6 +1031,11 @@ class PayrollController extends ApiController
                 if (! $payslip->isDraft()) {
                     continue;
                 }
+
+                // Re-price from the rates in effect now: drop the itemised lines
+                // and rebuild them from the tasks in scope, so a pay-rate change
+                // (or a re-worded body-retrieval record) is picked up on sync.
+                $payslip->payslipItems()->delete();
 
                 foreach ($employeeTasks as $task) {
                     $this->createItemForTask($payslip, $role, $task);
@@ -1276,16 +1274,30 @@ class PayrollController extends ApiController
             return [null, null];
         }
 
-        $isManufacturing = RoleName::isManufacturingRole($role->name);
-        $casketId = $isManufacturing ? $this->taskCasketId($task) : null;
+        // Manufacturing jobs are priced from the rate captured when the job was
+        // requested (stored on the manufactured casket), not from pay_rates.
+        if (RoleName::isManufacturingRole($role->name)) {
+            $column = match ($role->name) {
+                'carpenter' => 'carpenter_rate',
+                'painter' => 'painter_rate',
+                'designer' => 'designer_rate',
+                default => null,
+            };
 
+            $stored = $task instanceof ManufacturedCasket && $column !== null
+                ? $task->{$column}
+                : null;
+
+            return $stored === null
+                ? [null, null]
+                : [PayrollRateType::Flat->value, (float) $stored];
+        }
+
+        // Hourly roles (drivers) are priced from the role-wide pay rate in
+        // effect on the task's (body-retrieval) date.
         $payRate = PayRate::query()
             ->where('role_id', $role->id)
-            ->when(
-                $isManufacturing,
-                fn ($query) => $query->where('casket_id', $casketId),
-                fn ($query) => $query->whereNull('casket_id'),
-            )
+            ->whereNull('casket_id')
             ->whereDate('effective_from', '<=', $date)
             ->where(function ($query) use ($date) {
                 $query->whereNull('effective_to')
@@ -1478,8 +1490,11 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Whether the role has a pay rate whose effective window spans the whole
-     * [start, end] range — the condition for its drafts to be priceable.
+     * Whether the role's pay rates together cover the whole [start, end] range.
+     *
+     * Several windows may cover it in sequence — a rate ending Oct 31 and a new
+     * one starting Nov 1 are continuous — so the check walks the windows instead
+     * of demanding a single rate that spans the range.
      */
     private function roleHasPayRate(Role $role, Carbon $start, Carbon $end): bool
     {
@@ -1487,18 +1502,44 @@ class PayrollController extends ApiController
         // must exist; a driver's rate is role-wide (no casket).
         $isManufacturing = RoleName::isManufacturingRole($role->name);
 
-        return PayRate::where('role_id', $role->id)
+        $rates = PayRate::where('role_id', $role->id)
             ->when(
                 $isManufacturing,
                 fn ($query) => $query->whereNotNull('casket_id'),
                 fn ($query) => $query->whereNull('casket_id'),
             )
-            ->whereDate('effective_from', '<=', $start->toDateString())
-            ->where(function ($query) use ($end) {
-                $query->whereNull('effective_to')
-                    ->orWhereDate('effective_to', '>=', $end->toDateString());
-            })
-            ->exists();
+            ->orderBy('effective_from')
+            ->get(['effective_from', 'effective_to']);
+
+        // Nothing is covered before the range starts.
+        $coveredUntil = $start->copy()->subDay();
+
+        foreach ($rates as $rate) {
+            $from = Carbon::parse($rate->effective_from);
+
+            // A gap: this window begins after the day following what's covered.
+            if ($from->greaterThan($coveredUntil->copy()->addDay())) {
+                return false;
+            }
+
+            $to = $rate->effective_to !== null
+                ? Carbon::parse($rate->effective_to)
+                : null;
+
+            if ($to === null) {
+                return true; // open-ended — reaches the end
+            }
+
+            if ($to->greaterThan($coveredUntil)) {
+                $coveredUntil = $to;
+            }
+
+            if ($coveredUntil->greaterThanOrEqualTo($end)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

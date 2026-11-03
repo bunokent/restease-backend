@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\RoleName;
+use App\Http\Controllers\Purchasing\CashReturnController;
 use App\Http\Controllers\Purchasing\DeliveryController;
 use App\Http\Controllers\Purchasing\PaymentBatchController;
 use App\Http\Controllers\Purchasing\PaymentPurchaseController;
@@ -51,6 +52,8 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::post('/{id}/approve', [PurchaseOrderController::class, 'approve']);
     Route::post('/{id}/decline', [PurchaseOrderController::class, 'decline']);
     Route::post('/{id}/mark-complete', [PurchaseOrderController::class, 'markAsCompleted']);
+    Route::post('/{id}/items/{itemId}/cancel-remaining', [PurchaseOrderController::class, 'cancelRemaining']);
+    Route::post('/{id}/disbursements', [PurchaseOrderController::class, 'storeDisbursement']);
     Route::get('/{id}/receipt', [PurchaseOrderController::class, 'viewReceipt']);
     Route::get('/{id}/pdf', [PurchaseOrderController::class, 'downloadPdf']);
     Route::patch('/{id}/mark-pending', [PurchaseOrderController::class, 'markAsPending']);
@@ -103,5 +106,22 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->group(function () {
     Route::get('/purchase-payments', [PaymentPurchaseController::class, 'index']);
+    Route::get('/purchase-orders/{id}/payment-form', [PaymentPurchaseController::class, 'createIndex']);
     Route::post('/purchase-orders/{id}/record-payment', [PaymentPurchaseController::class, 'store']);
 });
+
+/**
+ * ★─────── Cash Returns  ───────★
+ *
+ * Unused cash handed back against a cash disbursement. It is an issue, not a
+ * request, so it lives with the purchasing cash flow. Both roles manage it.
+ */
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('cash-returns')->group(function () {
+    Route::get('/', [CashReturnController::class, 'index']);
+    Route::get('/{id}', [CashReturnController::class, 'show']);
+    Route::get('/{id}/form', [CashReturnController::class, 'downloadForm']);
+});
+
+// Issue a cash return against the disbursement's remaining balance.
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])
+    ->post('cash-disbursement-request/{id}/returns', [CashReturnController::class, 'store']);

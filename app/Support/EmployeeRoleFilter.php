@@ -49,16 +49,19 @@ class EmployeeRoleFilter
     /**
      * Hide accounts that do not belong to the HRIS directory.
      *
-     * Admin and client accounts are never managed through the HRIS employee
-     * lists, regardless of whether an admin or an HR user is viewing them. HR
-     * personnel also never see other HR accounts.
+     * Client accounts are never managed through the HRIS employee lists. Admin
+     * accounts are hidden from everyone except an admin viewer, so an admin
+     * managing the directory still sees their fellow admins. HR personnel also
+     * never see other HR accounts.
      */
     public static function applyVisibility(Builder $query, User $user): Builder
     {
-        $excludedRoles = [
-            RoleName::Admin->value,
-            RoleName::Client->value,
-        ];
+        $excludedRoles = [RoleName::Client->value];
+
+        // An admin viewing the directory sees admins; everyone else does not.
+        if (! $user->hasRoleName(RoleName::Admin->value)) {
+            $excludedRoles[] = RoleName::Admin->value;
+        }
 
         if ($user->hasRoleName(RoleName::HRPersonnel->value)) {
             $excludedRoles[] = RoleName::HRPersonnel->value;
@@ -77,16 +80,16 @@ class EmployeeRoleFilter
     public static function options(User $user): Collection
     {
         $query = Role::query()
-            ->whereNotIn('name', [
-                RoleName::Admin->value,
-                RoleName::Client->value,
-            ])
+            ->whereNotIn('name', [RoleName::Client->value])
             ->orderBy('display_name');
 
+        // Only an admin may filter by the admin role.
+        if (! $user->hasRoleName(RoleName::Admin->value)) {
+            $query->whereNotIn('name', [RoleName::Admin->value]);
+        }
+
         if ($user->hasRoleName(RoleName::HRPersonnel->value)) {
-            $query->whereNotIn('name', [
-                RoleName::HRPersonnel->value,
-            ]);
+            $query->whereNotIn('name', [RoleName::HRPersonnel->value]);
         }
 
         return $query->get(['id', 'name', 'display_name']);

@@ -1,0 +1,260 @@
+<?php
+
+namespace App\Http\Controllers\Purchasing;
+
+use App\Enums\RoleName;
+use App\Http\Controllers\ApiController;
+use App\Http\Requests\Requisition\CreateCashReturnRequest;
+use App\Models\CashDisbursementRequest;
+use App\Models\CashReturn;
+use App\Models\Employee;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
+use Throwable;
+
+/**
+ * Cash returns — the unused cash handed back against a cash disbursement.
+ *
+ * The administrator sees every return; an employee only sees the returns they
+ * made or the ones against their own disbursements.
+ */
+class CashReturnController extends ApiController
+{
+    public function index(Request $request): JsonResponse
+    {
+        $employee = Auth::user()?->employee;
+
+        if (! $employee) {
+            return $this->forbidden('No employee record is associated with your account.');
+        }
+
+        $search = trim((string) $request->query('search', ''));
+
+        $query = CashReturn::with([
+            'returnedBy',
+            'receivedBy',
+            'cashDisbursement.purchaseOrder',
+            'cashDisbursement.employee',
+        ]);
+
+        $this->scopeVisible($query, $employee);
+
+        if ($search !== '') {
+            $like = strtolower($search).'%';
+            $query->where(function (Builder $sub) use ($like) {
+                $sub->whereRaw('LOWER(return_number) LIKE ?', [$like])
+                    ->orWhereHas('cashDisbursement', fn (Builder $disbursement) => $disbursement
+                        ->whereRaw('LOWER(request_number) LIKE ?', [$like]));
+            });
+        }
+
+        $perPage = max(1, min((int) $request->query('per_page', 10), 100));
+        $paginator = $query->latest()->paginate($perPage)->withQueryString();
+
+        // Stats over the visible scope, ignoring search.
+        $statsQuery = CashReturn::query();
+        $this->scopeVisible($statsQuery, $employee);
+
+        $stats = [
+            'total' => (clone $statsQuery)->count(),
+            'total_amount' => (float) (clone $statsQuery)->sum('amount'),
+            'this_month' => (clone $statsQuery)
+                ->whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()])
+                ->count(),
+        ];
+
+        return $this->ok('Cash returns retrieved successfully.', [
+            ...$paginator->toArray(),
+            'returns' => $paginator->items(),
+            'stats' => $stats,
+        ]);
+    }
+
+    public function store(CreateCashReturnRequest $request, string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid cash disbursement ID.');
+        }
+
+        $employee = Auth::user()?->employee;
+
+        if (! $employee) {
+            return $this->forbidden('No employee record is associated with your account.');
+        }
+
+        $disbursement = CashDisbursementRequest::find($id);
+
+        if (! $disbursement) {
+            return $this->notFound('Cash disbursement not found.');
+        }
+
+        $data = $request->validated();
+        $amount = round((float) $data['amount'], 2);
+        $balance = (float) $disbursement->balance;
+
+        if ($balance <= 0) {
+            return $this->badRequest('This disbursement has no balance left to return.');
+        }
+
+        if ($amount > $balance) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    'amount' => [
+                        'The amount may not exceed the remaining balance of ₱'.number_format($balance, 2).'.',
+                    ],
+                ],
+            ]);
+        }
+
+        $isAdmin = Auth::user()?->active_role === RoleName::Admin->value;
+
+        try {
+            $cashReturn = DB::transaction(function () use ($disbursement, $data, $amount, $employee, $isAdmin) {
+                $cashReturn = CashReturn::create([
+                    'cash_disbursement_request_id' => $disbursement->id,
+                    'return_number' => $this->generateNumber(),
+                    'amount' => $amount,
+                    'returned_by' => $employee->id,
+                    // The admin who processed the disbursement receives the cash.
+                    'received_by' => $disbursement->reviewed_by ?? ($isAdmin ? $employee->id : null),
+                    'returned_at' => $data['returned_at'],
+                    'remarks' => $data['remarks'] ?? null,
+                ]);
+
+                // The returned cash leaves the balance.
+                $disbursement->update([
+                    'balance' => round((float) $disbursement->balance - $amount, 2),
+                ]);
+
+                return $cashReturn;
+            });
+
+            $cashReturn = $this->loadResource($cashReturn);
+
+            return $this->created('Cash return issued successfully.', $cashReturn);
+        } catch (Throwable $throwable) {
+            Log::error('Failed to issue cash return', [
+                'cash_disbursement_request_id' => $id,
+                'message' => $throwable->getMessage(),
+            ]);
+
+            return $this->internalServerError('Something went wrong while issuing the cash return.');
+        }
+    }
+
+    public function show(string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid cash return ID.');
+        }
+
+        $employee = Auth::user()?->employee;
+
+        if (! $employee) {
+            return $this->forbidden('No employee record is associated with your account.');
+        }
+
+        $cashReturn = CashReturn::find($id);
+
+        if (! $cashReturn) {
+            return $this->notFound('Cash return not found.');
+        }
+
+        if (! $this->canView($cashReturn, $employee)) {
+            return $this->forbidden('You are not allowed to view this cash return.');
+        }
+
+        return $this->ok(
+            'Cash return retrieved successfully.',
+            $this->loadResource($cashReturn)
+        );
+    }
+
+    public function downloadForm(string $id): Response
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid cash return ID.');
+        }
+
+        $employee = Auth::user()?->employee;
+
+        if (! $employee) {
+            return $this->forbidden('No employee record is associated with your account.');
+        }
+
+        $cashReturn = CashReturn::find($id);
+
+        if (! $cashReturn) {
+            return $this->notFound('Cash return not found.');
+        }
+
+        if (! $this->canView($cashReturn, $employee)) {
+            return $this->forbidden('You are not allowed to download this cash return.');
+        }
+
+        $cashReturn = $this->loadResource($cashReturn);
+
+        $pdf = Pdf::loadView('pdfs.cash-return', [
+            'cashReturn' => $cashReturn,
+        ])->setPaper('a4', 'portrait');
+
+        return $pdf->download("{$cashReturn->return_number}.pdf");
+    }
+
+    /**
+     * Administrators see every return; everyone else sees the returns they made
+     * or the ones against their own disbursements.
+     */
+    private function scopeVisible(Builder $query, Employee $employee): Builder
+    {
+        if (Auth::user()?->active_role === RoleName::Admin->value) {
+            return $query;
+        }
+
+        return $query->where(function (Builder $sub) use ($employee) {
+            $sub->where('returned_by', $employee->id)
+                ->orWhereHas('cashDisbursement', fn (Builder $disbursement) => $disbursement
+                    ->where('employee_id', $employee->id));
+        });
+    }
+
+    private function canView(CashReturn $cashReturn, Employee $employee): bool
+    {
+        if (Auth::user()?->active_role === RoleName::Admin->value) {
+            return true;
+        }
+
+        if ($cashReturn->returned_by === $employee->id) {
+            return true;
+        }
+
+        return $cashReturn->cashDisbursement?->employee_id === $employee->id;
+    }
+
+    private function loadResource(CashReturn $cashReturn): CashReturn
+    {
+        return $cashReturn->load([
+            'returnedBy',
+            'receivedBy',
+            'cashDisbursement.purchaseOrder',
+            'cashDisbursement.employee',
+            'cashDisbursement.reviewedBy',
+        ]);
+    }
+
+    private function generateNumber(): string
+    {
+        do {
+            $number = 'CR-'.Str::upper(Str::random(8));
+        } while (CashReturn::where('return_number', $number)->exists());
+
+        return $number;
+    }
+}

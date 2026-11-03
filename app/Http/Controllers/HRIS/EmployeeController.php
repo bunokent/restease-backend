@@ -77,6 +77,19 @@ class EmployeeController extends ApiController
     }
 
     /**
+     * Active employees whose account has not been verified yet — drives the
+     * sidebar badge so HR / Admin can chase them up.
+     */
+    public function countUnverifiedActive(): JsonResponse
+    {
+        $count = Employee::where('employment_status', 'active')
+            ->whereHas('user', fn ($query) => $query->whereNull('email_verified_at'))
+            ->count();
+
+        return $this->ok('Unverified active employees fetched successfully.', $count);
+    }
+
+    /**
      * Add new Employee
      */
     public function create(
@@ -139,6 +152,7 @@ class EmployeeController extends ApiController
                     'civil_status' => trim($employeeData['civil_status']),
                     'contact_number' => $phone->formatNational(),
                     'address' => strtolower(trim($employeeData['address'])),
+                    'signature' => $employeeData['signature'] ?? null,
                 ]);
 
                 // An employee has at most one educational background, and it is
@@ -355,6 +369,12 @@ class EmployeeController extends ApiController
                     'employment_status' => trim($data['employment_status']),
                     'contact_number' => $phone->formatNational(),
                     'address' => strtolower(trim($data['address'])),
+                    // Only touch the signature when it was part of the payload,
+                    // so clearing it (null) is possible without clobbering it on
+                    // unrelated edits.
+                    'signature' => array_key_exists('signature', $data)
+                        ? $data['signature']
+                        : $employee->signature,
                 ]);
 
                 $this->syncQualifications($employee, $data);
@@ -479,6 +499,15 @@ class EmployeeController extends ApiController
         }
 
         return trim((string) $value);
+    }
+
+    private function nullableYear(mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return (int) $value;
     }
 
     private function syncReferrals(Employee $employee, array $rows): void

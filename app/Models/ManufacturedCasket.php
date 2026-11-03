@@ -26,26 +26,30 @@ class ManufacturedCasket extends Model
     const STATUS_DONE = 'done';
 
     protected $fillable = [
-    'casket_request_id',
-    'created_by',
-    'painted_by',
-    'designed_by',
-    'serial_num',
-    'status',
-    'carpented',
-    'painted',
-    'designed',
-    'carpenter_accepted_at',
-    'painter_accepted_at',
-    'designer_accepted_at',
-    'carpenter_image_path', 
-    'painter_image_path',
-    'designer_image_path',
-];
+        'casket_request_id',
+        'serial_num',
+        'status',
+        'created_by',
+        'painted_by',
+        'designed_by',
+        'created_by_admin',
+        'carpented',
+        'carpenter_accepted_at',
+        'painted',
+        'painter_accepted_at',
+        'designed',
+        'designer_accepted_at',
+        'carpenter_rate',
+        'painter_rate',
+        'designer_rate',
+    ];
 
     protected function casts(): array
     {
         return [
+            'carpenter_rate' => 'decimal:2',
+            'painter_rate' => 'decimal:2',
+            'designer_rate' => 'decimal:2',
             'carpented' => 'datetime',
             'carpenter_accepted_at' => 'datetime',
             'painted' => 'datetime',

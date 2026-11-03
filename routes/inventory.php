@@ -18,6 +18,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
 
     Route::prefix('caskets')->group(function () {
         Route::get('/', [CasketInventoryController::class, 'index']);
+        Route::get('/out-of-stock-count', [CasketInventoryController::class, 'countOutOfStock']);
         Route::patch('/adjust', [CasketInventoryController::class, 'adjust']);
         Route::get('/{id}', [CasketInventoryController::class, 'show']);
     });

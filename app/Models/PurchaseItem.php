@@ -17,6 +17,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'status',
     'total',
     'declined_reason',
+    'number_of_deliveries',
+    'fulfillment_status',
 ])]
 #[WithoutTimestamps]
 class PurchaseItem extends Model
@@ -24,7 +26,7 @@ class PurchaseItem extends Model
     public function requestItems(): BelongsToMany
     {
         return $this->belongsToMany(RequestItem::class, 'purchase_request_items')
-            ->withPivot(['quantity']);
+            ->withPivot(['quantity', 'quantity_received']);
     }
 
     public function itemDetail(): BelongsTo

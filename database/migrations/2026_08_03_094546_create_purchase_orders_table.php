@@ -29,10 +29,12 @@ return new class extends Migration
             $table->string('payment_terms')->nullable();
             $table->decimal('remaining_balance', 15, 2)->default(0);
             $table->string('status')->default('pending');
+            // Payment lifecycle: null until received, then pending -> ongoing -> paid.
+            $table->string('payment_status')->nullable();
+            $table->timestamp('approved_at')->nullable();
             $table->timestamp('completed_at')->nullable();
             $table->text('remarks')->nullable();
             $table->text('declined_reason')->nullable();
-            $table->string('receipt_number')->nullable();
 
             $table->date('needed_at')->nullable();
             $table->timestamp('created_at')->useCurrent();
@@ -48,6 +50,13 @@ return new class extends Migration
             $table->decimal('total', 15, 2);
             $table->string('status')->default('pending');
             $table->string('declined_reason')->nullable();
+            // Cumulative quantity received through *inbound* deliveries only.
+            // Pay-on-purchase payments and delivery "remaining" are based on this
+            // (return / replacement deliveries never move it).
+            $table->decimal('number_of_deliveries')->default(0);
+            // How the line was finally settled: null until closed, then
+            // 'complete' (fully delivered) or 'short' (closed with a shortfall).
+            $table->string('fulfillment_status')->nullable();
 
             $table->unique(['purchase_order_id', 'item_detail_id']);
         });
@@ -56,6 +65,11 @@ return new class extends Migration
             $table->foreignId('purchase_item_id')->constrained()->cascadeOnDelete();
             $table->foreignId('request_item_id')->constrained()->cascadeOnDelete();
             $table->decimal('quantity');
+            // How much of this allocation was actually supplied, captured once
+            // the purchase line is closed (see fulfillment_status). Kept
+            // separate from request_items.quantity_received, which the transport
+            // dispatch flow owns.
+            $table->decimal('quantity_received')->default(0);
 
             $table->primary(['purchase_item_id', 'request_item_id']);
         });
