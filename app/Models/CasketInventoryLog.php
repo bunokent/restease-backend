@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'manufactured_casket_id',
     'type',
     'note',
+    'image_path',
 ])]
 #[WithoutTimestamps()]
 class CasketInventoryLog extends Model

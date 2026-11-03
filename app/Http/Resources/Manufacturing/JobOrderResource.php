@@ -39,15 +39,23 @@ class JobOrderResource extends JsonResource
                     'painter' => $formatEmployee($mc->painter),
                     'designer' => $formatEmployee($mc->designer),
 
-                    // ✅ Completion timestamps (with _at)
+                    // Timestamps
+                    'carpented' => $mc->carpented?->format('Y-m-d H:i:s'),
+                    'painted' => $mc->painted?->format('Y-m-d H:i:s'),
+                    'designed' => $mc->designed?->format('Y-m-d H:i:s'),
+                    
                     'carpented_at' => $mc->carpented?->format('Y-m-d H:i:s'),
                     'painted_at' => $mc->painted?->format('Y-m-d H:i:s'),
                     'designed_at' => $mc->designed?->format('Y-m-d H:i:s'),
 
-                    // ✅ Acceptance timestamps
                     'carpenter_accepted_at' => $mc->carpenter_accepted_at?->format('Y-m-d H:i:s'),
                     'painter_accepted_at' => $mc->painter_accepted_at?->format('Y-m-d H:i:s'),
                     'designer_accepted_at' => $mc->designer_accepted_at?->format('Y-m-d H:i:s'),
+
+                    // ✅ IMAGE PATHS
+                    'carpenter_image_path' => $mc->carpenter_image_path,
+                    'painter_image_path' => $mc->painter_image_path,
+                    'designer_image_path' => $mc->designer_image_path,
                 ];
             }),
             'created_at' => $this->created_at?->format('Y-m-d H:i:s'),

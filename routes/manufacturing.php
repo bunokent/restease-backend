@@ -45,10 +45,9 @@ Route::prefix('manufacturing')->group(function () {
     Route::patch('/job-orders/{casketRequest}/accept-design', [WorkerActionController::class, 'acceptDesign']);
 
     // Mark as Done (This triggers the inventory stock update)
-    Route::patch('/job-orders/{casketRequest}/carpent', [WorkerActionController::class, 'carpent']);
-    Route::patch('/job-orders/{casketRequest}/paint', [WorkerActionController::class, 'paint']);
-    Route::patch('/job-orders/{casketRequest}/design', [WorkerActionController::class, 'design']);
-
+    Route::post('/job-orders/{casketRequest}/carpent', [WorkerActionController::class, 'carpent']);
+    Route::post('/job-orders/{casketRequest}/paint', [WorkerActionController::class, 'paint']);
+    Route::post('/job-orders/{casketRequest}/design', [WorkerActionController::class, 'design']);
     // =============================================
     // 4. DASHBOARDS & HISTORY (DashboardController)
     // =============================================
