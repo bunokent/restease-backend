@@ -43,7 +43,7 @@ class Delivery extends Model
     }
 
     /**
-     * The rider assigned to an internal delivery.
+     * The rider assigned to an in-house delivery.
      */
     public function rider(): BelongsTo
     {

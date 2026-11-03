@@ -113,6 +113,15 @@ class CashDisbursementNotification
             return null;
         }
 
+        // A disbursement raised from a purchase order lives inside that
+        // order's details page, so send the requester (property custodian)
+        // there instead of the generic request portal.
+        if ($request->purchase_order_id) {
+            $segment = $role === RoleName::PropertyCustodian->value ? 'pc' : $role;
+
+            return "/{$segment}/purchase-orders/{$request->purchase_order_id}";
+        }
+
         return "/{$role}/request?tab=disburse";
     }
 

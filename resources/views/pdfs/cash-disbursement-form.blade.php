@@ -56,9 +56,22 @@
         .section { margin-top: 16px; }
         .amount { font-size: 16px; font-weight: bold; }
         .signatures { width: 100%; border-collapse: collapse; margin-top: 54px; }
-        .signatures td { width: 50%; padding: 0 14px; vertical-align: bottom; text-align: center; }
-        .sig-line { border-top: 1px solid #1f2937; margin-top: 42px; padding-top: 6px; font-weight: 600; }
-        .sig-role { font-size: 9px; color: #6b7280; text-transform: uppercase; letter-spacing: 1px; }
+        .signatures td { width: 50%; padding: 0 32px; vertical-align: bottom; text-align: center; }
+        .sig-space { min-height: 46px; }
+        /* A block image with a negative bottom margin overflows the reserved
+           space and lands on top of the printed name, like a real signature. */
+        .sig-img { display: block; margin: 0 auto -56px; max-height: 150px; max-width: 340px; }
+        .sig-name {
+            font-weight: 700;
+            color: #111827;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            padding-bottom: 4px;
+        }
+        .sig-line { border-top: 1px solid #111827; margin: 0 8px 5px 8px; }
+        .sig-role { font-size: 8.5px; color: #6b7280; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 2px; white-space: nowrap; }
+        .sig-meta { font-size: 9px; color: #6b7280; margin-top: 3px; }
         .footer { margin-top: 34px; text-align: center; font-size: 8.5px; color: #9ca3af; }
     </style>
 </head>
@@ -116,14 +129,27 @@
     <table class="signatures">
         <tr>
             <td>
-                <div class="sig-line">{{ $fullName($disbursement->employee) }}</div>
+                <div class="sig-space">
+                    @if ($disbursement->employee?->signature)
+                        <img class="sig-img" src="{{ $disbursement->employee->signature }}" alt="Employee signature">
+                    @endif
+                </div>
+                <div class="sig-name">{{ $fullName($disbursement->employee) }}</div>
+                <div class="sig-line"></div>
                 <div class="sig-role">Received by (Employee)</div>
                 @if ($disbursement->signed_at)
-                    <div style="font-size: 9px; color: #6b7280; margin-top: 3px;">Signed {{ $disbursement->signed_at->format('F j, Y') }}</div>
+                    <div class="sig-meta">Signed {{ $disbursement->signed_at->format('F j, Y') }}</div>
                 @endif
             </td>
             <td>
-                <div class="sig-line">{{ $fullName($disbursement->formGeneratedBy ?? $disbursement->reviewedBy) }}</div>
+                @php $releasedBy = $disbursement->formGeneratedBy ?? $disbursement->reviewedBy; @endphp
+                <div class="sig-space">
+                    @if ($releasedBy?->signature)
+                        <img class="sig-img" src="{{ $releasedBy->signature }}" alt="Released by signature">
+                    @endif
+                </div>
+                <div class="sig-name">{{ $fullName($releasedBy) }}</div>
+                <div class="sig-line"></div>
                 <div class="sig-role">Released by (Admin)</div>
             </td>
         </tr>

@@ -17,9 +17,9 @@ return new class extends Migration
             $table->foreignUuid('purchase_order_id')->constrained()->cascadeOnDelete();
             // `type` distinguishes inbound vs return deliveries.
             $table->string('type')->default('inbound');
-            // `delivery_source` distinguishes supplier vs internal deliveries.
+            // `delivery_source` distinguishes supplier vs in-house deliveries.
             $table->string('delivery_source')->default('supplier');
-            // Selected rider employee for internal deliveries.
+            // Selected rider employee for in-house deliveries.
             $table->foreignUuid('employee_id')->nullable()->constrained('employees')->nullOnDelete();
             $table->string('delivery_person')->nullable();
             $table->string('delivery_number')->nullable()->unique();

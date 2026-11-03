@@ -122,7 +122,7 @@
         .card .row { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
         .card .row td { vertical-align: top; padding: 1px 0; }
         .card .row .k { color: #6b7280; width: 104px; padding-right: 6px; }
-        .card .row .v { font-weight: 600; color: #111827; }
+        .card .row .v { font-weight: 700; color: #111827; }
         .card .supplier-name { font-size: 12px; font-weight: bold; color: #1a1a2e; margin-bottom: 5px; }
 
         /* ── Items ── */
@@ -153,7 +153,7 @@
             color: #1f2937;
         }
         .items tbody tr:nth-child(even) td { background: #f9fafb; }
-        .items .item-name { font-weight: 600; color: #111827; }
+        .items .item-name { font-weight: 700; color: #111827; }
         .items .item-desc { font-size: 9.5px; color: #6b7280; margin-top: 2px; }
         .items .num { text-align: right; white-space: nowrap; }
         .items .c { text-align: center; }
@@ -172,7 +172,7 @@
         .totals { width: 320px; margin-left: auto; border-collapse: collapse; }
         .totals td { padding: 5px 10px; }
         .totals .k { color: #6b7280; text-align: right; }
-        .totals .v { text-align: right; font-weight: 600; color: #111827; white-space: nowrap; }
+        .totals .v { text-align: right; font-weight: 700; color: #111827; white-space: nowrap; }
         .totals .grand td {
             border-top: 2px solid #1a1a2e;
             font-size: 13px;
@@ -201,8 +201,11 @@
 
         /* ── Signatures ── */
         .signatures { width: 100%; border-collapse: collapse; margin-top: 54px; }
-        .signatures td { width: 50%; vertical-align: bottom; text-align: center; padding: 0 32px; }
-        .sig-space { height: 34px; }
+        .signatures td { width: 100%; vertical-align: bottom; text-align: center; padding: 0 90px; }
+        .sig-space { min-height: 46px; }
+        /* A block image with a negative bottom margin overflows the reserved
+           space and lands on top of the printed name, like a real signature. */
+        .sig-img { display: block; margin: 0 auto -56px; max-height: 150px; max-width: 340px; }
         .sig-name {
             font-weight: bold;
             color: #111827;
@@ -216,11 +219,12 @@
             margin: 0 8px 5px 8px;
         }
         .sig-role {
-            font-size: 9px;
-            letter-spacing: 1px;
+            font-size: 8.5px;
+            letter-spacing: 0.5px;
             text-transform: uppercase;
             color: #6b7280;
             margin-top: 2px;
+            white-space: nowrap;
         }
 
         .footer {
@@ -366,20 +370,18 @@
     </div>
 @endif
 
-{{-- ── Signatures ── --}}
+{{-- ── Signature ── --}}
 <table class="signatures">
     <tr>
         <td>
-            <div class="sig-space"></div>
+            <div class="sig-space">
+                @if ($returnSlip->preparedBy?->signature)
+                    <img class="sig-img" src="{{ $returnSlip->preparedBy->signature }}" alt="Prepared by signature">
+                @endif
+            </div>
             <div class="sig-name">{{ $fullName($returnSlip->preparedBy) }}</div>
             <div class="sig-line"></div>
-            <div class="sig-role">Prepared By</div>
-        </td>
-        <td>
-            <div class="sig-space"></div>
-            <div class="sig-name">&nbsp;</div>
-            <div class="sig-line"></div>
-            <div class="sig-role">Received / Acknowledged By</div>
+            <div class="sig-role">Prepared By (Property Custodian)</div>
         </td>
     </tr>
 </table>

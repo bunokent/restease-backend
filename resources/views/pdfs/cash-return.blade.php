@@ -85,7 +85,7 @@
         .card .row { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
         .card .row td { vertical-align: top; padding: 1px 0; }
         .card .row .k { color: #6b7280; width: 104px; padding-right: 6px; }
-        .card .row .v { font-weight: 600; color: #111827; }
+        .card .row .v { font-weight: 700; color: #111827; }
 
         /* ── Amount band ── */
         .amount-wrap { width: 100%; margin-top: 20px; }

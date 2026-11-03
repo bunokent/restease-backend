@@ -826,7 +826,7 @@ class DeliveryController extends ApiController
     }
 
     /**
-     * Internal deliveries get an auto-generated DEL number while supplier
+     * In-house deliveries get an auto-generated DEL number while supplier
      * deliveries keep the number provided by the user.
      */
     private function resolveDeliveryNumber(
@@ -835,7 +835,7 @@ class DeliveryController extends ApiController
         ?string $existing = null,
         ?string $deliveredAt = null
     ): ?string {
-        if ($source !== 'internal') {
+        if ($source !== 'in_house') {
             return $requested ?? null;
         }
 

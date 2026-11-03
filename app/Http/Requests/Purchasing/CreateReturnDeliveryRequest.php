@@ -31,7 +31,7 @@ class CreateReturnDeliveryRequest extends FormRequest
     {
         return [
             'return_origin_id' => ['required', 'uuid', 'exists:return_slips,id'],
-            'delivery_source' => ['required', 'in:supplier,internal'],
+            'delivery_source' => ['required', 'in:supplier,in_house'],
             'delivery_person' => ['required_if:delivery_source,supplier', 'nullable', 'string', 'max:255'],
             'delivery_number' => [
                 'required_if:delivery_source,supplier',
@@ -40,7 +40,7 @@ class CreateReturnDeliveryRequest extends FormRequest
                 'max:255',
                 'unique:deliveries,delivery_number',
             ],
-            'employee_id' => ['required_if:delivery_source,internal', 'nullable', 'uuid', 'exists:employees,id'],
+            'employee_id' => ['required_if:delivery_source,in_house', 'nullable', 'uuid', 'exists:employees,id'],
             'delivered_at' => ['required', 'date', 'before_or_equal:now'],
 
             // ── Replacement items ────────────────────────────────────────
