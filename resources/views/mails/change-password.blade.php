@@ -36,11 +36,11 @@
                     <td style="background-color: #ffffff; border-radius: 16px; padding: 48px 40px; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">
                         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
 
-                            <!-- Badge/Icon -->
+                            <!-- Badge/Icon (CSS-drawn check - no emoji or image, renders in every client) -->
                             <tr>
                                 <td align="center" style="padding-bottom: 24px;">
-                                    <div style="display: inline-block; background-color: #d1fae5; border-radius: 50%; width: 64px; height: 64px; line-height: 64px; text-align: center;">
-                                        <span style="font-size: 28px;">✅</span>
+                                    <div style="display: inline-block; width: 64px; height: 64px; background-color: #059669; border-radius: 50%;">
+                                        <div style="width: 16px; height: 29px; border-right: 4px solid #ffffff; border-bottom: 4px solid #ffffff; -webkit-transform: rotate(45deg); -ms-transform: rotate(45deg); transform: rotate(45deg); margin: 15px auto 0;"></div>
                                     </div>
                                 </td>
                             </tr>
@@ -111,12 +111,6 @@
                                     🔒 If you did not make this change, please contact our support team immediately and reset your password.
                                 </td>
                             </tr>
-                            <tr>
-                                <td style="font-size: 14px; line-height: 1.6; color: #9ca3af;">
-                                    ❓ Need help? Reply to this email or visit our <a href="{{ $supportUrl ?? '#' }}" style="color: #6b7280; text-decoration: underline;">Support Center</a>.
-                                </td>
-                            </tr>
-
                             <!-- Fallback Login Link -->
                             @if(isset($loginUrl))
                                 <tr>

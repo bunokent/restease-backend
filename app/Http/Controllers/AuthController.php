@@ -15,6 +15,7 @@ use App\Http\Requests\Authentication\SwitchRoleRequest;
 use App\Http\Requests\Authentication\UpdatePasswordRequest;
 use App\Http\Requests\Authentication\ValidateTokenRequests;
 use App\Http\Requests\Authentication\VerifyEmailRequest;
+use App\Mail\ChangePasswordMail;
 use App\Mail\ForgotPasswordMail;
 use App\Mail\PostSetupMail;
 use App\Mail\ResetPasswordMail;
@@ -246,6 +247,12 @@ class AuthController extends ApiController
         if (! Hash::check($data['current_password'], (string) $user->password)) {
             return $this->unprocessableEntity([
                 'errors' => ['current_password' => ['The current password is incorrect.']],
+            ]);
+        }
+
+        if (Hash::check($data['password'], (string) $user->password)) {
+            return $this->unprocessableEntity([
+                'errors' => ['password' => ['Your new password must be different from your current password.']],
             ]);
         }
 
