@@ -19,7 +19,7 @@ class UpdateCasketStock
         ?Delivery $delivery = null,
         ?ReturnSlip $returnSlip = null,
         ?string $note = null,
-        ?string $imagePath = null 
+        ?string $imagePath = null
     ): void {
         try {
             DB::transaction(function () use (
@@ -40,7 +40,7 @@ class UpdateCasketStock
                     'type' => $logType->value,
                     'quantity_change' => $stockChange,
                     'note' => $note,
-                    'image_path' => $imagePath, 
+                    'image_path' => $imagePath,
                 ]);
             });
         } catch (Throwable $throwable) {
