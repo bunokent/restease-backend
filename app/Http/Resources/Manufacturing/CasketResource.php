@@ -20,6 +20,7 @@ class CasketResource extends JsonResource
             'is_purchasable' => (bool) $this->is_purchasable,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
+            'image_path' => $this->image_path,
         ];
     }
 }

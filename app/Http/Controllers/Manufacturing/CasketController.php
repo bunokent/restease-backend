@@ -13,6 +13,7 @@ use App\Http\Resources\Manufacturing\ProductionRequestResource;
 use App\Models\Casket;
 use App\Models\CasketRequest;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Storage; // ✅ Added for deleting files
 
 class CasketController extends ApiController
 {
@@ -32,7 +33,14 @@ class CasketController extends ApiController
 
     public function store(StoreCasketRequest $request): JsonResponse
     {
-        $casket = Casket::create($request->validated());
+        $validated = $request->validated();
+
+        // ✅ Handle the image upload
+        if ($request->hasFile('image')) {
+            $validated['image_path'] = $request->file('image')->store('casket_images', 'public');
+        }
+
+        $casket = Casket::create($validated);
 
         return (new CasketResource($casket))->response()->setStatusCode(201);
     }
@@ -44,7 +52,19 @@ class CasketController extends ApiController
 
     public function update(UpdateCasketRequest $request, Casket $casket): JsonResponse
     {
-        $casket->update($request->validated());
+        $validated = $request->validated();
+
+        // ✅ Handle the new image upload
+        if ($request->hasFile('image')) {
+            // Delete the old image if it exists
+            if ($casket->image_path) {
+                Storage::disk('public')->delete($casket->image_path);
+            }
+            // Save the new one
+            $validated['image_path'] = $request->file('image')->store('casket_images', 'public');
+        }
+
+        $casket->update($validated);
 
         return (new CasketResource($casket))->response();
     }
@@ -54,6 +74,12 @@ class CasketController extends ApiController
         if ($casket->casketRequests()->exists()) {
             return $this->badRequest('Cannot delete casket with existing production requests.');
         }
+
+        // ✅ Delete the image file from storage before deleting the record
+        if ($casket->image_path) {
+            Storage::disk('public')->delete($casket->image_path);
+        }
+
         $casket->delete();
 
         return response()->json(null, 204);

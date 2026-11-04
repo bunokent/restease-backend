@@ -17,6 +17,7 @@ return new class extends Migration
             $table->unsignedInteger('mfg_point')->default(0);
             $table->decimal('stock')->default(0);
             $table->boolean('is_purchasable')->default(false);
+            $table->string('image_path')->nullable();
             $table->timestamps();
         });
     }
