@@ -39,6 +39,17 @@ Route::middleware([
     Route::get('/{funeralCase}/equipment', [FuneralCaseEquipmentController::class, 'index']);
 });
 
+/*
+ * Wake schedule history — completed cases with their completion photo.
+ * Admin and frontdesk only.
+ */
+Route::middleware([
+    'auth:sanctum',
+    'role:'.RoleName::Admin->value.','.RoleName::Frontdesk->value,
+])->prefix('case')->group(function () {
+    Route::get('/schedule-board/history', [FuneralCaseController::class, 'scheduleHistory']);
+});
+
 Route::middleware([
     'auth:sanctum',
     'role:'.RoleName::Frontdesk->value.','.RoleName::PropertyCustodian->value,

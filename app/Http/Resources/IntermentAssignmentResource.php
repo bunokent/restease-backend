@@ -66,7 +66,7 @@ class IntermentAssignmentResource extends JsonResource
             'completion_notes' => $this->completion_notes,
             'completion_photo_path' => $this->completion_photo_path,
             'completion_photo_url' => $this->completion_photo_path
-                ? Storage::url($this->completion_photo_path)
+                ? Storage::disk('public')->url($this->completion_photo_path)
                 : null,
             'failure_reason' => $this->failure_reason,
 

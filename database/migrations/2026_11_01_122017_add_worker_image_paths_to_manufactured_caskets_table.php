@@ -19,9 +19,9 @@ return new class extends Migration
     {
         Schema::table('manufactured_caskets', function (Blueprint $table) {
             $table->dropColumn([
-                'carpenter_image_path', 
-                'painter_image_path', 
-                'designer_image_path'
+                'carpenter_image_path',
+                'painter_image_path',
+                'designer_image_path',
             ]);
         });
     }

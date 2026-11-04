@@ -43,7 +43,7 @@ class JobOrderResource extends JsonResource
                     'carpented' => $mc->carpented?->format('Y-m-d H:i:s'),
                     'painted' => $mc->painted?->format('Y-m-d H:i:s'),
                     'designed' => $mc->designed?->format('Y-m-d H:i:s'),
-                    
+
                     'carpented_at' => $mc->carpented?->format('Y-m-d H:i:s'),
                     'painted_at' => $mc->painted?->format('Y-m-d H:i:s'),
                     'designed_at' => $mc->designed?->format('Y-m-d H:i:s'),
