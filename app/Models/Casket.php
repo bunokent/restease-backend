@@ -14,21 +14,28 @@ class Casket extends Model
         'type',
         'size',
         'color',
-        'size',
         'rop',
         'stock',
         'price',
         'is_purchasable',
+        'image_path', 
     ];
 
-    protected $casts = [
-        'price' => 'float',
-    ];
+    // Only ONE casts method allowed
+    protected function casts(): array
+    {
+        return [
+            'price' => 'float',
+            'rop' => 'float',
+            'stock' => 'float',
+            'is_purchasable' => 'boolean',
+            'created_at' => 'datetime',
+        ];
+    }
 
     public function getNameAttribute(): string
     {
         $parts = array_filter([$this->color, $this->type]);
-
         return $parts ? implode(' ', $parts).' Casket' : 'Casket';
     }
 
@@ -42,26 +49,13 @@ class Casket extends Model
         return $this->hasMany(CasketInventoryLog::class);
     }
 
-    // A purchased casket is linked to its item through item_details.casket_id;
-    // stock for purchased caskets lives on that item detail.
     public function itemDetail(): HasOne
     {
         return $this->hasOne(ItemDetail::class);
     }
 
-    /** The manufacturing pay rates recorded for this casket. */
     public function payRates(): HasMany
     {
         return $this->hasMany(PayRate::class);
-    }
-
-    protected function casts(): array
-    {
-        return [
-            'price' => 'float',
-            'rop' => 'float',
-            'stock' => 'float',
-            'created_at' => 'datetime',
-        ];
     }
 }
