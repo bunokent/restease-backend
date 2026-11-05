@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers\Purchasing;
 
-use App\Actions\RecomputeCreditOrderTotals;
+use App\Actions\RecomputePaymentBatchTotals;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\CreatePaymentBatchRequest;
 use App\Http\Requests\Purchasing\UpdatePaymentBatchRequest;
+use App\Models\Invoice;
 use App\Models\PaymentBatch;
-use App\Models\PurchaseOrder;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
@@ -24,7 +24,7 @@ class PaymentBatchController extends ApiController
         $status = $request->query('status', 'all');
         $search = $request->query('search', '');
 
-        $query = PaymentBatch::with('supplier')->withCount('purchaseOrders');
+        $query = PaymentBatch::with('supplier')->withCount('invoices');
 
         if ($status !== 'all' && ! empty($status)) {
             $query->where('status', $status);
@@ -33,7 +33,7 @@ class PaymentBatchController extends ApiController
         if (! empty($search)) {
             $term = strtolower($search);
             $query->where(function ($inner) use ($term) {
-                $inner->whereRaw('LOWER(cycle_code) LIKE ?', [$term.'%'])
+                $inner->whereRaw('LOWER(code) LIKE ?', [$term.'%'])
                     ->orWhereHas('supplier', fn ($supplier) => $supplier->whereRaw('LOWER(name) LIKE ?', [$term.'%']));
             });
         }
@@ -47,10 +47,8 @@ class PaymentBatchController extends ApiController
             'closed' => PaymentBatch::where('status', 'closed')->count(),
             'paid' => PaymentBatch::where('status', 'paid')->count(),
             'total_remaining' => (float) PaymentBatch::sum('remaining_balance'),
-            // Credit orders that are not yet part of any batch.
-            'unbatched_credit_orders' => PurchaseOrder::where('payment_terms', 'credit')
-                ->whereNull('payment_cycle_id')
-                ->count(),
+            // Invoices that are not yet part of any batch.
+            'unbatched_invoices' => Invoice::whereNull('payment_batch_id')->count(),
         ];
         // ──────────────────────────────────────────────────────────────────
 
@@ -64,22 +62,24 @@ class PaymentBatchController extends ApiController
     {
         $search = $request->query('search', '');
 
-        $query = PurchaseOrder::with('supplier')
-            ->where('payment_terms', 'credit')
-            ->whereNull('payment_cycle_id');
+        $query = Invoice::with([
+            'delivery.purchaseOrder',
+            'purchaseOrder.supplier',
+        ])->whereNull('payment_batch_id');
 
         if (! empty($search)) {
             $term = strtolower($search).'%';
             $query->where(function ($inner) use ($term) {
-                $inner->whereRaw('LOWER(po_number) LIKE ?', [$term])
-                    ->orWhereHas('supplier', fn ($supplier) => $supplier->whereRaw('LOWER(name) LIKE ?', [$term]));
+                $inner->whereRaw('LOWER(invoice_number) LIKE ?', [$term])
+                    ->orWhereHas('purchaseOrder.supplier', fn ($supplier) => $supplier->whereRaw('LOWER(name) LIKE ?', [$term]))
+                    ->orWhereHas('purchaseOrder', fn ($po) => $po->whereRaw('LOWER(po_number) LIKE ?', [$term]));
             });
         }
 
-        $orders = $query->latest('created_at')->paginate(8);
+        $invoices = $query->latest('created_at')->paginate(8);
 
-        return $this->ok('Unbatched credit orders fetched successfully.', [
-            ...$orders->toArray(),
+        return $this->ok('Unbatched invoices fetched successfully.', [
+            ...$invoices->toArray(),
         ]);
     }
 
@@ -91,11 +91,12 @@ class PaymentBatchController extends ApiController
 
         $batch = PaymentBatch::with([
             'supplier',
-            'purchaseOrders' => fn ($query) => $query->orderByDesc('created_at'),
+            'invoices' => fn ($query) => $query->orderByDesc('created_at'),
+            'invoices.delivery.purchaseOrder',
             'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
             'paymentPurchases.recordedBy',
         ])
-            ->withCount('purchaseOrders')
+            ->withCount('invoices')
             ->find($id);
 
         if (! $batch) {
@@ -123,17 +124,24 @@ class PaymentBatchController extends ApiController
                     'total' => 0,
                     'remaining_balance' => 0,
                     'status' => 'open',
+                    // Billing terms captured at creation; the accrual cursor
+                    // starts on the due date.
+                    'due_date' => Carbon::parse($data['due_date'])->toDateString(),
+                    'late_rate_percent' => round((float) $data['late_rate_percent'], 2),
+                    'late_interest_date' => Carbon::parse($data['due_date'])->toDateString(),
+                    'late_interest_amount' => 0,
                     'created_at' => now(),
                 ]);
 
-                // Pull in matching credit orders and roll up the totals.
-                $this->syncPurchaseOrders($batch);
+                // Pull in matching credit invoices and roll up the totals.
+                $this->syncInvoices($batch);
 
                 return $batch;
             });
 
             $batch->refresh();
             $batch->load('supplier');
+            $batch->loadCount('invoices');
 
             return $this->created('Payment batch created successfully.', $batch);
         } catch (CustomValidationException $exception) {
@@ -168,24 +176,47 @@ class PaymentBatchController extends ApiController
 
         $data = $request->validated();
 
-        try {
-            DB::transaction(function () use ($batch, $data) {
-                $batch->update([
-                    'start_date' => Carbon::parse($data['start_date'])->format('Y-m-d'),
-                    'end_date' => Carbon::parse($data['end_date'])->format('Y-m-d'),
-                    'cutoff_time' => $data['cutoff_time'] ?? $batch->cutoff_time,
-                ]);
+        $endDate = Carbon::parse($data['end_date'])->format('Y-m-d');
 
-                // Re-evaluate which credit orders fall within the new window.
-                $this->syncPurchaseOrders($batch);
+        // Terms may be revised alongside the period. Fall back to the current
+        // values when they are not supplied.
+        $dueDate = ! empty($data['due_date'])
+            ? Carbon::parse($data['due_date'])->format('Y-m-d')
+            : $batch->due_date?->format('Y-m-d');
+
+        $rate = array_key_exists('late_rate_percent', $data) && $data['late_rate_percent'] !== null
+            ? round((float) $data['late_rate_percent'], 2)
+            : $batch->late_rate_percent;
+
+        $attributes = [
+            'start_date' => Carbon::parse($data['start_date'])->format('Y-m-d'),
+            'end_date' => $endDate,
+            'cutoff_time' => $data['cutoff_time'] ?? $batch->cutoff_time,
+            'due_date' => $dueDate,
+            'late_rate_percent' => $rate,
+        ];
+
+        // Move the accrual cursor with the new due date while nothing has been
+        // charged yet; once interest has started we leave it alone.
+        if ($dueDate && ! $batch->late_interest_applied_at) {
+            $attributes['late_interest_date'] = $dueDate;
+        }
+
+        try {
+            DB::transaction(function () use ($batch, $attributes) {
+                $batch->update($attributes);
+
+                // Re-evaluate which credit invoices fall within the new window.
+                $this->syncInvoices($batch);
             });
 
             $batch->refresh();
             $batch->load([
                 'supplier',
-                'purchaseOrders' => fn ($query) => $query->orderByDesc('created_at'),
+                'invoices' => fn ($query) => $query->orderByDesc('created_at'),
+                'invoices.delivery.purchaseOrder',
             ]);
-            $batch->loadCount('purchaseOrders');
+            $batch->loadCount('invoices');
 
             return $this->ok('Payment batch updated successfully.', $batch);
         } catch (CustomValidationException $exception) {
@@ -223,60 +254,55 @@ class PaymentBatchController extends ApiController
         $batch->refresh();
         $batch->load([
             'supplier',
-            'purchaseOrders' => fn ($query) => $query->orderByDesc('created_at'),
+            'invoices' => fn ($query) => $query->orderByDesc('created_at'),
+            'invoices.delivery.purchaseOrder',
         ]);
-        $batch->loadCount('purchaseOrders');
+        $batch->loadCount('invoices');
 
         return $this->ok('Payment batch marked as closed.', $batch);
     }
 
     /**
-     * Attach unassigned credit orders that fall within the batch window,
-     * detach those that no longer match, then recompute the totals.
+     * Attach unassigned credit invoices that were issued within the batch
+     * window, detach those that no longer match, then recompute the totals.
+     *
+     * The supplier is resolved through the purchase order instead of being
+     * duplicated on the invoice, and the window is based on when the invoice
+     * was issued (created_at) — not when the goods were delivered.
      */
-    private function syncPurchaseOrders(PaymentBatch $batch): void
+    private function syncInvoices(PaymentBatch $batch): void
     {
-        $startDate = $batch->start_date->toDateString();
-        $endDate = $batch->end_date->toDateString();
+        $start = Carbon::parse($batch->start_date->toDateString())->startOfDay();
+        $end = Carbon::parse(
+            $batch->end_date->toDateString().' '.($batch->cutoff_time ?: '23:59:59')
+        );
 
-        // Detach orders that no longer belong in this window.
-        PurchaseOrder::where('payment_cycle_id', $batch->id)
-            ->where(function ($query) use ($startDate, $endDate) {
-                $query->where('payment_terms', '!=', 'credit')
-                    ->orWhereDate('created_at', '<', $startDate)
-                    ->orWhereDate('created_at', '>', $endDate);
+        // Invoices of other suppliers never belong here.
+        Invoice::where('payment_batch_id', $batch->id)
+            ->whereHas('purchaseOrder', fn ($query) => $query->where('supplier_id', '!=', $batch->supplier_id))
+            ->update(['payment_batch_id' => null]);
+
+        // Detach invoices issued outside the batch window.
+        Invoice::where('payment_batch_id', $batch->id)
+            ->where(function ($query) use ($start, $end) {
+                $query->where('created_at', '<', $start)
+                    ->orWhere('created_at', '>', $end);
             })
-            ->update(['payment_cycle_id' => null]);
+            ->update(['payment_batch_id' => null]);
 
-        // Attach newly matching, unassigned credit orders.
-        $matching = PurchaseOrder::where('supplier_id', $batch->supplier_id)
-            ->where('payment_terms', 'credit')
-            ->whereNull('payment_cycle_id')
-            ->whereDate('created_at', '>=', $startDate)
-            ->whereDate('created_at', '<=', $endDate)
+        // Attach this supplier's unbatched, unpaid invoices issued inside the window.
+        $matching = Invoice::query()
+            ->whereNull('payment_batch_id')
+            ->where('payment_status', '!=', 'paid')
+            ->whereBetween('created_at', [$start, $end])
+            ->whereHas('purchaseOrder', fn ($query) => $query->where('supplier_id', $batch->supplier_id))
             ->pluck('id');
 
         if ($matching->isNotEmpty()) {
-            PurchaseOrder::whereIn('id', $matching)
-                ->update(['payment_cycle_id' => $batch->id]);
+            Invoice::whereIn('id', $matching)->update(['payment_batch_id' => $batch->id]);
         }
 
-        $attached = PurchaseOrder::where('payment_cycle_id', $batch->id)->get();
-
-        // Credit orders are billed for what was actually received, so re-price
-        // each one from its delivered quantity before rolling the totals up.
-        $recompute = app(RecomputeCreditOrderTotals::class);
-
-        foreach ($attached as $order) {
-            $recompute->execute($order);
-        }
-
-        $attached = PurchaseOrder::where('payment_cycle_id', $batch->id)->get();
-
-        $batch->update([
-            'total' => $attached->sum('total'),
-            'remaining_balance' => $attached->sum('remaining_balance'),
-        ]);
+        app(RecomputePaymentBatchTotals::class)->execute($batch);
     }
 
     /**
@@ -290,7 +316,7 @@ class PaymentBatchController extends ApiController
             $code = 'BAT-'.$year.'-'.Str::upper(Str::random(6));
         } while (
             PaymentBatch::where('supplier_id', $supplierId)
-                ->where('cycle_code', $code)
+                ->where('code', $code)
                 ->exists()
         );
 

@@ -56,6 +56,17 @@ class RecordPurchasePaymentRequest extends FormRequest
                 'nullable',
                 'date',
             ],
+            'receipt_number' => [
+                'required',
+                'string',
+                'max:255',
+            ],
+            'receipt_file' => [
+                'required',
+                'file',
+                'mimes:pdf,jpg,jpeg,png,webp',
+                'max:5120',
+            ],
             'notes' => [
                 'nullable',
                 'string',
@@ -79,6 +90,10 @@ class RecordPurchasePaymentRequest extends FormRequest
             'bank_name.required_if' => 'The bank name is required for cheque payments.',
             'check_number.required_if' => 'The check number is required for cheque payments.',
             'check_date.required_if' => 'The check date is required for cheque payments.',
+            'receipt_number.required' => 'The receipt number is required.',
+            'receipt_file.required' => 'A receipt file upload is required.',
+            'receipt_file.mimes' => 'The receipt must be a PDF, JPG, PNG, or WEBP file.',
+            'receipt_file.max' => 'The receipt file may not be larger than 5 MB.',
             'paid_at.required' => 'The payment date is required.',
         ];
     }

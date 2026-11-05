@@ -11,24 +11,38 @@ use App\Models\User;
 /**
  * Cash disbursement notification rules.
  *
- * A freshly filed request is surfaced to the admins (for review) and to HR;
- * the workflow decisions are sent back to the requester. Wired up from
- * AppServiceProvider via the CashDisbursementRequest model events.
+ * A freshly filed request is surfaced to the admins (for review) plus the
+ * department that owns it — the property custodian for purchase-order requests,
+ * HR for payroll and generic requests — never both. Workflow decisions are sent
+ * back to the requester. Wired up from AppServiceProvider via the
+ * CashDisbursementRequest model events.
  */
 class CashDisbursementNotification
 {
     /**
-     * A request was created -> alert the admins and HR (except the requester).
+     * A request was created -> alert its reviewers (except the requester).
+     *
+     * Routing follows what the request pays for, so each department only sees
+     * its own work: a purchase-order disbursement is the property custodian's
+     * business and must not reach HR, while a payroll disbursement belongs to
+     * HR and must not reach the property custodian. Admins always review.
      */
     public function notifyCreated(CashDisbursementRequest $request): void
     {
         $requesterUserId = Employee::find($request->employee_id)?->user_id;
 
-        $recipients = User::whereHas('roles', function ($query) {
-            $query->whereIn('name', [
-                RoleName::Admin->value,
-                RoleName::HRPersonnel->value,
-            ]);
+        $roles = [RoleName::Admin->value];
+
+        if ($request->purchase_order_id) {
+            // Raised to pay a purchase order — property custodian territory.
+            $roles[] = RoleName::PropertyCustodian->value;
+        } else {
+            // Payroll periods and generic requests are HR's to handle.
+            $roles[] = RoleName::HRPersonnel->value;
+        }
+
+        $recipients = User::whereHas('roles', function ($query) use ($roles) {
+            $query->whereIn('name', $roles);
         })->get();
 
         foreach ($recipients as $user) {
@@ -110,6 +124,15 @@ class CashDisbursementNotification
         // No usable role — leave the notification unlinked rather than broken.
         if ($role === '') {
             return null;
+        }
+
+        // A disbursement raised from a purchase order lives inside that
+        // order's details page, so send the requester (property custodian)
+        // there instead of the generic request portal.
+        if ($request->purchase_order_id) {
+            $segment = $role === RoleName::PropertyCustodian->value ? 'pc' : $role;
+
+            return "/{$segment}/purchase-orders/{$request->purchase_order_id}";
         }
 
         return "/{$role}/request?tab=disburse";

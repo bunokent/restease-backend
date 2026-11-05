@@ -3,6 +3,8 @@
 use App\Enums\RoleName;
 use App\Http\Controllers\Purchasing\CashReturnController;
 use App\Http\Controllers\Purchasing\DeliveryController;
+use App\Http\Controllers\Purchasing\InvoiceController;
+use App\Http\Controllers\Purchasing\InvoicePaymentController;
 use App\Http\Controllers\Purchasing\PaymentBatchController;
 use App\Http\Controllers\Purchasing\PaymentPurchaseController;
 use App\Http\Controllers\Purchasing\POCreationController;
@@ -52,7 +54,9 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::post('/{id}/approve', [PurchaseOrderController::class, 'approve']);
     Route::post('/{id}/decline', [PurchaseOrderController::class, 'decline']);
     Route::post('/{id}/mark-complete', [PurchaseOrderController::class, 'markAsCompleted']);
-    Route::post('/{id}/items/{itemId}/cancel-remaining', [PurchaseOrderController::class, 'cancelRemaining']);
+    // Closing a line short is the custodian's call; admins only review.
+    Route::post('/{id}/items/{itemId}/cancel-remaining', [PurchaseOrderController::class, 'cancelRemaining'])
+        ->middleware('role:'.RoleName::PropertyCustodian->value);
     Route::post('/{id}/disbursements', [PurchaseOrderController::class, 'storeDisbursement']);
     Route::get('/{id}/receipt', [PurchaseOrderController::class, 'viewReceipt']);
     Route::get('/{id}/pdf', [PurchaseOrderController::class, 'downloadPdf']);
@@ -69,39 +73,73 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
 });
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('deliveries')->group(function () {
+    // Mutations belong to the property custodian only; admins get view-only access.
+    $pcOnly = 'role:'.RoleName::PropertyCustodian->value;
+
     Route::get('/', [DeliveryController::class, 'index']);
     Route::get('/get-ids', [DeliveryController::class, 'getDeliveriesId']);
     Route::get('/pending-returns-count', [DeliveryController::class, 'getPendingDeliveryReturnsCount']);
-    Route::get('/create', [DeliveryController::class, 'createIndex']);
-    Route::post('/create', [DeliveryController::class, 'create']);
-    Route::post('/return/create', [DeliveryController::class, 'createReturnDelivery']);
-    Route::patch('/{id}', [DeliveryController::class, 'update']);
-    Route::patch('/{id}/return/update', [DeliveryController::class, 'updateReturnDelivery']);
+    // Static routes must be declared before the `/{id}` wildcard.
+    Route::get('/create', [DeliveryController::class, 'createIndex'])->middleware($pcOnly);
+    Route::post('/create', [DeliveryController::class, 'create'])->middleware($pcOnly);
+    Route::post('/return/create', [DeliveryController::class, 'createReturnDelivery'])->middleware($pcOnly);
+    Route::patch('/{id}', [DeliveryController::class, 'update'])->middleware($pcOnly);
+    Route::patch('/{id}/return/update', [DeliveryController::class, 'updateReturnDelivery'])->middleware($pcOnly);
     Route::get('/{id}', [DeliveryController::class, 'show']);
-    Route::get('/{id}/update', [DeliveryController::class, 'updateIndex']);
-    Route::get('/{id}/return/update', [DeliveryController::class, 'updateReturnDeliveryIndex']);
+    Route::get('/{id}/update', [DeliveryController::class, 'updateIndex'])->middleware($pcOnly);
+    Route::get('/{id}/return/update', [DeliveryController::class, 'updateReturnDeliveryIndex'])->middleware($pcOnly);
 });
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('return-slips')->group(function () {
+    // Mutations belong to the property custodian only.
+    $pcOnly = 'role:'.RoleName::PropertyCustodian->value;
+
+    // Read endpoints are shared; administrators get view-only access.
     Route::get('/', [ReturnSlipController::class, 'index']);
-    Route::post('/create', [ReturnSlipController::class, 'create']);
-    Route::get('/create', [ReturnSlipController::class, 'createIndex']);
+    // Static routes must be declared before the `/{id}` wildcard.
+    Route::get('/processing-count', [ReturnSlipController::class, 'processingCount']);
+    Route::get('/create', [ReturnSlipController::class, 'createIndex'])->middleware($pcOnly);
+    Route::post('/create', [ReturnSlipController::class, 'create'])->middleware($pcOnly);
     Route::get('/{id}', [ReturnSlipController::class, 'show']);
     Route::get('/{id}/pdf', [ReturnSlipController::class, 'downloadPdf']);
-    Route::get('/{id}/update', [ReturnSlipController::class, 'updateIndex']);
-    Route::patch('/{id}', [ReturnSlipController::class, 'update']);
-    Route::post('/{id}/refund/create', [ReturnSlipController::class, 'createRefund']);
-    Route::patch('/{id}/refund/update', [ReturnSlipController::class, 'updateRefund']);
+    Route::get('/{id}/update', [ReturnSlipController::class, 'updateIndex'])->middleware($pcOnly);
+    Route::patch('/{id}', [ReturnSlipController::class, 'update'])->middleware($pcOnly);
+    Route::post('/{id}/refund/create', [ReturnSlipController::class, 'createRefund'])->middleware($pcOnly);
+    Route::patch('/{id}/refund/update', [ReturnSlipController::class, 'updateRefund'])->middleware($pcOnly);
 });
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('payment-batches')->group(function () {
     Route::get('/', [PaymentBatchController::class, 'index']);
-    Route::post('/create', [PaymentBatchController::class, 'create']);
+    // Batches are raised by the custodian only; admins just review them.
+    Route::post('/create', [PaymentBatchController::class, 'create'])
+        ->middleware('role:'.RoleName::PropertyCustodian->value);
     Route::get('/unbatched', [PaymentBatchController::class, 'unbatched']);
     Route::get('/{id}', [PaymentBatchController::class, 'show']);
     Route::patch('/{id}', [PaymentBatchController::class, 'update']);
-    Route::post('/{id}/mark-closed', [PaymentBatchController::class, 'markAsClosed']);
-    Route::post('/{id}/record-payment', [PaymentPurchaseController::class, 'storeForBatch']);
+    // Closing a period is the custodian's call; admins only review.
+    Route::post('/{id}/mark-closed', [PaymentBatchController::class, 'markAsClosed'])
+        ->middleware('role:'.RoleName::PropertyCustodian->value);
+    // Recording a payment is the administrator's call.
+    Route::post('/{id}/record-payment', [PaymentPurchaseController::class, 'storeForBatch'])
+        ->middleware('role:'.RoleName::Admin->value);
+});
+
+/**
+ * ★─────── Credit invoices (Property Custodian & Admin) ───────★
+ *
+ * Credit purchases are billed per delivery: each credit delivery gets an
+ * invoice the custodian records, and those invoices are grouped into supplier
+ * payment batches.
+ */
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('credit')->group(function () {
+    Route::get('/deliveries', [InvoiceController::class, 'creditDeliveries']);
+    Route::get('/deliveries/{deliveryId}/invoice-form', [InvoiceController::class, 'form']);
+    Route::post('/deliveries/{deliveryId}/invoice', [InvoiceController::class, 'store']);
+    Route::get('/invoices/{id}', [InvoiceController::class, 'show']);
+    Route::patch('/invoices/{id}', [InvoiceController::class, 'update']);
+
+    // Invoice payments with receipt number and file upload
+    Route::post('/invoices/{invoiceId}/payments', [InvoicePaymentController::class, 'store']);
 });
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->group(function () {
@@ -120,6 +158,9 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::get('/', [CashReturnController::class, 'index']);
     Route::get('/{id}', [CashReturnController::class, 'show']);
     Route::get('/{id}/form', [CashReturnController::class, 'downloadForm']);
+    // Only the administrator confirms the cash was received.
+    Route::post('/{id}/receive', [CashReturnController::class, 'receive'])
+        ->middleware('role:'.RoleName::Admin->value);
 });
 
 // Issue a cash return against the disbursement's remaining balance.

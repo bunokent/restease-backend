@@ -43,7 +43,7 @@ class Delivery extends Model
     }
 
     /**
-     * The rider assigned to an internal delivery.
+     * The rider assigned to an in-house delivery.
      */
     public function rider(): BelongsTo
     {
@@ -53,6 +53,12 @@ class Delivery extends Model
     public function deliveryItems(): HasMany
     {
         return $this->hasMany(DeliveryItem::class);
+    }
+
+    /** The invoice raised for this delivery (credit orders). */
+    public function invoice(): HasOne
+    {
+        return $this->hasOne(Invoice::class);
     }
 
     public function itemInventoryLog(): HasOne

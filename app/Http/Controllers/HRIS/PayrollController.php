@@ -632,6 +632,51 @@ class PayrollController extends ApiController
     }
 
     /**
+     * Finalize every draft payslip in a payroll period in one go.
+     */
+    public function finalizeAll(string $id): JsonResponse
+    {
+        if (! $this->canManagePayroll()) {
+            return $this->unauthorized();
+        }
+
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid payroll period ID');
+        }
+
+        $period = PayrollPeriod::find($id);
+
+        if (! $period) {
+            return $this->notFound('Payroll period not found.');
+        }
+
+        $finalized = 0;
+
+        DB::transaction(function () use ($period, &$finalized) {
+            $drafts = Payslip::where('payroll_period_id', $period->id)
+                ->where('status', PayrollStatus::Draft->value)
+                ->get();
+
+            foreach ($drafts as $payslip) {
+                $payslip->status = PayrollStatus::Finalized->value;
+
+                if ($payslip->payslip_number === null) {
+                    $payslip->payslip_number = $this->generateUniqueNumber('payslip_number', 'PYN-');
+                }
+
+                $payslip->save();
+                $finalized++;
+            }
+        });
+
+        $message = $finalized > 0
+            ? 'Finalized '.$finalized.' payslip'.($finalized === 1 ? '' : 's').'.'
+            : 'No draft payslips to finalize.';
+
+        return $this->ok($message, ['finalized' => $finalized]);
+    }
+
+    /**
      * Unlock a finalized payslip, returning it to draft so it can be edited
      * again. Only finalized payslips can be unlocked — a paid one is settled.
      */
@@ -694,6 +739,19 @@ class PayrollController extends ApiController
         if (! $payslip->isFinalized()) {
             return $this->unprocessableEntity([
                 'errors' => ['status' => ['Only finalized payslips can be marked as paid.']],
+            ]);
+        }
+
+        // Cash must actually be released for the period before any payslip can
+        // be settled — otherwise the payroll would be marked paid without the
+        // corresponding disbursement.
+        $hasDisbursed = CashDisbursementRequest::where('payroll_period_id', $payslip->payroll_period_id)
+            ->whereNotNull('disbursed_at')
+            ->exists();
+
+        if (! $hasDisbursed) {
+            return $this->unprocessableEntity([
+                'errors' => ['disbursement' => ['The payroll period cash disbursement must be disbursed before payslips can be marked as paid.']],
             ]);
         }
 

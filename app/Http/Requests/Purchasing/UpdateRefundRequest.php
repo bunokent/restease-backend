@@ -20,6 +20,8 @@ class UpdateRefundRequest extends FormRequest
     {
         return [
             'receipt_number' => ['required', 'string', 'max:255'],
+            // Optional on update — the existing receipt is kept when omitted.
+            'receipt_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
             'refund_items' => ['required', 'array', 'min:1'],
             'refund_items.*.return_item_id' => [
                 'required',

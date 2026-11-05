@@ -217,30 +217,6 @@
         }
         .totals .grand .k { color: #1a1a2e; }
 
-        /* ── Signatures ── */
-        .signatures { width: 100%; border-collapse: collapse; margin-top: 60px; }
-        .signatures td { width: 100%; vertical-align: bottom; text-align: center; padding: 0 60px; }
-        .sig-space { height: 46px; }
-        .sig-name {
-            font-weight: bold;
-            color: #111827;
-            font-size: 11px;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            padding-bottom: 4px;
-        }
-        .sig-line {
-            border-top: 1px solid #111827;
-            margin: 0 8px 5px 8px;
-        }
-        .sig-role {
-            font-size: 9px;
-            letter-spacing: 1px;
-            text-transform: uppercase;
-            color: #6b7280;
-            margin-top: 2px;
-        }
-
         .footer {
             margin-top: 34px;
             padding-top: 9px;
@@ -336,17 +312,6 @@
         </tr>
     </table>
 </div>
-
-<table class="signatures">
-    <tr>
-        <td>
-            <div class="sig-space">&nbsp;</div>
-            <div class="sig-name">{{ $employeeName }}</div>
-            <div class="sig-line">&nbsp;</div>
-            <div class="sig-role">Employee Name</div>
-        </td>
-    </tr>
-</table>
 
 <div class="footer">
     This is a system-generated document · Restease · Generated {{ now()->format('F j, Y · g:i A') }}
