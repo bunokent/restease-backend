@@ -57,11 +57,10 @@ Route::prefix('job-request')->group(function () {
 /**
  * ★─────── Cash Disbursement Request Management System  ───────★
  *
- * Workflow: pending -> awaiting_disbursement -> form_generated
- *         -> awaiting_signed_form -> completed
+ * Workflow: pending -> awaiting_disbursement -> completed
  * The requester owns creation/cancellation and resubmitting returned requests.
- * The admin owns processing: approve, reject, return, record the release,
- * hand the generated form over for signature, and complete the transaction.
+ * The admin owns processing: approve, reject, return and record the release,
+ * which generates the employee-signed form and completes the transaction.
  */
 Route::middleware('auth:sanctum')->prefix('cash-disbursement-request')->group(function () {
     Route::get('/', [CashDisbursementRequestController::class, 'index']);
@@ -77,19 +76,16 @@ Route::middleware('auth:sanctum')->prefix('cash-disbursement-request')->group(fu
         Route::patch('/{id}/reject', [CashDisbursementRequestController::class, 'reject']);
         Route::patch('/{id}/return', [CashDisbursementRequestController::class, 'returnForCorrection']);
         Route::patch('/{id}/disburse', [CashDisbursementRequestController::class, 'release']);
-        Route::patch('/{id}/await-signature', [CashDisbursementRequestController::class, 'awaitSignature']);
-        Route::patch('/{id}/complete', [CashDisbursementRequestController::class, 'complete']);
     });
 });
 
 /**
  * ★─────── Cash Reimbursement Request Management System  ───────★
  *
- * Workflow: pending -> awaiting_payment -> form_generated
- *         -> awaiting_signed_form -> completed
+ * Workflow: pending -> awaiting_payment -> completed
  * The requester owns creation/cancellation and resubmitting returned requests.
- * The admin owns processing: approve, reject, return, record the payment,
- * hand the generated form over for signature, and complete the transaction.
+ * The admin owns processing: approve, reject, return and record the payment,
+ * which generates the employee-signed form and completes the transaction.
  */
 Route::middleware('auth:sanctum')->prefix('cash-reimbursement-request')->group(function () {
     Route::get('/', [CashReimbursementRequestController::class, 'index']);
@@ -105,19 +101,16 @@ Route::middleware('auth:sanctum')->prefix('cash-reimbursement-request')->group(f
         Route::patch('/{id}/reject', [CashReimbursementRequestController::class, 'reject']);
         Route::patch('/{id}/return', [CashReimbursementRequestController::class, 'returnForCorrection']);
         Route::patch('/{id}/pay', [CashReimbursementRequestController::class, 'release']);
-        Route::patch('/{id}/await-signature', [CashReimbursementRequestController::class, 'awaitSignature']);
-        Route::patch('/{id}/complete', [CashReimbursementRequestController::class, 'complete']);
     });
 });
 
 /**
  * ★─────── Cash Advance Request Management System  ───────★
  *
- * Workflow: pending -> awaiting_release -> form_generated
- *         -> awaiting_signed_form -> completed
+ * Workflow: pending -> awaiting_release -> completed
  * The requester owns creation/cancellation and resubmitting returned requests.
- * The admin and HR personnel own processing: approve, reject, return, record
- * the release, hand the generated form over for signature, and complete it.
+ * The admin and HR personnel own processing: approve, reject, return and record
+ * the release, which generates the employee-signed form and completes it.
  */
 Route::middleware('auth:sanctum')->prefix('cash-advance-request')->group(function () {
     Route::get('/', [CashAdvanceRequestController::class, 'index']);
@@ -133,7 +126,5 @@ Route::middleware('auth:sanctum')->prefix('cash-advance-request')->group(functio
         Route::patch('/{id}/reject', [CashAdvanceRequestController::class, 'reject']);
         Route::patch('/{id}/return', [CashAdvanceRequestController::class, 'returnForCorrection']);
         Route::patch('/{id}/release', [CashAdvanceRequestController::class, 'release']);
-        Route::patch('/{id}/await-signature', [CashAdvanceRequestController::class, 'awaitSignature']);
-        Route::patch('/{id}/complete', [CashAdvanceRequestController::class, 'complete']);
     });
 });

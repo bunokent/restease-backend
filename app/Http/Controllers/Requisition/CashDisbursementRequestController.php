@@ -239,17 +239,20 @@ class CashDisbursementRequestController extends CashRequestController
         try {
             DB::transaction(function () use ($disbursement, $data) {
                 $disbursement->update([
-                    'status' => 'form_generated',
+                    'status' => 'completed',
                     'actual_disbursed_amount' => $data['actual_disbursed_amount'],
                     'disbursed_at' => $data['disbursed_at'],
                     'actual_payment_method' => $data['actual_payment_method'],
                     'reference_number' => $data['reference_number'] ?? null,
                     'form_generated_at' => now(),
                     'form_generated_by' => $this->currentEmployee()?->id,
-                    'awaiting_signature_at' => null,
-                    'signed_at' => null,
+                    'completed_at' => now(),
+                    'completed_by' => $this->currentEmployee()?->id,
                     'remarks' => $data['remarks'] ?? $disbursement->remarks,
                 ]);
+
+                // The released funds become spendable straight away.
+                $this->markFundsReleased($disbursement);
 
                 $this->recordHistory($disbursement, 'released', $this->currentEmployee());
             });
@@ -257,7 +260,7 @@ class CashDisbursementRequestController extends CashRequestController
             $disbursement = $this->loadResource($disbursement->refresh());
 
             return $this->ok(
-                'Disbursement details recorded. The disbursement form is ready to download.',
+                'Disbursement recorded successfully. The disbursement form is ready to download.',
                 $disbursement
             );
         } catch (Throwable $e) {

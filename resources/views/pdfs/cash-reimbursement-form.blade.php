@@ -18,7 +18,6 @@
     };
     $statusLabel = match ($reimbursement->status) {
         'completed', 'paid' => 'Completed',
-        'form_generated', 'awaiting_signed_form' => 'Approved',
         'awaiting_payment' => 'Awaiting Payment',
         'rejected' => 'Rejected',
         'returned' => 'Returned for Correction',
@@ -116,11 +115,15 @@
     <table class="signatures">
         <tr>
             <td>
-                <div class="sig-line">{{ $fullName($reimbursement->employee) }}</div>
-                <div class="sig-role">Received by (Employee)</div>
-                @if ($reimbursement->signed_at)
-                    <div style="font-size: 9px; color: #6b7280; margin-top: 3px;">Signed {{ $reimbursement->signed_at->format('F j, Y') }}</div>
+                @if ($reimbursement->employee?->signature)
+                    <div style="height: 40px;">
+                        <img src="{{ $reimbursement->employee->signature }}" alt="Employee signature" style="max-height: 40px; max-width: 190px;">
+                    </div>
+                    <div class="sig-line" style="margin-top: 4px;">{{ $fullName($reimbursement->employee) }}</div>
+                @else
+                    <div class="sig-line">{{ $fullName($reimbursement->employee) }}</div>
                 @endif
+                <div class="sig-role">Received by (Employee)</div>
             </td>
             <td>
                 <div class="sig-line">{{ $fullName($reimbursement->formGeneratedBy ?? $reimbursement->reviewedBy) }}</div>

@@ -209,15 +209,15 @@ class CashReimbursementRequestController extends CashRequestController
         try {
             DB::transaction(function () use ($reimbursement, $data) {
                 $reimbursement->update([
-                    'status' => 'form_generated',
+                    'status' => 'completed',
                     'actual_reimbursed_amount' => $data['actual_reimbursed_amount'],
                     'paid_at' => $data['paid_at'],
                     'actual_payment_method' => $data['actual_payment_method'],
                     'payment_reference_number' => $data['payment_reference_number'] ?? null,
                     'form_generated_at' => now(),
                     'form_generated_by' => $this->currentEmployee()?->id,
-                    'awaiting_signature_at' => null,
-                    'signed_at' => null,
+                    'completed_at' => now(),
+                    'completed_by' => $this->currentEmployee()?->id,
                     'remarks' => $data['remarks'] ?? $reimbursement->remarks,
                 ]);
 
@@ -227,7 +227,7 @@ class CashReimbursementRequestController extends CashRequestController
             $reimbursement = $this->loadResource($reimbursement->refresh());
 
             return $this->ok(
-                'Reimbursement details recorded. The reimbursement form is ready to download.',
+                'Reimbursement paid successfully. The reimbursement form is ready to download.',
                 new CashReimbursementRequestResource($reimbursement)
             );
         } catch (Throwable $e) {

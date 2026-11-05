@@ -33,8 +33,6 @@ class CashReimbursementRequestResource extends JsonResource
             'actual_payment_method' => $this->actual_payment_method,
             'payment_reference_number' => $this->payment_reference_number,
             'form_generated_at' => $this->form_generated_at,
-            'awaiting_signature_at' => $this->awaiting_signature_at,
-            'signed_at' => $this->signed_at,
             'completed_at' => $this->completed_at,
             'remarks' => $this->remarks,
             'created_at' => $this->created_at,

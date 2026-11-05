@@ -28,8 +28,6 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
     'reference_number',
     'form_generated_at',
     'form_generated_by',
-    'awaiting_signature_at',
-    'signed_at',
     'completed_at',
     'completed_by',
     'remarks',
@@ -83,8 +81,6 @@ class CashAdvanceRequest extends Model
             'reviewed_at' => 'datetime',
             'returned_at' => 'datetime',
             'form_generated_at' => 'datetime',
-            'awaiting_signature_at' => 'datetime',
-            'signed_at' => 'datetime',
             'completed_at' => 'datetime',
         ];
     }

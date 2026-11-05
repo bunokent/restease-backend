@@ -60,7 +60,6 @@ class CashDisbursementNotification
             'awaiting_disbursement' => ['request_approved', 'Your cash disbursement was approved', "Request {$request->request_number} is approved and awaiting disbursement."],
             'rejected' => ['request_declined', 'Your cash disbursement was rejected', "Request {$request->request_number} was rejected."],
             'returned' => ['request_declined', 'Your cash disbursement needs correction', "Request {$request->request_number} was returned for correction."],
-            'form_generated' => ['request_approved', 'Your disbursement form is ready', "The form for {$request->request_number} is ready for download and signature."],
             'completed' => ['request_completed', 'Your cash disbursement is completed', "Request {$request->request_number} has been fully completed."],
         ];
 

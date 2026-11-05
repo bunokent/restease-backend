@@ -18,7 +18,6 @@
     };
     $statusLabel = match ($disbursement->status) {
         'completed', 'disbursed' => 'Completed',
-        'form_generated', 'awaiting_signed_form' => 'Approved',
         'awaiting_disbursement' => 'Awaiting Disbursement',
         'rejected' => 'Rejected',
         'returned' => 'Returned for Correction',
@@ -116,11 +115,15 @@
     <table class="signatures">
         <tr>
             <td>
-                <div class="sig-line">{{ $fullName($disbursement->employee) }}</div>
-                <div class="sig-role">Received by (Employee)</div>
-                @if ($disbursement->signed_at)
-                    <div style="font-size: 9px; color: #6b7280; margin-top: 3px;">Signed {{ $disbursement->signed_at->format('F j, Y') }}</div>
+                @if ($disbursement->employee?->signature)
+                    <div style="height: 40px;">
+                        <img src="{{ $disbursement->employee->signature }}" alt="Employee signature" style="max-height: 40px; max-width: 190px;">
+                    </div>
+                    <div class="sig-line" style="margin-top: 4px;">{{ $fullName($disbursement->employee) }}</div>
+                @else
+                    <div class="sig-line">{{ $fullName($disbursement->employee) }}</div>
                 @endif
+                <div class="sig-role">Received by (Employee)</div>
             </td>
             <td>
                 <div class="sig-line">{{ $fullName($disbursement->formGeneratedBy ?? $disbursement->reviewedBy) }}</div>

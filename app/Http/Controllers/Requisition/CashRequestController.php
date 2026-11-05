@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Requisition;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Requisition\ApproveCashRequestRequest;
-use App\Http\Requests\Requisition\CompleteCashRequestRequest;
 use App\Http\Requests\Requisition\RejectCashRequestRequest;
 use App\Http\Requests\Requisition\ReturnCashRequestRequest;
 use App\Models\CashRequestUpdate;
@@ -24,16 +23,17 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Shared behaviour for the cash disbursement and cash reimbursement requests.
+ * Shared behaviour for the cash disbursement, reimbursement and advance
+ * requests.
  *
- * Both resources follow the same workflow:
- *     pending -> awaiting_disbursement|awaiting_payment -> form_generated
- *             -> awaiting_signed_form -> completed
+ * Every resource follows the same workflow:
+ *     pending -> awaiting_disbursement|awaiting_payment|awaiting_release
+ *             -> completed
  *
  * The reviewer may reject a pending request (with a reason) or return it to the
  * owner for correction. The admin is responsible for the whole release flow:
- * recording the actual release details generates the downloadable PDF form,
- * which the employee signs before the admin marks the transaction complete.
+ * recording the actual release details generates the downloadable PDF form —
+ * which carries the employee's e-signature — and completes the transaction.
  */
 abstract class CashRequestController extends ApiController
 {
@@ -88,8 +88,6 @@ abstract class CashRequestController extends ApiController
             'pending',
             'approved',
             $this->awaitingStatus(),
-            'form_generated',
-            'awaiting_signed_form',
             'completed',
             $this->releaseStatus(),
             'returned',
@@ -101,7 +99,7 @@ abstract class CashRequestController extends ApiController
     /** Statuses that represent an already-approved, not-yet-released request. */
     protected function releasableStatuses(): array
     {
-        return ['approved', $this->awaitingStatus(), 'form_generated', 'awaiting_signed_form'];
+        return ['approved', $this->awaitingStatus()];
     }
 
     // ------------------------------------------------------------------
@@ -449,10 +447,9 @@ abstract class CashRequestController extends ApiController
             'pending' => (clone $statsQuery)->whereIn($statusColumn, ['pending', 'returned'])->count(),
             'approved' => (clone $statsQuery)->where($statusColumn, 'approved')->count(),
             $this->awaitingStatus() => (clone $statsQuery)->whereIn($statusColumn, ['approved', $this->awaitingStatus()])->count(),
-            'form_generated' => (clone $statsQuery)->where($statusColumn, 'form_generated')->count(),
-            'awaiting_signed_form' => (clone $statsQuery)->where($statusColumn, 'awaiting_signed_form')->count(),
-            // `completed` is the terminal status of the new workflow; legacy rows
-            // may still hold the old `disbursed` / `paid` values, so count both.
+            // `completed` is the terminal status of the workflow; legacy rows
+            // may still hold the old `disbursed` / `paid` / `released` values,
+            // so count both.
             'completed' => (clone $statsQuery)->whereIn($statusColumn, ['completed', $this->releaseStatus()])->count(),
             $this->releaseStatus() => (clone $statsQuery)->whereIn($statusColumn, ['completed', $this->releaseStatus()])->count(),
             'returned' => (clone $statsQuery)->where($statusColumn, 'returned')->count(),
@@ -717,85 +714,7 @@ abstract class CashRequestController extends ApiController
     }
 
     /**
-     * Admin: mark the generated form as handed to the employee and awaiting
-     * their signature.
-     */
-    public function awaitSignature(string $id): JsonResponse
-    {
-        $model = $this->modelClass()::find($id);
-
-        if (! $model) {
-            return $this->notFound('Request not found.');
-        }
-
-        if ($model->status !== 'form_generated') {
-            return $this->badRequest('Only requests with a generated form can await a signature.');
-        }
-
-        try {
-            DB::transaction(function () use ($model) {
-                $model->update([
-                    'status' => 'awaiting_signed_form',
-                    'awaiting_signature_at' => now(),
-                ]);
-
-                $this->recordHistory($model, 'awaiting_signature', $this->currentEmployee());
-            });
-
-            $model = $this->loadResource($model->refresh());
-
-            return $this->ok('Form marked as awaiting signature.', $this->present($model));
-        } catch (Throwable $e) {
-            return $this->internalServerError($e->getMessage());
-        }
-    }
-
-    /**
-     * Admin: complete the transaction after the signed form is returned.
-     * This is the terminal transition — the admin is responsible for it.
-     */
-    public function complete(CompleteCashRequestRequest $request, string $id): JsonResponse
-    {
-        $model = $this->modelClass()::find($id);
-
-        if (! $model) {
-            return $this->notFound('Request not found.');
-        }
-
-        if (! in_array($model->status, ['form_generated', 'awaiting_signed_form'], true)) {
-            return $this->badRequest('Only requests with a generated form can be completed.');
-        }
-
-        try {
-            $data = $request->validated();
-
-            DB::transaction(function () use ($model, $data) {
-                $model->update([
-                    'status' => 'completed',
-                    'signed_at' => $data['signed_at'] ?? now(),
-                    'completed_at' => now(),
-                    'completed_by' => $this->currentEmployee()?->id,
-                ]);
-
-                $this->recordHistory($model, 'completed', $this->currentEmployee());
-
-                // Make the released funds spendable (disbursements only).
-                $this->markFundsReleased($model);
-            });
-
-            $model = $this->loadResource($model->refresh());
-
-            return $this->ok(
-                'Transaction marked as completed.',
-                $this->present($model)
-            );
-        } catch (Throwable $e) {
-            return $this->internalServerError($e->getMessage());
-        }
-    }
-
-    /**
-     * Hook run when a request is completed. Request types that track a
+     * Hook run when a request's release is recorded. Request types that track a
      * spendable balance (cash disbursements) override this to make the released
      * funds available; the others do nothing.
      */
