@@ -55,6 +55,11 @@ return new class extends Migration
             $table->string('resolution');
             $table->string('resolution_status')->default('on_process');
             $table->string('receipt_number')->nullable();
+            // Uploaded refund receipt (proof of the refund), stored on the
+            // public disk.
+            $table->string('receipt_file')->nullable();
+            $table->text('receipt_url')->nullable();
+            $table->string('receipt_file_name')->nullable();
             $table->decimal('refunded_amount')->nullable();
             $table->timestamp('refunded_at')->nullable();
         });

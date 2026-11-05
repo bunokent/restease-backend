@@ -9,7 +9,9 @@ use App\Enums\ItemInventoryLogType;
 use App\Enums\ReturnResolution;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
+use App\Http\Requests\Purchasing\CreateRefundRequest;
 use App\Http\Requests\Purchasing\CreateReturnSlipRequest;
+use App\Http\Requests\Purchasing\UpdateRefundRequest;
 use App\Http\Requests\Purchasing\UpdateReturnSlipRequest;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
@@ -20,6 +22,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -335,19 +338,24 @@ class ReturnSlipController extends ApiController
             return $this->notFound('Return slip not found.');
         }
 
+        $receipt = $this->storeReceipt($request);
+
         try {
-            $refunded = DB::transaction(function () use ($data, $slip) {
-                return $this->applyRefund($slip, $data, isUpdate: false);
+            $refunded = DB::transaction(function () use ($data, $slip, $receipt) {
+                return $this->applyRefund($slip, $data, isUpdate: false, receipt: $receipt);
             });
 
             return $this->ok('Refund recorded successfully.', $refunded);
         } catch (CustomValidationException $exception) {
+            $this->deleteReceipt($receipt);
+
             return $this->unprocessableEntity([
                 'errors' => [
                     $exception->getField() => [$exception->getErrorMessage()],
                 ],
             ]);
         } catch (Throwable $e) {
+            $this->deleteReceipt($receipt);
             report($e);
 
             return $this->internalServerError('Failed to record refund.');
@@ -363,23 +371,41 @@ class ReturnSlipController extends ApiController
             return $this->notFound('Return slip not found.');
         }
 
+        $receipt = $this->storeReceipt($request);
+
         try {
-            $refunded = DB::transaction(function () use ($data, $slip) {
-                return $this->applyRefund($slip, $data, isUpdate: true);
+            $refunded = DB::transaction(function () use ($data, $slip, $receipt) {
+                return $this->applyRefund($slip, $data, isUpdate: true, receipt: $receipt);
             });
 
             return $this->ok('Refund updated successfully.', $refunded);
         } catch (CustomValidationException $exception) {
+            $this->deleteReceipt($receipt);
+
             return $this->unprocessableEntity([
                 'errors' => [
                     $exception->getField() => [$exception->getErrorMessage()],
                 ],
             ]);
         } catch (Throwable $e) {
+            $this->deleteReceipt($receipt);
             report($e);
 
             return $this->internalServerError('Failed to update refund.');
         }
+    }
+
+    /**
+     * Number of return slips that still have items awaiting resolution.
+     */
+    public function processingCount(): JsonResponse
+    {
+        $count = ReturnSlip::whereHas(
+            'returnItems',
+            fn ($query) => $query->where('resolution_status', 'processing')
+        )->count();
+
+        return $this->ok('Processing return count fetched successfully.', $count);
     }
 
     /**
@@ -388,11 +414,16 @@ class ReturnSlipController extends ApiController
      * been refunded.
      *
      * @param  array{receipt_number: string, refund_items: array<int, array{return_item_id: string, refunded_amount: float|null}>}  $data
+     * @param  array{path: string, url: string, name: string}|null  $receipt
      *
      * @throws CustomValidationException
      */
-    private function applyRefund(ReturnSlip $slip, array $data, bool $isUpdate): ReturnSlip
-    {
+    private function applyRefund(
+        ReturnSlip $slip,
+        array $data,
+        bool $isUpdate,
+        ?array $receipt = null
+    ): ReturnSlip {
         $ids = collect($data['refund_items'])->pluck('return_item_id');
 
         $items = $slip->returnItems()
@@ -438,6 +469,9 @@ class ReturnSlipController extends ApiController
             $returnItem->update([
                 'refunded_amount' => $item['refunded_amount'],
                 'receipt_number' => $data['receipt_number'],
+                'receipt_file' => $receipt['path'] ?? $returnItem->receipt_file,
+                'receipt_url' => $receipt['url'] ?? $returnItem->receipt_url,
+                'receipt_file_name' => $receipt['name'] ?? $returnItem->receipt_file_name,
                 'refunded_at' => $isUpdate ? $returnItem->refunded_at : now(),
                 'resolution_status' => 'resolved',
             ]);
@@ -449,6 +483,37 @@ class ReturnSlipController extends ApiController
             'returnItems.deliveryItems.delivery',
             'preparedBy',
         ]);
+    }
+
+    /**
+     * Store the uploaded refund receipt, if any.
+     *
+     * @return array{path: string, url: string, name: string}|null
+     */
+    private function storeReceipt(Request $request): ?array
+    {
+        if (! $request->hasFile('receipt_file')) {
+            return null;
+        }
+
+        $file = $request->file('receipt_file');
+        $path = $file->store('refund_receipts', 'public');
+
+        return [
+            'path' => $path,
+            'url' => Storage::disk('public')->url($path),
+            'name' => $file->getClientOriginalName(),
+        ];
+    }
+
+    /**
+     * @param  array{path: string, url: string, name: string}|null  $receipt
+     */
+    private function deleteReceipt(?array $receipt): void
+    {
+        if ($receipt && ! empty($receipt['path'])) {
+            Storage::disk('public')->delete($receipt['path']);
+        }
     }
 
     public function createIndex(Request $request): JsonResponse

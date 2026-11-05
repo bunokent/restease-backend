@@ -16,6 +16,7 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchasePaymentLine;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -154,6 +155,14 @@ class PaymentPurchaseController extends ApiController
 
         $itemIds = $purchaseOrder->purchaseItems->pluck('id');
 
+        // Latest inbound delivery — the payment date may not fall after it.
+        $latestDelivery = $purchaseOrder->deliveries()
+            ->where('type', 'inbound')
+            ->max('delivered_at');
+        $deliveryDate = $latestDelivery
+            ? Carbon::parse($latestDelivery)->toDateString()
+            : null;
+
         // Quantity already covered by recorded payment lines for this order.
         $paid = PurchasePaymentLine::whereIn('purchase_item_id', $itemIds)
             ->whereHas('paymentPurchase', fn ($query) => $query->where('purchase_order_id', $purchaseOrder->id))
@@ -194,6 +203,8 @@ class PaymentPurchaseController extends ApiController
                 'shipping_charge' => (float) $purchaseOrder->shipping_charge,
                 'remaining_balance' => (float) $purchaseOrder->remaining_balance,
                 'available_balance' => $this->availableDisbursedBalance($purchaseOrder),
+                // The payment date may not be later than the delivery date.
+                'delivery_date' => $deliveryDate,
                 'supplier' => $purchaseOrder->supplier ? [
                     'id' => $purchaseOrder->supplier->id,
                     'name' => $purchaseOrder->supplier->name,

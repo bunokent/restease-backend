@@ -62,6 +62,7 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
     Route::get('/periods/{id}', [PayrollController::class, 'showPeriod']);
     Route::patch('/periods/{id}', [PayrollController::class, 'updatePeriod']);
     Route::patch('/periods/{id}/close', [PayrollController::class, 'closePeriod']);
+    Route::post('/periods/{id}/finalize-all', [PayrollController::class, 'finalizeAll']);
     Route::post('/periods/{id}/request-disbursement', [PayrollController::class, 'requestDisbursement']);
     Route::post('/period/{id}', [PayrollController::class, 'sync']);
     Route::get('/history', [PayrollController::class, 'history']);

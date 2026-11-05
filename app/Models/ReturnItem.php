@@ -17,6 +17,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
     'resolution',
     'resolution_status',
     'receipt_number',
+    'receipt_file',
+    'receipt_url',
+    'receipt_file_name',
     'refunded_amount',
     'refunded_at',
 ])]

@@ -3,14 +3,12 @@
 namespace App\Http\Controllers\Purchasing;
 
 use App\Actions\RecomputePaymentBatchTotals;
-use App\Actions\RecomputePurchaseOrderCreditTotals;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\CreatePaymentBatchRequest;
 use App\Http\Requests\Purchasing\UpdatePaymentBatchRequest;
 use App\Models\Invoice;
 use App\Models\PaymentBatch;
-use App\Models\PurchaseOrder;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
@@ -262,72 +260,6 @@ class PaymentBatchController extends ApiController
         $batch->loadCount('invoices');
 
         return $this->ok('Payment batch marked as closed.', $batch);
-    }
-
-    /**
-     * Manually settle a batch and every invoice grouped into it.
-     */
-    public function markAsPaid(string $id): JsonResponse
-    {
-        if (! Str::isUuid($id)) {
-            return $this->badRequest('Invalid payment batch ID');
-        }
-
-        $batch = PaymentBatch::find($id);
-
-        if (! $batch) {
-            return $this->notFound('Payment batch not found');
-        }
-
-        if ($batch->status === 'paid') {
-            return $this->badRequest('This payment batch is already paid.');
-        }
-
-        try {
-            DB::transaction(function () use ($batch) {
-                $invoices = Invoice::where('payment_batch_id', $batch->id)->get();
-
-                Invoice::where('payment_batch_id', $batch->id)
-                    ->where('payment_status', '!=', 'paid')
-                    ->update([
-                        'remaining_balance' => 0,
-                        'payment_status' => 'paid',
-                        'paid_at' => now(),
-                    ]);
-
-                // Settling the batch also clears any interest it had accrued.
-                $batch->update(['late_interest_amount' => 0]);
-
-                app(RecomputePaymentBatchTotals::class)->execute($batch);
-
-                // Roll the now-settled invoice totals back onto their orders.
-                $recomputeOrder = app(RecomputePurchaseOrderCreditTotals::class);
-
-                PurchaseOrder::whereIn(
-                    'id',
-                    $invoices->pluck('purchase_order_id')->filter()->unique()->values()
-                )
-                    ->get()
-                    ->each(fn (PurchaseOrder $order) => $recomputeOrder->execute($order));
-            });
-        } catch (Throwable $throwable) {
-            Log::error('Failed to mark payment batch as paid', [
-                'message' => $throwable->getMessage(),
-                'batch_id' => $id,
-            ]);
-
-            return $this->internalServerError('Something went wrong while marking the batch as paid.');
-        }
-
-        $batch->refresh();
-        $batch->load([
-            'supplier',
-            'invoices' => fn ($query) => $query->orderByDesc('created_at'),
-            'invoices.delivery.purchaseOrder',
-        ]);
-        $batch->loadCount('invoices');
-
-        return $this->ok('Payment batch marked as paid.', $batch);
     }
 
     /**

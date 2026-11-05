@@ -18,7 +18,6 @@ class CreateCashReturnRequest extends FormRequest
     {
         return [
             'amount' => ['required', 'numeric', 'min:0.01', 'max:9999999999999.99'],
-            'returned_at' => ['required', 'date'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ];
     }
@@ -28,7 +27,6 @@ class CreateCashReturnRequest extends FormRequest
         return [
             'amount.required' => 'The amount to return is required.',
             'amount.min' => 'The amount to return must be greater than zero.',
-            'returned_at.required' => 'The return date is required.',
         ];
     }
 }
