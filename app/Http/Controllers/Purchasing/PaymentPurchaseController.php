@@ -475,6 +475,16 @@ class PaymentPurchaseController extends ApiController
             );
         }
 
+        // The payment settles the period, so it cannot predate the period's
+        // last day.
+        if ($data['paid_at'] < $batch->end_date->toDateString()) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    'paid_at' => ['The payment date cannot be earlier than the batch period end date.'],
+                ],
+            ]);
+        }
+
         $paidSum = (float) $batch->paymentPurchases->sum('amount_paid');
         $remainingBalance = (float) $batch->remaining_balance;
 
