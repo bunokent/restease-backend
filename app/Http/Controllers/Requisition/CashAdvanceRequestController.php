@@ -192,7 +192,7 @@ class CashAdvanceRequestController extends CashRequestController
         try {
             DB::transaction(function () use ($advance, $data) {
                 $advance->update([
-                    'status' => 'form_generated',
+                    'status' => 'completed',
                     'payment_status' => 'ongoing',
                     'actual_released_amount' => $data['actual_released_amount'],
                     'released_at' => $data['released_at'],
@@ -200,8 +200,8 @@ class CashAdvanceRequestController extends CashRequestController
                     'reference_number' => $data['reference_number'] ?? null,
                     'form_generated_at' => now(),
                     'form_generated_by' => $this->currentEmployee()?->id,
-                    'awaiting_signature_at' => null,
-                    'signed_at' => null,
+                    'completed_at' => now(),
+                    'completed_by' => $this->currentEmployee()?->id,
                     'remarks' => $data['remarks'] ?? $advance->remarks,
                 ]);
 
@@ -211,7 +211,7 @@ class CashAdvanceRequestController extends CashRequestController
             $advance = $this->loadResource($advance->refresh());
 
             return $this->ok(
-                'Advance details recorded. The cash advance form is ready to download.',
+                'Cash advance released successfully. The advance form is ready to download.',
                 new CashAdvanceRequestResource($advance)
             );
         } catch (Throwable $e) {

@@ -138,7 +138,6 @@ class AppServiceProvider extends ServiceProvider
                 'awaiting_payment' => ['request_approved', 'Your reimbursement was approved', "Request {$request->reimbursement_number} is approved and awaiting payment."],
                 'rejected' => ['request_declined', 'Your reimbursement was rejected', "Request {$request->reimbursement_number} was rejected."],
                 'returned' => ['request_declined', 'Your reimbursement needs correction', "Request {$request->reimbursement_number} was returned for correction."],
-                'form_generated' => ['request_approved', 'Your reimbursement form is ready', "The form for {$request->reimbursement_number} is ready for download and signature."],
                 'completed' => ['request_completed', 'Your reimbursement is completed', "Request {$request->reimbursement_number} has been fully completed."],
             ];
 
