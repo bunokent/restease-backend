@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\RecomputePaymentBatchTotals;
+use App\Actions\RecomputePurchaseOrderCreditTotals;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\RecordPurchaseOrderPaymentRequest;
 use App\Http\Requests\Purchasing\RecordPurchasePaymentRequest;
 use App\Models\CashDisbursementRequest;
+use App\Models\Invoice;
 use App\Models\PaymentBatch;
 use App\Models\PaymentPurchase;
 use App\Models\PurchaseItem;
@@ -13,6 +16,7 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchasePaymentLine;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -42,11 +46,17 @@ class PaymentPurchaseController extends ApiController
             'cashDisbursements',
         ]);
 
-        // Only orders that have entered the payment lifecycle are payable.
-        $query->whereNotNull('payment_status');
+        // Approved (and fully received) orders are payable — the amount that
+        // may actually be paid is still driven by the recorded deliveries.
+        $query->whereIn('status', ['approved', 'completed']);
 
-        if (in_array($status, ['pending', 'ongoing', 'paid'], true)) {
-            $query->where('payment_status', $status);
+        if ($status === 'paid') {
+            $query->where('remaining_balance', '<=', 0);
+        } elseif ($status === 'ongoing') {
+            $query->where('remaining_balance', '>', 0)
+                ->whereHas('paymentPurchases');
+        } elseif ($status === 'pending') {
+            $query->whereDoesntHave('paymentPurchases');
         }
 
         if ($paymentTerms !== 'all' && ! empty($paymentTerms)) {
@@ -95,7 +105,7 @@ class PaymentPurchaseController extends ApiController
         }
 
         $statsScoped = function () use ($paymentTerms) {
-            $builder = PurchaseOrder::query();
+            $builder = PurchaseOrder::query()->whereIn('status', ['approved', 'completed']);
 
             if ($paymentTerms !== 'all' && ! empty($paymentTerms)) {
                 $builder->where('payment_terms', $paymentTerms);
@@ -105,12 +115,15 @@ class PaymentPurchaseController extends ApiController
         };
 
         $stats = [
-            'total' => $statsScoped()->whereNotNull('payment_status')->count(),
-            'pending' => $statsScoped()->where('payment_status', 'pending')->count(),
-            'ongoing' => $statsScoped()->where('payment_status', 'ongoing')->count(),
-            'paid' => $statsScoped()->where('payment_status', 'paid')->count(),
+            'total' => $statsScoped()->count(),
+            'pending' => $statsScoped()->whereDoesntHave('paymentPurchases')->count(),
+            'ongoing' => $statsScoped()
+                ->where('remaining_balance', '>', 0)
+                ->whereHas('paymentPurchases')
+                ->count(),
+            'paid' => $statsScoped()->where('remaining_balance', '<=', 0)->count(),
             'total_remaining' => (float) $statsScoped()
-                ->whereIn('payment_status', ['pending', 'ongoing'])
+                ->where('remaining_balance', '>', 0)
                 ->sum('remaining_balance'),
         ];
 
@@ -141,6 +154,14 @@ class PaymentPurchaseController extends ApiController
         }
 
         $itemIds = $purchaseOrder->purchaseItems->pluck('id');
+
+        // Latest inbound delivery — the payment date may not fall after it.
+        $latestDelivery = $purchaseOrder->deliveries()
+            ->where('type', 'inbound')
+            ->max('delivered_at');
+        $deliveryDate = $latestDelivery
+            ? Carbon::parse($latestDelivery)->toDateString()
+            : null;
 
         // Quantity already covered by recorded payment lines for this order.
         $paid = PurchasePaymentLine::whereIn('purchase_item_id', $itemIds)
@@ -182,6 +203,8 @@ class PaymentPurchaseController extends ApiController
                 'shipping_charge' => (float) $purchaseOrder->shipping_charge,
                 'remaining_balance' => (float) $purchaseOrder->remaining_balance,
                 'available_balance' => $this->availableDisbursedBalance($purchaseOrder),
+                // The payment date may not be later than the delivery date.
+                'delivery_date' => $deliveryDate,
                 'supplier' => $purchaseOrder->supplier ? [
                     'id' => $purchaseOrder->supplier->id,
                     'name' => $purchaseOrder->supplier->name,
@@ -205,7 +228,7 @@ class PaymentPurchaseController extends ApiController
             return $this->notFound('Purchase order not found');
         }
 
-        if (! in_array($purchaseOrder->payment_status, ['pending', 'ongoing'], true)) {
+        if (! in_array($purchaseOrder->status, ['approved', 'completed'], true)) {
             return $this->badRequest('Payments can only be recorded for approved purchase orders.');
         }
 
@@ -362,11 +385,10 @@ class PaymentPurchaseController extends ApiController
 
                 $newRemaining = max(0, $remainingBalance - $amountPaid);
 
-                // The order is settled by its payment status, never by the PO
-                // status — which stays as it is.
+                // Only the balance moves — the PO status stays as it is, and
+                // settlement is derived from the money recorded.
                 $purchaseOrder->update([
                     'remaining_balance' => $newRemaining,
-                    'payment_status' => $this->computePaymentStatus($purchaseOrder),
                 ]);
 
                 // Draw the paid amount down from the funding disbursements.
@@ -385,45 +407,6 @@ class PaymentPurchaseController extends ApiController
         ]);
 
         return $this->created('Payment recorded successfully.', $purchaseOrder);
-    }
-
-    /**
-     * The order's payment status from the quantity actually paid: `paid` only
-     * once every purchase item's ordered quantity is fully covered by the
-     * payment lines, otherwise `ongoing`.
-     */
-    private function computePaymentStatus(PurchaseOrder $purchaseOrder): string
-    {
-        $items = $purchaseOrder->purchaseItems()->get(['id', 'quantity']);
-
-        if ($items->isEmpty()) {
-            return 'ongoing';
-        }
-
-        $paid = PurchasePaymentLine::whereIn('purchase_item_id', $items->pluck('id'))
-            ->whereHas('paymentPurchase', fn ($query) => $query->where('purchase_order_id', $purchaseOrder->id))
-            ->get()
-            ->groupBy('purchase_item_id')
-            ->map(fn ($lines) => $lines->sum(fn (PurchasePaymentLine $line) => (float) $line->quantity));
-
-        $anyOrdered = false;
-
-        foreach ($items as $item) {
-            $ordered = (float) $item->quantity;
-
-            if ($ordered <= 0) {
-                continue;
-            }
-
-            $anyOrdered = true;
-
-            // Only fully-paid item quantities settle the order.
-            if ((float) ($paid[$item->id] ?? 0) < $ordered) {
-                return 'ongoing';
-            }
-        }
-
-        return $anyOrdered ? 'paid' : 'ongoing';
     }
 
     /**
@@ -484,6 +467,24 @@ class PaymentPurchaseController extends ApiController
             return $this->badRequest('Payments can only be recorded for closed payment batches.');
         }
 
+        // The billing terms must be agreed before any money is recorded, since
+        // the outstanding balance is what late interest is charged against.
+        if (! $batch->due_date || $batch->late_rate_percent === null) {
+            return $this->badRequest(
+                'Set the batch due date and late interest rate before recording a payment.'
+            );
+        }
+
+        // The payment settles the period, so it cannot predate the period's
+        // last day.
+        if ($data['paid_at'] < $batch->end_date->toDateString()) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    'paid_at' => ['The payment date cannot be earlier than the batch period end date.'],
+                ],
+            ]);
+        }
+
         $paidSum = (float) $batch->paymentPurchases->sum('amount_paid');
         $remainingBalance = (float) $batch->remaining_balance;
 
@@ -498,14 +499,26 @@ class PaymentPurchaseController extends ApiController
             return $this->badRequest('Amount paid cannot exceed remaining balance.');
         }
 
+        // The receipt backing the payment is mandatory.
+        $receiptPath = null;
+        $receiptUrl = null;
+
+        if ($request->hasFile('receipt_file')) {
+            $receiptPath = $request->file('receipt_file')->store('purchase_payment_receipts', 'public');
+            $receiptUrl = Storage::disk('public')->url($receiptPath);
+        }
+
         try {
-            DB::transaction(function () use ($batch, $data, $amountPaid, $remainingBalance) {
+            DB::transaction(function () use ($batch, $data, $amountPaid, $receiptPath, $receiptUrl) {
                 PaymentPurchase::create([
                     'purchase_order_id' => null,
-                    'payment_cycle_id' => $batch->id,
+                    'payment_batch_id' => $batch->id,
                     'amount_paid' => $amountPaid,
                     'payment_method' => $data['payment_method'],
                     'reference_number' => $data['reference_number'] ?? null,
+                    'receipt_number' => $data['receipt_number'],
+                    'receipt_file' => $receiptPath,
+                    'receipt_url' => $receiptUrl,
                     'bank_name' => $data['bank_name'] ?? null,
                     'check_number' => $data['check_number'] ?? null,
                     'check_date' => $data['check_date'] ?? null,
@@ -514,31 +527,79 @@ class PaymentPurchaseController extends ApiController
                     'recorded_by' => Auth::user()->employee->id ?? null,
                 ]);
 
-                $newRemaining = max(0, $remainingBalance - $amountPaid);
-                $fullyPaid = $newRemaining <= 0;
+                // A batch payment is spread across the invoices it groups,
+                // oldest first, settling each one as it is fully covered.
+                $this->applyPaymentToInvoices($batch, $amountPaid);
 
-                $batch->update([
-                    'remaining_balance' => $newRemaining,
-                    'status' => $fullyPaid ? 'paid' : 'closed',
-                    'paid_at' => $fullyPaid ? now() : $batch->paid_at,
-                ]);
-
-                // Once the batch is fully settled, settle every order in it too.
-                if ($fullyPaid) {
-                    PurchaseOrder::where('payment_cycle_id', $batch->id)
-                        ->update([
-                            'status' => 'paid',
-                            'remaining_balance' => 0,
-                        ]);
-                }
+                app(RecomputePaymentBatchTotals::class)->execute($batch);
             });
         } catch (Throwable $e) {
+            if ($receiptPath) {
+                Storage::disk('public')->delete($receiptPath);
+            }
+
             return $this->internalServerError('Failed to record payment: '.$e->getMessage());
         }
 
         $batch->refresh();
-        $batch->load(['supplier', 'paymentPurchases.recordedBy']);
+        $batch->load([
+            'supplier',
+            'invoices.delivery.purchaseOrder',
+            'paymentPurchases.recordedBy',
+        ]);
 
         return $this->created('Payment recorded successfully.', $batch);
+    }
+
+    /**
+     * Distribute a recorded batch payment across the batch's invoices, oldest
+     * first, keeping each invoice's balance, status and paid date in step, then
+     * refresh the affected purchase orders' credit totals.
+     */
+    private function applyPaymentToInvoices(PaymentBatch $batch, float $amount): void
+    {
+        $remaining = $amount;
+
+        // Accrued late interest is settled first, then whatever is left flows
+        // FIFO across the batch's invoices (oldest first).
+        $interest = (float) $batch->late_interest_amount;
+
+        if ($interest > 0 && $remaining > 0) {
+            $appliedToInterest = min($interest, $remaining);
+            $batch->update(['late_interest_amount' => round($interest - $appliedToInterest, 2)]);
+            $remaining = round($remaining - $appliedToInterest, 2);
+        }
+
+        $invoices = Invoice::where('payment_batch_id', $batch->id)
+            ->where('remaining_balance', '>', 0)
+            ->orderBy('created_at')
+            ->get();
+
+        $affectedOrders = collect();
+
+        foreach ($invoices as $invoice) {
+            if ($remaining <= 0) {
+                break;
+            }
+
+            $applied = min((float) $invoice->remaining_balance, $remaining);
+            $newBalance = round((float) $invoice->remaining_balance - $applied, 2);
+
+            $invoice->update([
+                'remaining_balance' => max(0, $newBalance),
+                'payment_status' => $newBalance <= 0 ? 'paid' : 'ongoing',
+                'paid_at' => $newBalance <= 0 ? now() : null,
+            ]);
+
+            $affectedOrders->push($invoice->purchase_order_id);
+            $remaining -= $applied;
+        }
+
+        // Keep the parent purchase orders' billed totals in step.
+        $recompute = app(RecomputePurchaseOrderCreditTotals::class);
+
+        PurchaseOrder::whereIn('id', $affectedOrders->filter()->unique()->values())
+            ->get()
+            ->each(fn (PurchaseOrder $order) => $recompute->execute($order));
     }
 }

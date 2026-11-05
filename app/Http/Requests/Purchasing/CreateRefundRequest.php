@@ -20,6 +20,7 @@ class CreateRefundRequest extends FormRequest
     {
         return [
             'receipt_number' => ['required', 'string', 'max:255'],
+            'receipt_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
             'refund_items' => ['required', 'array', 'min:1'],
             'refund_items.*.return_item_id' => [
                 'required',
@@ -39,6 +40,9 @@ class CreateRefundRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'receipt_file.required' => 'A refund receipt upload is required.',
+            'receipt_file.mimes' => 'The receipt must be a PDF, JPG, PNG, or WEBP file.',
+            'receipt_file.max' => 'The receipt file may not be larger than 5 MB.',
             'refund_items.required' => 'At least one refund item is required.',
             'refund_items.min' => 'At least one refund item is required.',
             'refund_items.*.return_item_id.required' => 'Each refund item must reference a return item.',

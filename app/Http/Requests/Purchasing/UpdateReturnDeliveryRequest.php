@@ -34,7 +34,7 @@ class UpdateReturnDeliveryRequest extends FormRequest
         $returnSlipId = Delivery::whereKey($deliveryId)->value('return_origin_id');
 
         return [
-            'delivery_source' => ['required', 'in:supplier,internal'],
+            'delivery_source' => ['required', 'in:supplier,in_house'],
             'delivery_person' => ['required_if:delivery_source,supplier', 'nullable', 'string', 'max:255'],
             'delivery_number' => [
                 'required_if:delivery_source,supplier',
@@ -43,7 +43,7 @@ class UpdateReturnDeliveryRequest extends FormRequest
                 'max:255',
                 Rule::unique('deliveries', 'delivery_number')->ignore($deliveryId),
             ],
-            'employee_id' => ['required_if:delivery_source,internal', 'nullable', 'uuid', 'exists:employees,id'],
+            'employee_id' => ['required_if:delivery_source,in_house', 'nullable', 'uuid', 'exists:employees,id'],
             'delivered_at' => ['required', 'date', 'before_or_equal:now'],
 
             // ── Replacement items ────────────────────────────────────────

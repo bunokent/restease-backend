@@ -65,7 +65,7 @@
         .card-title { font-size: 9px; font-weight: bold; letter-spacing: 1.4px; text-transform: uppercase; margin-bottom: 6px; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; }
         .row { width: 100%; margin-bottom: 3px; }
         .k { color: #6b7280; width: 130px; }
-        .v { font-weight: 600; }
+        .v { font-weight: 700; }
         .section { margin-top: 16px; }
         .items { width: 100%; border-collapse: collapse; margin-top: 8px; }
         .items th { background: #1a1a2e; color: #ffffff; font-size: 9px; text-transform: uppercase; text-align: left; padding: 6px 8px; }
@@ -73,7 +73,7 @@
         .num { text-align: right; }
         .signatures { width: 100%; border-collapse: collapse; margin-top: 54px; }
         .signatures td { width: 33.33%; padding: 0 14px; vertical-align: bottom; text-align: center; }
-        .sig-line { border-top: 1px solid #1f2937; margin-top: 42px; padding-top: 6px; font-weight: 600; }
+        .sig-line { border-top: 1px solid #1f2937; margin-top: 42px; padding-top: 6px; font-weight: 700; }
         .sig-role { font-size: 9px; color: #6b7280; text-transform: uppercase; letter-spacing: 1px; }
         .sig-date { font-size: 9px; color: #6b7280; margin-top: 3px; }
         .footer { margin-top: 34px; text-align: center; font-size: 8.5px; color: #9ca3af; }
@@ -119,7 +119,7 @@
         <div class="card">
             <div class="card-title">Service Details</div>
             <div style="margin-bottom: 4px;"><span class="k">Service Description</span></div>
-            <div style="font-weight: 600;">{{ $fulfillment->service_description ?: '—' }}</div>
+            <div style="font-weight: 700;">{{ $fulfillment->service_description ?: '—' }}</div>
             @if ($fulfillment->remarks)
                 <div style="margin-top: 6px; font-size: 10px; color: #4b5563;">Remarks: {{ $fulfillment->remarks }}</div>
             @endif

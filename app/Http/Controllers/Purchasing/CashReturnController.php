@@ -8,6 +8,7 @@ use App\Http\Requests\Requisition\CreateCashReturnRequest;
 use App\Models\CashDisbursementRequest;
 use App\Models\CashReturn;
 use App\Models\Employee;
+use App\Support\Notifications\CashReturnNotification;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -56,7 +57,7 @@ class CashReturnController extends ApiController
         }
 
         $perPage = max(1, min((int) $request->query('per_page', 10), 100));
-        $paginator = $query->latest()->paginate($perPage)->withQueryString();
+        $paginator = $query->latest('issued_date')->paginate($perPage)->withQueryString();
 
         // Stats over the visible scope, ignoring search.
         $statsQuery = CashReturn::query();
@@ -66,7 +67,7 @@ class CashReturnController extends ApiController
             'total' => (clone $statsQuery)->count(),
             'total_amount' => (float) (clone $statsQuery)->sum('amount'),
             'this_month' => (clone $statsQuery)
-                ->whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()])
+                ->whereBetween('issued_date', [now()->startOfMonth(), now()->endOfMonth()])
                 ->count(),
         ];
 
@@ -113,18 +114,19 @@ class CashReturnController extends ApiController
             ]);
         }
 
-        $isAdmin = Auth::user()?->active_role === RoleName::Admin->value;
-
         try {
-            $cashReturn = DB::transaction(function () use ($disbursement, $data, $amount, $employee, $isAdmin) {
+            $cashReturn = DB::transaction(function () use ($disbursement, $data, $amount, $employee) {
                 $cashReturn = CashReturn::create([
                     'cash_disbursement_request_id' => $disbursement->id,
                     'return_number' => $this->generateNumber(),
                     'amount' => $amount,
                     'returned_by' => $employee->id,
-                    // The admin who processed the disbursement receives the cash.
-                    'received_by' => $disbursement->reviewed_by ?? ($isAdmin ? $employee->id : null),
-                    'returned_at' => $data['returned_at'],
+                    // Issued by the custodian; the admin marks it received later.
+                    'status' => 'issued',
+                    'issued_date' => now()->toDateString(),
+                    // Nothing is received until the administrator confirms it.
+                    'received_by' => null,
+                    'returned_at' => null,
                     'remarks' => $data['remarks'] ?? null,
                 ]);
 
@@ -138,6 +140,9 @@ class CashReturnController extends ApiController
 
             $cashReturn = $this->loadResource($cashReturn);
 
+            // Alert the administrators that a return is awaiting receipt.
+            app(CashReturnNotification::class)->notifyIssued($cashReturn);
+
             return $this->created('Cash return issued successfully.', $cashReturn);
         } catch (Throwable $throwable) {
             Log::error('Failed to issue cash return', [
@@ -147,6 +152,47 @@ class CashReturnController extends ApiController
 
             return $this->internalServerError('Something went wrong while issuing the cash return.');
         }
+    }
+
+    /**
+     * Mark a cash return as received — the administrator's confirmation that
+     * the cash was handed over. Stamps the receiver and the received date.
+     */
+    public function receive(string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid cash return ID.');
+        }
+
+        $employee = Auth::user()?->employee;
+
+        if (! $employee) {
+            return $this->forbidden('No employee record is associated with your account.');
+        }
+
+        $cashReturn = CashReturn::find($id);
+
+        if (! $cashReturn) {
+            return $this->notFound('Cash return not found.');
+        }
+
+        if ($cashReturn->status === 'received') {
+            return $this->badRequest('This cash return has already been received.');
+        }
+
+        $cashReturn->update([
+            'status' => 'received',
+            // The administrator's record acts as the receiving signature.
+            'received_by' => $employee->id,
+            'returned_at' => now()->toDateString(),
+        ]);
+
+        $cashReturn = $this->loadResource($cashReturn);
+
+        // Alert the property custodian that the return is settled.
+        app(CashReturnNotification::class)->notifyReceived($cashReturn);
+
+        return $this->ok('Cash return marked as received.', $cashReturn);
     }
 
     public function show(string $id): JsonResponse

@@ -9,6 +9,7 @@ use App\Http\Resources\ServicePackageResource;
 use App\Models\ServicePackage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class ServicePackageController extends ApiController

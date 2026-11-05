@@ -57,7 +57,7 @@
         .amount { font-size: 16px; font-weight: bold; }
         .signatures { width: 100%; border-collapse: collapse; margin-top: 54px; }
         .signatures td { width: 50%; padding: 0 14px; vertical-align: bottom; text-align: center; }
-        .sig-line { border-top: 1px solid #1f2937; margin-top: 42px; padding-top: 6px; font-weight: 600; }
+        .sig-line { border-top: 1px solid #1f2937; margin-top: 42px; padding-top: 6px; font-weight: 700; }
         .sig-role { font-size: 9px; color: #6b7280; text-transform: uppercase; letter-spacing: 1px; }
         .footer { margin-top: 34px; text-align: center; font-size: 8.5px; color: #9ca3af; }
     </style>

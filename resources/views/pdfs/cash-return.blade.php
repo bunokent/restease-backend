@@ -85,7 +85,7 @@
         .card .row { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
         .card .row td { vertical-align: top; padding: 1px 0; }
         .card .row .k { color: #6b7280; width: 104px; padding-right: 6px; }
-        .card .row .v { font-weight: 600; color: #111827; }
+        .card .row .v { font-weight: 700; color: #111827; }
 
         /* ── Amount band ── */
         .amount-wrap { width: 100%; margin-top: 20px; }
@@ -116,6 +116,9 @@
         .signatures { width: 100%; border-collapse: collapse; margin-top: 54px; }
         .signatures td { width: 50%; vertical-align: bottom; text-align: center; padding: 0 32px; }
         .sig-space { height: 34px; }
+        /* The uploaded signature image, sized big and overlapped onto the
+           printed name exactly like the cash-disbursement form. */
+        .sig-img { display: block; margin: 0 auto -56px; max-height: 150px; max-width: 340px; }
         .sig-name {
             font-weight: bold; color: #111827; font-size: 11px;
             text-transform: uppercase; letter-spacing: 0.5px; padding-bottom: 4px;
@@ -167,7 +170,9 @@
             <div class="card">
                 <div class="card-title">Return Details</div>
                 <table class="row"><tr><td class="k">Return No.</td><td class="v">{{ $cashReturn->return_number }}</td></tr></table>
-                <table class="row"><tr><td class="k">Date Returned</td><td class="v">{{ optional($cashReturn->returned_at)->format('F j, Y') ?? '—' }}</td></tr></table>
+                <table class="row"><tr><td class="k">Status</td><td class="v" style="text-transform: capitalize;">{{ $cashReturn->status ?? 'issued' }}</td></tr></table>
+                <table class="row"><tr><td class="k">Issued</td><td class="v">{{ optional($cashReturn->issued_date)->format('F j, Y') ?? '—' }}</td></tr></table>
+                <table class="row"><tr><td class="k">Received</td><td class="v">{{ optional($cashReturn->returned_at)->format('F j, Y') ?? 'Pending' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Payment Method</td><td class="v">{{ $method }}</td></tr></table>
                 <table class="row"><tr><td class="k">Returned By</td><td class="v">{{ $fullName($cashReturn->returnedBy) }}</td></tr></table>
             </div>
@@ -205,13 +210,21 @@
 <table class="signatures">
     <tr>
         <td>
-            <div class="sig-space"></div>
+            <div class="sig-space">
+                @if ($cashReturn->returnedBy?->signature)
+                    <img class="sig-img" src="{{ $cashReturn->returnedBy->signature }}" alt="Returned by signature">
+                @endif
+            </div>
             <div class="sig-name">{{ $fullName($cashReturn->returnedBy) }}</div>
             <div class="sig-line"></div>
             <div class="sig-role">Returned By</div>
         </td>
         <td>
-            <div class="sig-space"></div>
+            <div class="sig-space">
+                @if ($cashReturn->receivedBy?->signature)
+                    <img class="sig-img" src="{{ $cashReturn->receivedBy->signature }}" alt="Received by signature">
+                @endif
+            </div>
             <div class="sig-name">{{ $fullName($cashReturn->receivedBy) }}</div>
             <div class="sig-line"></div>
             <div class="sig-role">Received By · Admin</div>
