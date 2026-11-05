@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'user_id',
@@ -31,5 +32,13 @@ class Client extends Model
     public function clientPackages(): HasMany
     {
         return $this->hasMany(ClientPackage::class);
+    }
+
+    /**
+     * The client's single, optional review of the service.
+     */
+    public function review(): HasOne
+    {
+        return $this->hasOne(Review::class);
     }
 }

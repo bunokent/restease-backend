@@ -17,6 +17,7 @@ class CarpentRequest extends FormRequest
     {
         return [
             'carpenter_id' => 'required|uuid|exists:employees,id',
+            'image' => 'required|image|mimes:jpeg,png,jpg,webp|max:5120',
         ];
     }
 }

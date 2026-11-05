@@ -17,6 +17,7 @@ class PaintRequest extends FormRequest
     {
         return [
             'painter_id' => 'required|uuid|exists:employees,id',
+            'image' => 'required|image|mimes:jpeg,png,jpg,webp|max:5120',
         ];
     }
 }

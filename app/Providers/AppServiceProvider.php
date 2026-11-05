@@ -344,6 +344,54 @@ class AppServiceProvider extends ServiceProvider
 
         PurchaseOrder::updated(
             fn (PurchaseOrder $purchaseOrder) => $purchaseOrderNotifications->notifyUpdated($purchaseOrder)
+
+
         );
+
+        // ================================================================
+        // 10. TRANSPORT MODULE (Notify Riders when dispatched)
+        // ================================================================
+        
+        \App\Models\Transport::created(function ($transport) {
+            if (! $transport->rider_id) return;
+
+            
+            $rider = Employee::find($transport->rider_id);
+            $userId = $rider?->user_id;
+            if (! $userId) return;
+
+            
+            Notification::create([
+                'user_id' => $userId,
+                'type' => 'trip_assigned',
+                'title' => 'New Trip Assigned',
+                'message' => "You have been dispatched for trip {$transport->transport_number} to {$transport->recipient_name}.",
+                'link' => '/rider/trip',
+                'is_read' => false,
+            ]);
+        });
+
+        // ================================================================
+        // 11. INTERMENT ASSIGNMENTS (Notify Drivers when assigned)
+        // ================================================================
+        
+        \App\Models\IntermentAssignment::created(function ($assignment) {
+            if (! $assignment->driver_id) return;
+
+           
+            $driver = Employee::find($assignment->driver_id);
+            $userId = $driver?->user_id;
+            if (! $userId) return;
+
+           
+            Notification::create([
+                'user_id' => $userId,
+                'type' => 'trip_assigned',
+                'title' => 'New Interment Assignment',
+                'message' => "You have been assigned to deliver an interment to " . ($assignment->destination ?? 'the cemetery') . ".",
+                'link' => '/driver/interment-assignments',
+                'is_read' => false,
+            ]);
+        });
     }
 }

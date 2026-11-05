@@ -281,6 +281,53 @@ class FuneralCaseController extends ApiController
         }
     }
 
+    /**
+     * Wake schedule history: completed funeral cases with their completion
+     * photo (if the interment was completed with a photo). Admin and
+     * frontdesk only — property custodian works the live board view-only.
+     */
+    public function scheduleHistory(Request $request): JsonResponse
+    {
+        try {
+            $search = $request->query('search', '');
+
+            $query = FuneralCase::with([
+                'deceasedProfile.client',
+                'chapel',
+                'clientPackage.servicePackage',
+                'intermentAssignment.driver',
+                'intermentAssignment.vehicle',
+            ]);
+
+            // History only lists completed cases.
+            $query->where('status', 'completed');
+
+            if (! empty($search)) {
+                $term = strtolower($search).'%';
+                $query->where(function ($q) use ($term) {
+                    $q->whereRaw('LOWER(case_number) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(interment_place) LIKE ?', [$term])
+                        ->orWhereHas('deceasedProfile', function ($sub) use ($term) {
+                            $sub->whereRaw('LOWER(f_name) LIKE ?', [$term])
+                                ->orWhereRaw('LOWER(l_name) LIKE ?', [$term]);
+                        });
+                });
+            }
+
+            // Newest completions first.
+            $query->orderByDesc('interment_date')->orderByDesc('created_at');
+
+            $cases = $query->paginate(10);
+
+            $paginator = $cases->toArray();
+            $paginator['data'] = WakeScheduleResource::collection($cases->items())->resolve();
+
+            return $this->ok('Wake schedule history fetched successfully.', $paginator);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch wake schedule history: '.$e->getMessage());
+        }
+    }
+
     public function store(CreateFuneralCaseRequest $request, Client $client): JsonResponse
     {
         return $this->handleStore($request, $client);

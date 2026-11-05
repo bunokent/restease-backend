@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * One row of the wake schedule board.
@@ -88,6 +89,10 @@ class WakeScheduleResource extends JsonResource
                         : null,
                     'completed_at' => $assignment->completed_at
                         ? Carbon::parse($assignment->completed_at)->toDateTimeString()
+                        : null,
+                    'completion_photo_path' => $assignment->completion_photo_path,
+                    'completion_photo_url' => $assignment->completion_photo_path
+                        ? Storage::disk('public')->url($assignment->completion_photo_path)
                         : null,
                 ];
             }),

@@ -8,9 +8,6 @@ use App\Actions\UpdateCasketStock;
 use App\Enums\CasketInventoryLogType;
 use App\Http\Controllers\ApiController;
 use App\Http\Controllers\Manufacturing\Concerns\HandlesManufacturing;
-use App\Http\Requests\CasketRequests\CarpentRequest;
-use App\Http\Requests\CasketRequests\DesignRequest;
-use App\Http\Requests\CasketRequests\PaintRequest;
 use App\Http\Requests\CasketRequests\StoreJobOrderRequest;
 use App\Http\Resources\Manufacturing\JobOrderResource;
 use App\Models\Casket;
@@ -18,6 +15,7 @@ use App\Models\CasketRequest;
 use App\Models\ManufacturedCasket;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 
@@ -71,7 +69,8 @@ class WorkerActionController extends ApiController
         return (new JobOrderResource($casketRequest))->response()->setStatusCode(201);
     }
 
-    public function acceptCarpent(CarpentRequest $request, CasketRequest $casketRequest): JsonResponse
+    // ✅ 1. ACCEPT CARPENT (No image required)
+    public function acceptCarpent(Request $request, CasketRequest $casketRequest): JsonResponse
     {
         /** @var User|null $user */
         $user = Auth::user();
@@ -95,7 +94,12 @@ class WorkerActionController extends ApiController
             return $this->unauthorized('This job is assigned to another carpenter.');
         }
 
-        $mc->update(['status' => ManufacturedCasket::STATUS_CARPENTER_ACCEPTED, 'carpenter_accepted_at' => now(), 'created_by' => $employee->id]);
+        $mc->update([
+            'status' => ManufacturedCasket::STATUS_CARPENTER_ACCEPTED,
+            'carpenter_accepted_at' => now(),
+            'created_by' => $employee->id,
+        ]);
+
         $casketRequest->load(['casket', 'manufacturedCasket']);
 
         $casketName = $this->getCasketName($casketRequest->casket);
@@ -106,7 +110,8 @@ class WorkerActionController extends ApiController
         return (new JobOrderResource($casketRequest))->response();
     }
 
-    public function carpent(CarpentRequest $request, CasketRequest $casketRequest): JsonResponse
+    // ✅ 2. MARK AS CARPENTED (Image required)
+    public function carpent(Request $request, CasketRequest $casketRequest): JsonResponse
     {
         /** @var User|null $user */
         $user = Auth::user();
@@ -127,17 +132,25 @@ class WorkerActionController extends ApiController
             return $this->badRequest('You must accept the job before marking it done.');
         }
 
-        $mc->update(['status' => ManufacturedCasket::STATUS_CARPENTED, 'created_by' => $employee->id, 'carpented' => now()]);
+        $request->validate(['image' => 'required|image|mimes:jpeg,png,jpg,webp|max:10240']);
+        $imagePath = $request->file('image')->store('carpenter_proofs', 'public');
+
+        $mc->update([
+            'status' => ManufacturedCasket::STATUS_CARPENTED,
+            'created_by' => $employee->id,
+            'carpented' => now(),
+            'carpenter_image_path' => $imagePath,
+        ]);
+
         $casketRequest->load(['casket', 'manufacturedCasket']);
-
         $this->notifyPainters($mc->serial_num, $this->getCasketName($casketRequest->casket));
-
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
 
         return (new JobOrderResource($casketRequest))->response();
     }
 
-    public function acceptPaint(PaintRequest $request, CasketRequest $casketRequest): JsonResponse
+    // ✅ 3. ACCEPT PAINT (No image required)
+    public function acceptPaint(Request $request, CasketRequest $casketRequest): JsonResponse
     {
         /** @var User|null $user */
         $user = Auth::user();
@@ -161,17 +174,21 @@ class WorkerActionController extends ApiController
             return $this->unauthorized('This job is assigned to another painter.');
         }
 
-        $mc->update(['status' => ManufacturedCasket::STATUS_PAINTER_ACCEPTED, 'painter_accepted_at' => now(), 'painted_by' => $employee->id]);
+        $mc->update([
+            'status' => ManufacturedCasket::STATUS_PAINTER_ACCEPTED,
+            'painter_accepted_at' => now(),
+            'painted_by' => $employee->id,
+        ]);
+
         $casketRequest->load(['casket', 'manufacturedCasket']);
-
         $this->notifyUser($this->userFromEmployee($mc->carpenter), 'job_accepted', 'Your casket was accepted for painting', "{$mc->serial_num} was accepted by painter {$employee->f_name} {$employee->l_name}.", '/carpenter/history');
-
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
 
         return (new JobOrderResource($casketRequest))->response();
     }
 
-    public function paint(PaintRequest $request, CasketRequest $casketRequest): JsonResponse
+    // ✅ 4. MARK AS PAINTED (Image required)
+    public function paint(Request $request, CasketRequest $casketRequest): JsonResponse
     {
         /** @var User|null $user */
         $user = Auth::user();
@@ -192,17 +209,25 @@ class WorkerActionController extends ApiController
             return $this->badRequest('You must accept the job before marking it done.');
         }
 
-        $mc->update(['status' => ManufacturedCasket::STATUS_PAINTED, 'painted_by' => $employee->id, 'painted' => now()]);
+        $request->validate(['image' => 'required|image|mimes:jpeg,png,jpg,webp|max:10240']);
+        $imagePath = $request->file('image')->store('painter_proofs', 'public');
+
+        $mc->update([
+            'status' => ManufacturedCasket::STATUS_PAINTED,
+            'painted_by' => $employee->id,
+            'painted' => now(),
+            'painter_image_path' => $imagePath,
+        ]);
+
         $casketRequest->load(['casket', 'manufacturedCasket']);
-
         $this->notifyDesigners($mc->serial_num, $this->getCasketName($casketRequest->casket));
-
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
 
         return (new JobOrderResource($casketRequest))->response();
     }
 
-    public function acceptDesign(DesignRequest $request, CasketRequest $casketRequest): JsonResponse
+    // ✅ 5. ACCEPT DESIGN (No image required)
+    public function acceptDesign(Request $request, CasketRequest $casketRequest): JsonResponse
     {
         /** @var User|null $user */
         $user = Auth::user();
@@ -226,17 +251,21 @@ class WorkerActionController extends ApiController
             return $this->unauthorized('This job is assigned to another designer.');
         }
 
-        $mc->update(['status' => ManufacturedCasket::STATUS_DESIGNER_ACCEPTED, 'designer_accepted_at' => now(), 'designed_by' => $employee->id]);
+        $mc->update([
+            'status' => ManufacturedCasket::STATUS_DESIGNER_ACCEPTED,
+            'designer_accepted_at' => now(),
+            'designed_by' => $employee->id,
+        ]);
+
         $casketRequest->load(['casket', 'manufacturedCasket']);
-
         $this->notifyUser($this->userFromEmployee($mc->painter), 'job_accepted', 'Your casket was accepted for design', "{$mc->serial_num} was accepted by designer {$employee->f_name} {$employee->l_name}.", '/painter/history');
-
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
 
         return (new JobOrderResource($casketRequest))->response();
     }
 
-    public function design(DesignRequest $request, CasketRequest $casketRequest): JsonResponse
+    // ✅ 6. MARK AS DESIGNED (Image required & Stock Update)
+    public function design(Request $request, CasketRequest $casketRequest): JsonResponse
     {
         /** @var User|null $user */
         $user = Auth::user();
@@ -257,7 +286,15 @@ class WorkerActionController extends ApiController
             return $this->badRequest('You must accept the job before marking it done.');
         }
 
-        $mc->update(['status' => ManufacturedCasket::STATUS_DONE, 'designed_by' => $employee->id, 'designed' => now()]);
+        $request->validate(['image' => 'required|image|mimes:jpeg,png,jpg,webp|max:10240']);
+        $imagePath = $request->file('image')->store('designer_proofs', 'public');
+
+        $mc->update([
+            'status' => ManufacturedCasket::STATUS_DONE,
+            'designed_by' => $employee->id,
+            'designed' => now(),
+            'designer_image_path' => $imagePath,
+        ]);
 
         $casket = $casketRequest->casket;
         if ($casket) {
@@ -265,7 +302,8 @@ class WorkerActionController extends ApiController
                 casket: $casket,
                 stockChange: 1,
                 logType: CasketInventoryLogType::Adjustment,
-                note: "Manufactured Casket Completed - SN: {$mc->serial_num}"
+                note: "Manufactured Casket Completed - SN: {$mc->serial_num}",
+                imagePath: $imagePath
             );
         }
 
@@ -278,7 +316,6 @@ class WorkerActionController extends ApiController
         }
 
         $this->notifyAdmins('Job order fully completed', "{$mc->serial_num} ({$casketName}) has completed the entire pipeline.", '/admin/manufacturing/job-orders');
-
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
 
         return (new JobOrderResource($casketRequest))->response();
