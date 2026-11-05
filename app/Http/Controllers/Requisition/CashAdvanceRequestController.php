@@ -18,8 +18,9 @@ use Throwable;
  * Cash advance requests.
  *
  * An employee may request a cash advance before spending, while a
- * reimbursement covers money already spent. The approval, return, release,
- * signature and completion steps are shared with the other cash requests.
+ * reimbursement covers money already spent. The approval, return and release
+ * steps are shared with the other cash requests; every advance is released in
+ * cash, so no payment method or reference number is stored.
  *
  * Processed by the admin and HR personnel.
  */
@@ -69,15 +70,14 @@ class CashAdvanceRequestController extends CashRequestController
     /**
      * The request fields tracked in the history trail.
      *
-     * Cash advances intentionally omit purpose, category and supporting
-     * documents — those are confidential for this request type.
+     * Cash advances intentionally omit purpose, category, supporting documents
+     * and the payment method (always cash) for this request type.
      */
     protected function historyFields(): array
     {
         return [
             'advance_amount' => ['label' => 'Advance amount', 'format' => 'money'],
             'required_date' => ['label' => 'Required date', 'format' => 'date'],
-            'payment_method' => ['label' => 'Payment method', 'format' => 'payment_method'],
             'remarks' => ['label' => 'Remarks', 'format' => 'text'],
         ];
     }
@@ -99,7 +99,6 @@ class CashAdvanceRequestController extends CashRequestController
                     'employee_id' => $employee->id,
                     'advance_amount' => $data['advance_amount'],
                     'required_date' => $data['required_date'],
-                    'payment_method' => $data['payment_method'],
                     'status' => 'pending',
                     'remarks' => $data['remarks'] ?? null,
                 ]);
@@ -155,7 +154,6 @@ class CashAdvanceRequestController extends CashRequestController
                 $values = [
                     'advance_amount' => $data['advance_amount'] ?? $advance->advance_amount,
                     'required_date' => $data['required_date'] ?? $advance->required_date,
-                    'payment_method' => $data['payment_method'] ?? $advance->payment_method,
                     'remarks' => $data['remarks'] ?? $advance->remarks,
                 ];
 
@@ -196,8 +194,6 @@ class CashAdvanceRequestController extends CashRequestController
                     'payment_status' => 'ongoing',
                     'actual_released_amount' => $data['actual_released_amount'],
                     'released_at' => $data['released_at'],
-                    'actual_payment_method' => $data['actual_payment_method'],
-                    'reference_number' => $data['reference_number'] ?? null,
                     'form_generated_at' => now(),
                     'form_generated_by' => $this->currentEmployee()?->id,
                     'completed_at' => now(),

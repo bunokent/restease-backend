@@ -29,7 +29,6 @@ return new class extends Migration
             $table->foreignUuid('reviewed_by')->nullable()->constrained('employees')->nullOnDelete();
             $table->decimal('advance_amount', 15, 2);
             $table->date('required_date');
-            $table->string('payment_method');
 
             $table->enum('status', [
                 'pending',
@@ -51,8 +50,6 @@ return new class extends Migration
 
             $table->decimal('actual_released_amount', 15, 2)->nullable();
             $table->date('released_at')->nullable();
-            $table->string('actual_payment_method')->nullable();
-            $table->string('reference_number')->nullable();
 
             $table->timestamp('form_generated_at')->nullable();
             $table->foreignUuid('form_generated_by')->nullable()
