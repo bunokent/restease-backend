@@ -28,9 +28,10 @@ return new class extends Migration
             // Payment terms: 'on_purchase' (Pay on Purchase) or 'credit'
             $table->string('payment_terms')->nullable();
             $table->decimal('remaining_balance', 15, 2)->default(0);
+            // Order lifecycle: pending -> approved -> completed (declined when
+            // rejected). An approved order is payable; the amount payable is
+            // driven by what has actually been delivered, not by the status.
             $table->string('status')->default('pending');
-            // Payment lifecycle: null until received, then pending -> ongoing -> paid.
-            $table->string('payment_status')->nullable();
             $table->timestamp('approved_at')->nullable();
             $table->timestamp('completed_at')->nullable();
             $table->text('remarks')->nullable();

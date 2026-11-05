@@ -3,6 +3,8 @@
 use App\Enums\RoleName;
 use App\Http\Controllers\Purchasing\CashReturnController;
 use App\Http\Controllers\Purchasing\DeliveryController;
+use App\Http\Controllers\Purchasing\InvoiceController;
+use App\Http\Controllers\Purchasing\InvoicePaymentController;
 use App\Http\Controllers\Purchasing\PaymentBatchController;
 use App\Http\Controllers\Purchasing\PaymentPurchaseController;
 use App\Http\Controllers\Purchasing\POCreationController;
@@ -52,7 +54,9 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::post('/{id}/approve', [PurchaseOrderController::class, 'approve']);
     Route::post('/{id}/decline', [PurchaseOrderController::class, 'decline']);
     Route::post('/{id}/mark-complete', [PurchaseOrderController::class, 'markAsCompleted']);
-    Route::post('/{id}/items/{itemId}/cancel-remaining', [PurchaseOrderController::class, 'cancelRemaining']);
+    // Closing a line short is the custodian's call; admins only review.
+    Route::post('/{id}/items/{itemId}/cancel-remaining', [PurchaseOrderController::class, 'cancelRemaining'])
+        ->middleware('role:'.RoleName::PropertyCustodian->value);
     Route::post('/{id}/disbursements', [PurchaseOrderController::class, 'storeDisbursement']);
     Route::get('/{id}/receipt', [PurchaseOrderController::class, 'viewReceipt']);
     Route::get('/{id}/pdf', [PurchaseOrderController::class, 'downloadPdf']);
@@ -96,12 +100,36 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('payment-batches')->group(function () {
     Route::get('/', [PaymentBatchController::class, 'index']);
-    Route::post('/create', [PaymentBatchController::class, 'create']);
+    // Batches are raised by the custodian only; admins just review them.
+    Route::post('/create', [PaymentBatchController::class, 'create'])
+        ->middleware('role:'.RoleName::PropertyCustodian->value);
     Route::get('/unbatched', [PaymentBatchController::class, 'unbatched']);
     Route::get('/{id}', [PaymentBatchController::class, 'show']);
     Route::patch('/{id}', [PaymentBatchController::class, 'update']);
     Route::post('/{id}/mark-closed', [PaymentBatchController::class, 'markAsClosed']);
-    Route::post('/{id}/record-payment', [PaymentPurchaseController::class, 'storeForBatch']);
+    // Recording a payment and settling a batch are the administrator's call.
+    Route::post('/{id}/mark-paid', [PaymentBatchController::class, 'markAsPaid'])
+        ->middleware('role:'.RoleName::Admin->value);
+    Route::post('/{id}/record-payment', [PaymentPurchaseController::class, 'storeForBatch'])
+        ->middleware('role:'.RoleName::Admin->value);
+});
+
+/**
+ * ★─────── Credit invoices (Property Custodian & Admin) ───────★
+ *
+ * Credit purchases are billed per delivery: each credit delivery gets an
+ * invoice the custodian records, and those invoices are grouped into supplier
+ * payment batches.
+ */
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('credit')->group(function () {
+    Route::get('/deliveries', [InvoiceController::class, 'creditDeliveries']);
+    Route::get('/deliveries/{deliveryId}/invoice-form', [InvoiceController::class, 'form']);
+    Route::post('/deliveries/{deliveryId}/invoice', [InvoiceController::class, 'store']);
+    Route::get('/invoices/{id}', [InvoiceController::class, 'show']);
+    Route::patch('/invoices/{id}', [InvoiceController::class, 'update']);
+
+    // Invoice payments with receipt number and file upload
+    Route::post('/invoices/{invoiceId}/payments', [InvoicePaymentController::class, 'store']);
 });
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->group(function () {

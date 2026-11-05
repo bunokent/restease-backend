@@ -110,7 +110,9 @@ class PurchaseOrderController extends ApiController
             'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
             'paymentPurchases.recordedBy',
             'paymentPurchases.lines.purchaseItem.itemDetail.item',
-            'paymentBatch',
+            'invoices' => fn ($query) => $query->orderByDesc('created_at'),
+            'invoices.delivery',
+            'invoices.paymentBatch',
             'updates.editedBy',
             'supplier'])->find($id);
 
@@ -553,8 +555,8 @@ class PurchaseOrderController extends ApiController
                     'status' => 'approved',
                     'approved_at' => now(),
                     'remarks' => $data['remarks'] ?? null,
-                    // Approval opens the order for payment.
-                    'payment_status' => $purchaseOrder->payment_status ?? 'pending',
+                    // Approval opens the order for payment; what can actually be
+                    // paid is still capped by the recorded deliveries.
                     'remaining_balance' => max(0, (float) $purchaseOrder->total - $alreadyPaid),
                 ]);
 
@@ -644,6 +646,7 @@ class PurchaseOrderController extends ApiController
 
         try {
             DB::transaction(function () use (
+                $purchaseOrder,
                 $purchaseItem,
                 $requestItems,
                 $attributions,
@@ -678,6 +681,35 @@ class PurchaseOrderController extends ApiController
 
                 $purchaseItem->update(['fulfillment_status' => $fulfillment]);
 
+                // A line no longer expects a delivery once it has been settled:
+                // either it was received in full (`complete`) or the shortfall
+                // was closed here (`cancelled_remaining`). Lines still sitting at
+                // `approved`/`partially_delivered` without a fulfillment status
+                // may yet receive stock, so the order stays open for them.
+                $nothingLeftToDeliver = $purchaseOrder->purchaseItems->every(function ($item) {
+                    if (in_array($item->fulfillment_status, ['complete', 'cancelled_remaining'], true)) {
+                        return true;
+                    }
+
+                    // Fully-delivered lines that predate fulfillment tracking.
+                    return in_array($item->status, ['delivered', 'completed'], true);
+                });
+
+                // Nothing more is expected, so settle the order. Stock was already
+                // added as each delivery was recorded, so we do not touch inventory
+                // here - doing so would double count the received units.
+
+                if ($nothingLeftToDeliver && in_array($purchaseOrder->status, ['approved', 'partially_delivered'], true)) {
+                    $alreadyPaid = (float) $purchaseOrder->paymentPurchases()->sum('amount_paid');
+                    $initialRemaining = max(0, (float) $purchaseOrder->total - $alreadyPaid);
+
+                    $purchaseOrder->update([
+                        'status' => 'completed',
+                        'completed_at' => now(),
+                        'remaining_balance' => $initialRemaining,
+                    ]);
+                }
+
                 Request::with('requestItems')
                     ->whereIn('id', $affectedRequestIds->filter()->unique()->values())
                     ->get()
@@ -698,7 +730,12 @@ class PurchaseOrderController extends ApiController
             'purchaseItems.itemDetail.item',
         ]);
 
-        return $this->ok('Purchase item closed.', $purchaseOrder);
+        $message = 'Purchase item closed.';
+        if ($purchaseOrder->status === 'completed') {
+            $message = 'Purchase item closed and purchase order marked as completed.';
+        }
+
+        return $this->ok($message, $purchaseOrder);
     }
 
     public function markAsCompleted(string $id, MarkPOAsCompleteRequest $request): JsonResponse
@@ -767,9 +804,6 @@ class PurchaseOrderController extends ApiController
                     'status' => 'completed',
                     'completed_at' => now(),
                     'remaining_balance' => $initialRemaining,
-                    // Received orders enter the payment queue; they are only
-                    // settled through payments, never by the PO status itself.
-                    'payment_status' => $purchaseOrder->payment_status ?? 'pending',
                 ]);
             });
         } catch (Throwable $e) {

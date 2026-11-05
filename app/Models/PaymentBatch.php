@@ -19,6 +19,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'remaining_balance',
     'status',
     'paid_at',
+    // Late-interest terms for the batch.
+    'due_date',
+    'late_rate_percent',
+    'late_interest_date',
+    'late_interest_amount',
+    'late_interest_applied_at',
     'created_at',
 ])]
 #[WithoutTimestamps]
@@ -26,41 +32,22 @@ class PaymentBatch extends Model
 {
     use HasUuids;
 
-    /**
-     * The physical table still uses the legacy "payment_cycles" name.
-     */
-    protected $table = 'payment_cycles';
-
-    /**
-     * The stored column is "cycle_code"; expose it as "code".
-     */
-    protected $hidden = ['cycle_code'];
-
-    protected $appends = ['code'];
-
-    public function getCodeAttribute(): ?string
-    {
-        return $this->attributes['cycle_code'] ?? null;
-    }
-
-    public function setCodeAttribute(?string $value): void
-    {
-        $this->attributes['cycle_code'] = $value;
-    }
-
     public function supplier(): BelongsTo
     {
         return $this->belongsTo(Supplier::class);
     }
 
-    public function purchaseOrders(): HasMany
+    /**
+     * The credit invoices grouped into this batch.
+     */
+    public function invoices(): HasMany
     {
-        return $this->hasMany(PurchaseOrder::class, 'payment_cycle_id');
+        return $this->hasMany(Invoice::class, 'payment_batch_id');
     }
 
     public function paymentPurchases(): HasMany
     {
-        return $this->hasMany(PaymentPurchase::class, 'payment_cycle_id');
+        return $this->hasMany(PaymentPurchase::class, 'payment_batch_id');
     }
 
     protected function casts(): array
@@ -70,6 +57,11 @@ class PaymentBatch extends Model
             'end_date' => 'date:Y-m-d',
             'total' => 'decimal:2',
             'remaining_balance' => 'decimal:2',
+            'due_date' => 'date:Y-m-d',
+            'late_rate_percent' => 'decimal:2',
+            'late_interest_date' => 'date:Y-m-d',
+            'late_interest_amount' => 'decimal:2',
+            'late_interest_applied_at' => 'datetime',
             'paid_at' => 'datetime',
             'created_at' => 'datetime',
         ];

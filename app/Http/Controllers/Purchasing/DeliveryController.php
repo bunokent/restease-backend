@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Purchasing;
 
-use App\Actions\RecomputeCreditOrderTotals;
 use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
 use App\Enums\CasketInventoryLogType;
@@ -17,7 +16,6 @@ use App\Http\Requests\Purchasing\UpdateDeliveryRequest;
 use App\Http\Requests\Purchasing\UpdateReturnDeliveryRequest;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
-use App\Models\PaymentBatch;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnItem;
 use App\Models\ReturnSlip;
@@ -249,10 +247,6 @@ class DeliveryController extends ApiController
                         'status' => 'completed',
                         'completed_at' => $purchaseOrder->completed_at ?? now(),
                     ]);
-
-                    // A completed credit order may belong to an open payment
-                    // batch whose cutoff has not yet passed.
-                    $this->attachOrderToOpenBatch($purchaseOrder, $data['delivered_at']);
                 }
 
                 return $delivery->load([
@@ -780,49 +774,6 @@ class DeliveryController extends ApiController
                 'Something went wrong while updating the replacement delivery.'
             );
         }
-    }
-
-    /**
-     * Attach a completed credit order to an open payment batch whose cutoff
-     * window (start date .. end date + cutoff time) still covers the delivery,
-     * then refresh the batch totals.
-     */
-    private function attachOrderToOpenBatch(PurchaseOrder $purchaseOrder, ?string $deliveredAt): void
-    {
-        if ($purchaseOrder->payment_terms !== 'credit' || $purchaseOrder->payment_cycle_id !== null) {
-            return;
-        }
-
-        $moment = $deliveredAt ? Carbon::parse($deliveredAt) : now();
-
-        $batch = PaymentBatch::where('supplier_id', $purchaseOrder->supplier_id)
-            ->where('status', 'open')
-            ->get()
-            ->first(function (PaymentBatch $batch) use ($moment) {
-                $start = $batch->start_date->copy()->startOfDay();
-                $cutoff = Carbon::parse(
-                    $batch->end_date->toDateString().' '.($batch->cutoff_time ?: '23:59:59')
-                );
-
-                return $moment->betweenIncluded($start, $cutoff);
-            });
-
-        if (! $batch) {
-            return;
-        }
-
-        $purchaseOrder->update(['payment_cycle_id' => $batch->id]);
-
-        // Bill the order from what was actually received, then refresh the
-        // batch totals so the roll-up stays accurate.
-        app(RecomputeCreditOrderTotals::class)->execute($purchaseOrder);
-
-        $attached = PurchaseOrder::where('payment_cycle_id', $batch->id)->get();
-
-        $batch->update([
-            'total' => $attached->sum('total'),
-            'remaining_balance' => $attached->sum('remaining_balance'),
-        ]);
     }
 
     /**
