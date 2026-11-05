@@ -73,17 +73,21 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
 });
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('deliveries')->group(function () {
+    // Mutations belong to the property custodian only; admins get view-only access.
+    $pcOnly = 'role:'.RoleName::PropertyCustodian->value;
+
     Route::get('/', [DeliveryController::class, 'index']);
     Route::get('/get-ids', [DeliveryController::class, 'getDeliveriesId']);
     Route::get('/pending-returns-count', [DeliveryController::class, 'getPendingDeliveryReturnsCount']);
-    Route::get('/create', [DeliveryController::class, 'createIndex']);
-    Route::post('/create', [DeliveryController::class, 'create']);
-    Route::post('/return/create', [DeliveryController::class, 'createReturnDelivery']);
-    Route::patch('/{id}', [DeliveryController::class, 'update']);
-    Route::patch('/{id}/return/update', [DeliveryController::class, 'updateReturnDelivery']);
+    // Static routes must be declared before the `/{id}` wildcard.
+    Route::get('/create', [DeliveryController::class, 'createIndex'])->middleware($pcOnly);
+    Route::post('/create', [DeliveryController::class, 'create'])->middleware($pcOnly);
+    Route::post('/return/create', [DeliveryController::class, 'createReturnDelivery'])->middleware($pcOnly);
+    Route::patch('/{id}', [DeliveryController::class, 'update'])->middleware($pcOnly);
+    Route::patch('/{id}/return/update', [DeliveryController::class, 'updateReturnDelivery'])->middleware($pcOnly);
     Route::get('/{id}', [DeliveryController::class, 'show']);
-    Route::get('/{id}/update', [DeliveryController::class, 'updateIndex']);
-    Route::get('/{id}/return/update', [DeliveryController::class, 'updateReturnDeliveryIndex']);
+    Route::get('/{id}/update', [DeliveryController::class, 'updateIndex'])->middleware($pcOnly);
+    Route::get('/{id}/return/update', [DeliveryController::class, 'updateReturnDeliveryIndex'])->middleware($pcOnly);
 });
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('return-slips')->group(function () {
