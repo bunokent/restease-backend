@@ -348,18 +348,20 @@ class AppServiceProvider extends ServiceProvider
 
         );
 
-                // ================================================================
+        // ================================================================
         // 10. TRANSPORT MODULE (Notify Riders when dispatched)
         // ================================================================
         
         \App\Models\Transport::created(function ($transport) {
             if (! $transport->rider_id) return;
 
-            $rider = \App\Models\Employee::find($transport->rider_id);
+            
+            $rider = Employee::find($transport->rider_id);
             $userId = $rider?->user_id;
             if (! $userId) return;
 
-            \App\Models\Notification::create([
+            
+            Notification::create([
                 'user_id' => $userId,
                 'type' => 'trip_assigned',
                 'title' => 'New Trip Assigned',
@@ -376,11 +378,13 @@ class AppServiceProvider extends ServiceProvider
         \App\Models\IntermentAssignment::created(function ($assignment) {
             if (! $assignment->driver_id) return;
 
-            $driver = \App\Models\Employee::find($assignment->driver_id);
+           
+            $driver = Employee::find($assignment->driver_id);
             $userId = $driver?->user_id;
             if (! $userId) return;
 
-            \App\Models\Notification::create([
+           
+            Notification::create([
                 'user_id' => $userId,
                 'type' => 'trip_assigned',
                 'title' => 'New Interment Assignment',
