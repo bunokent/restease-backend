@@ -18,7 +18,7 @@ class Casket extends Model
         'stock',
         'price',
         'is_purchasable',
-        'image_path', 
+        'image_path',
     ];
 
     // Only ONE casts method allowed
@@ -36,6 +36,7 @@ class Casket extends Model
     public function getNameAttribute(): string
     {
         $parts = array_filter([$this->color, $this->type]);
+
         return $parts ? implode(' ', $parts).' Casket' : 'Casket';
     }
 

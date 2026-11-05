@@ -9,6 +9,7 @@ use App\Models\CashReimbursementRequest;
 use App\Models\Client;
 use App\Models\Employee;
 use App\Models\FuneralCase;
+use App\Models\IntermentAssignment;
 use App\Models\JobFulfillment;
 use App\Models\JobRequest;
 use App\Models\Notification;
@@ -16,6 +17,7 @@ use App\Models\PurchaseOrder;
 use App\Models\Request;
 use App\Models\RequestItem;
 use App\Models\RequestItemUpdate;
+use App\Models\Transport;
 use App\Models\User;
 use App\Support\Notifications\CashDisbursementNotification;
 use App\Support\Notifications\PurchaseOrderNotification;
@@ -345,22 +347,23 @@ class AppServiceProvider extends ServiceProvider
         PurchaseOrder::updated(
             fn (PurchaseOrder $purchaseOrder) => $purchaseOrderNotifications->notifyUpdated($purchaseOrder)
 
-
         );
 
         // ================================================================
         // 10. TRANSPORT MODULE (Notify Riders when dispatched)
         // ================================================================
-        
-        \App\Models\Transport::created(function ($transport) {
-            if (! $transport->rider_id) return;
 
-            
+        Transport::created(function ($transport) {
+            if (! $transport->rider_id) {
+                return;
+            }
+
             $rider = Employee::find($transport->rider_id);
             $userId = $rider?->user_id;
-            if (! $userId) return;
+            if (! $userId) {
+                return;
+            }
 
-            
             Notification::create([
                 'user_id' => $userId,
                 'type' => 'trip_assigned',
@@ -374,21 +377,23 @@ class AppServiceProvider extends ServiceProvider
         // ================================================================
         // 11. INTERMENT ASSIGNMENTS (Notify Drivers when assigned)
         // ================================================================
-        
-        \App\Models\IntermentAssignment::created(function ($assignment) {
-            if (! $assignment->driver_id) return;
 
-           
+        IntermentAssignment::created(function ($assignment) {
+            if (! $assignment->driver_id) {
+                return;
+            }
+
             $driver = Employee::find($assignment->driver_id);
             $userId = $driver?->user_id;
-            if (! $userId) return;
+            if (! $userId) {
+                return;
+            }
 
-           
             Notification::create([
                 'user_id' => $userId,
                 'type' => 'trip_assigned',
                 'title' => 'New Interment Assignment',
-                'message' => "You have been assigned to deliver an interment to " . ($assignment->destination ?? 'the cemetery') . ".",
+                'message' => 'You have been assigned to deliver an interment to '.($assignment->destination ?? 'the cemetery').'.',
                 'link' => '/driver/interment-assignments',
                 'is_read' => false,
             ]);
