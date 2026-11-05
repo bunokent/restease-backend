@@ -7,15 +7,6 @@
 
         return collect([$employee->f_name, $employee->m_name, $employee->l_name])->filter()->implode(' ');
     };
-    $methodLabel = function ($value) {
-        return match ($value) {
-            'cash' => 'Cash',
-            'cheque' => 'Cheque',
-            'bank_transfer' => 'Bank Transfer',
-            'online' => 'Online Payment',
-            default => $value ?: '—',
-        };
-    };
     $statusLabel = match ($advance->status) {
         'completed', 'released' => 'Completed',
         'awaiting_release' => 'Awaiting Release',
@@ -92,8 +83,6 @@
                     <div class="card-title">Release Details</div>
                     <table class="row"><tr><td class="k">Released amount</td><td class="v amount">₱{{ $fmt($advance->actual_released_amount ?? $advance->advance_amount) }}</td></tr></table>
                     <table class="row"><tr><td class="k">Release date</td><td class="v">{{ optional($advance->released_at)->format('F j, Y') }}</td></tr></table>
-                    <table class="row"><tr><td class="k">Payment method</td><td class="v">{{ $methodLabel($advance->actual_payment_method ?? $advance->payment_method) }}</td></tr></table>
-                    <table class="row"><tr><td class="k">Reference no.</td><td class="v">{{ $advance->reference_number ?: '—' }}</td></tr></table>
                 </div>
             </td>
         </tr>

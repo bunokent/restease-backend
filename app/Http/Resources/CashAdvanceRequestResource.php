@@ -15,7 +15,6 @@ class CashAdvanceRequestResource extends JsonResource
             'employee_id' => $this->employee_id,
             'advance_amount' => (float) $this->advance_amount,
             'required_date' => optional($this->required_date)->toDateString(),
-            'payment_method' => $this->payment_method,
             'status' => $this->status,
             'reviewed_at' => $this->reviewed_at,
             'rejection_reason' => $this->rejection_reason,
@@ -25,8 +24,6 @@ class CashAdvanceRequestResource extends JsonResource
                 ? (float) $this->actual_released_amount
                 : null,
             'released_at' => optional($this->released_at)->toDateString(),
-            'actual_payment_method' => $this->actual_payment_method,
-            'reference_number' => $this->reference_number,
             'form_generated_at' => $this->form_generated_at,
             'completed_at' => $this->completed_at,
             'payment_status' => $this->payment_status,
