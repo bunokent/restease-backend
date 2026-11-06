@@ -30,6 +30,7 @@ class JobFulfillmentResource extends JsonResource
                 ];
             }),
             'service_provider' => $this->service_provider,
+            'provider_contact' => $this->provider_contact,
             'service_date' => optional($this->service_date)->toDateString(),
             'quantity' => (int) $this->quantity,
             'unit_price' => (float) $this->unit_price,

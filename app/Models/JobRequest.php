@@ -60,4 +60,13 @@ class JobRequest extends Model
     {
         return $this->hasOne(JobFulfillment::class)->with(['proofs', 'providerEmployee', 'createdBy', 'costAdjustedBy']);
     }
+
+    /**
+     * The funeral case this request is linked to, when one is attached — used
+     * by "Cremation" requests to process a specific case.
+     */
+    public function funeralCase(): HasOne
+    {
+        return $this->hasOne(FuneralCase::class, 'job_request_id');
+    }
 }

@@ -84,6 +84,21 @@ class FuneralCaseController extends ApiController
                 $query->where('status', $status);
             }
 
+            // Filter cases by the client package availed for them — used by
+            // the Cremation job request case picker.
+            if ($request->filled('service_package_id')) {
+                $packageId = $request->query('service_package_id');
+                $query->whereHas('clientPackage', function ($packageQuery) use ($packageId) {
+                    $packageQuery->where('service_package_id', $packageId);
+                });
+            }
+
+            // Only cases that can still take on a job request (the cremation
+            // picker lists ongoing cases without a linked request).
+            if ($request->boolean('without_job_request')) {
+                $query->whereNull('job_request_id');
+            }
+
             $query->orderByDesc('created_at');
 
             $cases = $query->paginate(10);

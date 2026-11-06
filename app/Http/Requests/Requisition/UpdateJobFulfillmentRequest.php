@@ -21,6 +21,7 @@ class UpdateJobFulfillmentRequest extends FormRequest
             'provider_type' => ['sometimes', Rule::in([JobFulfillment::PROVIDER_INTERNAL, JobFulfillment::PROVIDER_EXTERNAL])],
             'provider_employee_id' => ['nullable', 'required_if:provider_type,internal', 'uuid', 'exists:employees,id'],
             'service_provider' => ['nullable', 'required_if:provider_type,external', 'string', 'max:255'],
+            'provider_contact' => ['nullable', 'string', 'max:255'],
             'service_date' => ['nullable', 'date'],
             'quantity' => ['sometimes', 'integer', 'min:1'],
             'unit_price' => ['sometimes', 'numeric', 'min:0'],

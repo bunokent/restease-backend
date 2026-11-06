@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 #[Fillable([
     'job_request_id',
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'provider_type',
     'provider_employee_id',
     'service_provider',
+    'provider_contact',
     'service_date',
     'quantity',
     'unit_price',
@@ -90,6 +92,25 @@ class JobFulfillment extends Model
     }
 
     /**
+     * Sequential-looking, unique fulfillment number: FUL-2026-000123.
+     */
+    public static function generateFulfillmentNumber(): string
+    {
+        $prefix = 'FUL-'.now()->format('Y').'-';
+
+        $sequence = (int) self::query()
+            ->where('fulfillment_number', 'like', $prefix.'%')
+            ->count() + 1;
+
+        do {
+            $number = $prefix.Str::padLeft((string) $sequence, 6, '0');
+            $sequence++;
+        } while (self::where('fulfillment_number', $number)->exists());
+
+        return $number;
+    }
+
+    /**
      * Resolve the internal/external provider fields from a validated payload.
      * Internal providers point at an employee record; external ones store a
      * free-text name (company or individual).
@@ -102,6 +123,7 @@ class JobFulfillment extends Model
             $this->provider_type = self::PROVIDER_IN_HOUSE;
             $this->provider_employee_id = $data['provider_employee_id'] ?? null;
             $this->service_provider = null;
+            $this->provider_contact = null;
 
             return $this;
         }
@@ -111,6 +133,7 @@ class JobFulfillment extends Model
         }
         $this->provider_employee_id = null;
         $this->service_provider = $data['service_provider'] ?? $this->service_provider;
+        $this->provider_contact = $data['provider_contact'] ?? $this->provider_contact;
 
         return $this;
     }

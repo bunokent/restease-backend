@@ -21,6 +21,7 @@ class CreateJobFulfillmentRequest extends FormRequest
             'provider_type' => ['required', Rule::in([JobFulfillment::PROVIDER_IN_HOUSE, JobFulfillment::PROVIDER_THIRD_PARTY])],
             'provider_employee_id' => ['nullable', 'required_if:provider_type,internal', 'uuid', 'exists:employees,id'],
             'service_provider' => ['nullable', 'required_if:provider_type,external', 'string', 'max:255'],
+            'provider_contact' => ['nullable', 'string', 'max:255'],
             'service_date' => ['nullable', 'date'],
             // Quantity / unit price are optional: the admin records the final
             // cost directly. Quantity defaults to 1 when omitted.

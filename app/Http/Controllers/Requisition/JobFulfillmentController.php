@@ -22,7 +22,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -130,7 +129,7 @@ class JobFulfillmentController extends ApiController
                 // Quantity is optional now — the admin records the final cost
                 // directly, so default to a single unit when it's omitted.
                 $fulfillment->quantity = $data['quantity'] ?? 1;
-                $fulfillment->fulfillment_number = $this->generateFulfillmentNumber();
+                $fulfillment->fulfillment_number = JobFulfillment::generateFulfillmentNumber();
                 $fulfillment->applyProvider($data);
                 $fulfillment->status = JobFulfillment::STATUS_IN_PROGRESS;
                 $fulfillment->created_by = $employee?->id;
@@ -178,7 +177,7 @@ class JobFulfillmentController extends ApiController
 
         if (isset($data['provider_type'])) {
             $fulfillment->applyProvider($data);
-            unset($data['provider_employee_id'], $data['service_provider'], $data['provider_type']);
+            unset($data['provider_employee_id'], $data['service_provider'], $data['provider_contact'], $data['provider_type']);
         }
 
         $fulfillment->fill($data)->save();
@@ -328,24 +327,5 @@ class JobFulfillmentController extends ApiController
         }
 
         return false;
-    }
-
-    /**
-     * Sequential-looking, unique fulfillment number: FUL-2026-000123.
-     */
-    private function generateFulfillmentNumber(): string
-    {
-        $prefix = 'FUL-'.now()->format('Y').'-';
-
-        $sequence = (int) JobFulfillment::query()
-            ->where('fulfillment_number', 'like', $prefix.'%')
-            ->count() + 1;
-
-        do {
-            $number = $prefix.Str::padLeft((string) $sequence, 6, '0');
-            $sequence++;
-        } while (JobFulfillment::where('fulfillment_number', $number)->exists());
-
-        return $number;
     }
 }
