@@ -55,7 +55,7 @@ class Delivery extends Model
         return $this->hasMany(DeliveryItem::class);
     }
 
-    /** The invoice raised for this delivery (credit orders). */
+    /** The invoice raised for this delivery (net_15 orders). */
     public function invoice(): HasOne
     {
         return $this->hasOne(Invoice::class);

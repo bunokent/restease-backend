@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Purchasing;
 
 use App\Actions\RecomputePaymentBatchTotals;
-use App\Actions\RecomputePurchaseOrderCreditTotals;
+use App\Actions\RecomputePurchaseOrderNetTotals;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\RecordPurchaseOrderPaymentRequest;
 use App\Http\Requests\Purchasing\RecordPurchasePaymentRequest;
@@ -554,7 +554,7 @@ class PaymentPurchaseController extends ApiController
     /**
      * Distribute a recorded batch payment across the batch's invoices, oldest
      * first, keeping each invoice's balance, status and paid date in step, then
-     * refresh the affected purchase orders' credit totals.
+     * refresh the affected purchase orders' net_15 totals.
      */
     private function applyPaymentToInvoices(PaymentBatch $batch, float $amount): void
     {
@@ -596,7 +596,7 @@ class PaymentPurchaseController extends ApiController
         }
 
         // Keep the parent purchase orders' billed totals in step.
-        $recompute = app(RecomputePurchaseOrderCreditTotals::class);
+        $recompute = app(RecomputePurchaseOrderNetTotals::class);
 
         PurchaseOrder::whereIn('id', $affectedOrders->filter()->unique()->values())
             ->get()

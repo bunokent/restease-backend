@@ -14,7 +14,7 @@ return new class extends Migration
     {
         Schema::table('payment_purchase', function (Blueprint $table) {
             // A payment now belongs to either a purchase order (pay on purchase)
-            // or a payment batch (credit invoices).
+            // or a payment batch (net_15 invoices).
             $table->uuid('purchase_order_id')->nullable()->change();
             $table->foreignUuid('payment_batch_id')
                 ->nullable()

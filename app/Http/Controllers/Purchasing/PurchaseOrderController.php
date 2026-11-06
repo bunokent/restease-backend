@@ -1229,7 +1229,7 @@ class PurchaseOrderController extends ApiController
             },
             'payment_terms' => match ((string) $value) {
                 'on_purchase' => 'Pay on Purchase',
-                'credit' => 'Credit',
+                'net_15' => 'Net 15',
                 default => (string) $value,
             },
             default => (string) $value,

@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Purchasing;
 
 use App\Actions\RecomputePaymentBatchTotals;
-use App\Actions\RecomputePurchaseOrderCreditTotals;
+use App\Actions\RecomputePurchaseOrderNetTotals;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\RecordInvoicePaymentRequest;
 use App\Models\Invoice;
@@ -20,7 +20,7 @@ use Throwable;
 class InvoicePaymentController extends ApiController
 {
     /**
-     * Record a payment against a credit invoice.
+     * Record a payment against a net_15 invoice.
      */
     public function store(RecordInvoicePaymentRequest $request, string $invoiceId): JsonResponse
     {
@@ -90,7 +90,7 @@ class InvoicePaymentController extends ApiController
 
                 // Recompute purchase order totals
                 if ($invoice->purchaseOrder) {
-                    app(RecomputePurchaseOrderCreditTotals::class)->execute($invoice->purchaseOrder);
+                    app(RecomputePurchaseOrderNetTotals::class)->execute($invoice->purchaseOrder);
                 }
             });
 

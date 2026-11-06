@@ -133,7 +133,7 @@ class PaymentBatchController extends ApiController
                     'created_at' => now(),
                 ]);
 
-                // Pull in matching credit invoices and roll up the totals.
+                // Pull in matching net_15 invoices and roll up the totals.
                 $this->syncInvoices($batch);
 
                 return $batch;
@@ -206,7 +206,7 @@ class PaymentBatchController extends ApiController
             DB::transaction(function () use ($batch, $attributes) {
                 $batch->update($attributes);
 
-                // Re-evaluate which credit invoices fall within the new window.
+                // Re-evaluate which net_15 invoices fall within the new window.
                 $this->syncInvoices($batch);
             });
 
@@ -263,7 +263,7 @@ class PaymentBatchController extends ApiController
     }
 
     /**
-     * Attach unassigned credit invoices that were issued within the batch
+     * Attach unassigned net_15 invoices that were issued within the batch
      * window, detach those that no longer match, then recompute the totals.
      *
      * The supplier is resolved through the purchase order instead of being

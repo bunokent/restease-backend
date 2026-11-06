@@ -38,7 +38,7 @@ class PaymentBatch extends Model
     }
 
     /**
-     * The credit invoices grouped into this batch.
+     * The net_15 invoices grouped into this batch.
      */
     public function invoices(): HasMany
     {

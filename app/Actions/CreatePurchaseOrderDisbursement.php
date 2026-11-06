@@ -33,7 +33,7 @@ class CreatePurchaseOrderDisbursement
             return null;
         }
 
-        // Credit purchases are settled through payment batches, not cash.
+        // Net 15 purchases are settled through payment batches, not cash.
         if (($purchaseOrder->payment_terms ?? null) !== 'on_purchase') {
             return null;
         }

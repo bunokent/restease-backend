@@ -25,7 +25,7 @@ return new class extends Migration
             $table->decimal('tax_amount', 15, 2);
             $table->decimal('shipping_charge', 15, 2)->default(0);
             $table->string('payment_method');
-            // Payment terms: 'on_purchase' (Pay on Purchase) or 'credit'
+            // Payment terms: 'on_purchase' (Pay on Purchase) or 'net_15' (Net 15)
             $table->string('payment_terms')->nullable();
             $table->decimal('remaining_balance', 15, 2)->default(0);
             // Order lifecycle: pending -> approved -> completed (declined when

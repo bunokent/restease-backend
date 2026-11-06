@@ -18,7 +18,7 @@ class DatabaseSeeder extends Seeder
         $this->call(EmployeeSeeder::class);
         $this->call(ItemSeeder::class);
         $this->call(SupplierSeeder::class);
-        // Completed, admin-approved, custodian-prepared credit orders with
+        // Completed, admin-approved, custodian-prepared net_15 orders with
         // October deliveries and invoices.
         $this->call(PurchaseOrderSeeder::class);
         $this->call(RequestSeeder::class);

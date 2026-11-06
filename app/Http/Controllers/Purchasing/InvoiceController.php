@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Purchasing;
 
 use App\Actions\RecomputePaymentBatchTotals;
-use App\Actions\RecomputePurchaseOrderCreditTotals;
+use App\Actions\RecomputePurchaseOrderNetTotals;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\RecordInvoiceRequest;
 use App\Http\Requests\Purchasing\UpdateInvoiceRequest;
@@ -24,11 +24,11 @@ use Throwable;
 class InvoiceController extends ApiController
 {
     /**
-     * The credit deliveries the property custodian invoices. Each delivery
+     * The net_15 deliveries the property custodian invoices. Each delivery
      * carries its invoice (if one has been recorded) so the tab can show a
      * View / Record Invoice action per row.
      */
-    public function creditDeliveries(HttpRequest $request): JsonResponse
+    public function netDeliveries(HttpRequest $request): JsonResponse
     {
         $search = $request->query('search', '');
         $filter = $request->query('filter', 'all');
@@ -39,7 +39,7 @@ class InvoiceController extends ApiController
             'invoice',
         ])
             ->where('type', 'inbound')
-            ->whereHas('purchaseOrder', fn ($builder) => $builder->where('payment_terms', 'credit'));
+            ->whereHas('purchaseOrder', fn ($builder) => $builder->where('payment_terms', 'net_15'));
 
         if (! empty($search)) {
             $term = strtolower($search);
@@ -59,7 +59,7 @@ class InvoiceController extends ApiController
 
         $statsScoped = fn () => Delivery::query()
             ->where('type', 'inbound')
-            ->whereHas('purchaseOrder', fn ($builder) => $builder->where('payment_terms', 'credit'));
+            ->whereHas('purchaseOrder', fn ($builder) => $builder->where('payment_terms', 'net_15'));
 
         $stats = [
             'total' => $statsScoped()->count(),
@@ -68,7 +68,7 @@ class InvoiceController extends ApiController
             'invoiced_amount' => (float) Invoice::query()->sum('total'),
         ];
 
-        return $this->ok('Credit deliveries fetched successfully.', [
+        return $this->ok('Net 15 deliveries fetched successfully.', [
             ...$deliveries->toArray(),
             'stats' => $stats,
         ]);
@@ -169,8 +169,8 @@ class InvoiceController extends ApiController
 
         $purchaseOrder = $delivery->purchaseOrder;
 
-        if (! $purchaseOrder || $purchaseOrder->payment_terms !== 'credit') {
-            return $this->badRequest('Invoices can only be recorded for credit deliveries.');
+        if (! $purchaseOrder || $purchaseOrder->payment_terms !== 'net_15') {
+            return $this->badRequest('Invoices can only be recorded for net_15 deliveries.');
         }
 
         $subTotal = round((float) $delivery->deliveryItems->sum(
@@ -232,7 +232,7 @@ class InvoiceController extends ApiController
                     app(RecomputePaymentBatchTotals::class)->execute($batch);
                 }
 
-                app(RecomputePurchaseOrderCreditTotals::class)->execute($purchaseOrder);
+                app(RecomputePurchaseOrderNetTotals::class)->execute($purchaseOrder);
 
                 InvoiceUpdate::record(
                     $invoice,
@@ -417,7 +417,7 @@ class InvoiceController extends ApiController
                 }
 
                 if ($invoice->purchaseOrder) {
-                    app(RecomputePurchaseOrderCreditTotals::class)->execute($invoice->purchaseOrder);
+                    app(RecomputePurchaseOrderNetTotals::class)->execute($invoice->purchaseOrder);
                 }
             });
         } catch (Throwable $e) {

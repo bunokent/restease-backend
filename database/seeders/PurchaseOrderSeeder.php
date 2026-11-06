@@ -2,7 +2,7 @@
 
 namespace Database\Seeders;
 
-use App\Actions\RecomputePurchaseOrderCreditTotals;
+use App\Actions\RecomputePurchaseOrderNetTotals;
 use App\Actions\UpdateStock;
 use App\Enums\ItemInventoryLogType;
 use App\Models\Delivery;
@@ -19,11 +19,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Seeds completed credit purchase orders that were prepared by the property
+ * Seeds completed net_15 purchase orders that were prepared by the property
  * custodian and approved by an administrator.
  *
  * Each order is fully delivered through a run of inbound deliveries spread
- * across October 1–31, and every delivery raises its matching credit invoice.
+ * across October 1–31, and every delivery raises its matching invoice.
  * The invoices are left unbatched so they can be grouped into a payment batch
  * by hand, and their quantities are split unevenly so each invoice carries a
  * different amount.
@@ -104,13 +104,13 @@ class PurchaseOrderSeeder extends Seeder
             'tax_amount' => 0,
             'shipping_charge' => 0,
             'payment_method' => 'bank_transfer',
-            'payment_terms' => 'credit',
+            'payment_terms' => 'net_15',
             'remaining_balance' => 0,
             'status' => 'completed',
             'approved_at' => $october->copy()->subDays(3),
             'completed_at' => $october->copy()->endOfMonth(),
             'needed_at' => $october->copy()->addDays(2)->toDateString(),
-            'remarks' => 'Seeded completed credit purchase order.',
+            'remarks' => 'Seeded completed net_15 purchase order.',
             'created_at' => $october->copy()->subDays(5),
         ]);
 
@@ -215,11 +215,11 @@ class PurchaseOrderSeeder extends Seeder
             $invoices++;
         }
 
-        app(RecomputePurchaseOrderCreditTotals::class)->execute($purchaseOrder);
+        app(RecomputePurchaseOrderNetTotals::class)->execute($purchaseOrder);
 
         $this->command->info(
             "Seeded PO {$purchaseOrder->po_number} ({$supplier->name}) with "
-            .$invoices.' credit deliveries.'
+            .$invoices.' net_15 deliveries.'
         );
     }
 

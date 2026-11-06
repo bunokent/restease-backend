@@ -30,7 +30,7 @@ class BulkCreatePORequest extends FormRequest
             'purchase_orders.*.tax_percentage' => ['required', 'numeric', 'min:0', 'max:100'],
             'purchase_orders.*.tax_amount' => ['required', 'numeric', 'min:0'],
             'purchase_orders.*.payment_method' => ['required', 'in:cash,cheque'],
-            'purchase_orders.*.payment_terms' => ['required', 'in:on_purchase,credit'],
+            'purchase_orders.*.payment_terms' => ['required', 'in:on_purchase,net_15'],
             'purchase_orders.*.needed_at' => ['nullable', 'date', 'date_format:Y-m-d'],
             'purchase_orders.*.shipping_charge' => ['nullable', 'numeric', 'min:0'],
 
@@ -46,5 +46,23 @@ class BulkCreatePORequest extends FormRequest
             'rejected_items.*.request_item_id' => ['required', 'exists:request_items,id'],
             'rejected_items.*.reason' => ['required', 'string', 'max:500'],
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($v) {
+            foreach ((array) $this->input('purchase_orders', []) as $index => $po) {
+                if (! is_array($po)) {
+                    continue;
+                }
+
+                if (($po['payment_terms'] ?? null) === 'on_purchase' && ($po['payment_method'] ?? null) !== 'cash') {
+                    $v->errors()->add(
+                        "purchase_orders.$index.payment_method",
+                        'Pay-on-purchase orders can only use cash as the payment method.'
+                    );
+                }
+            }
+        });
     }
 }

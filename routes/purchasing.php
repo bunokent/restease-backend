@@ -125,14 +125,14 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
 });
 
 /**
- * ★─────── Credit invoices (Property Custodian & Admin) ───────★
+ * ★─────── Net 15 invoices (Property Custodian & Admin) ───────★
  *
- * Credit purchases are billed per delivery: each credit delivery gets an
+ * Net 15 purchases are billed per delivery: each net_15 delivery gets an
  * invoice the custodian records, and those invoices are grouped into supplier
  * payment batches.
  */
-Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('credit')->group(function () {
-    Route::get('/deliveries', [InvoiceController::class, 'creditDeliveries']);
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('net-15')->group(function () {
+    Route::get('/deliveries', [InvoiceController::class, 'netDeliveries']);
     Route::get('/deliveries/{deliveryId}/invoice-form', [InvoiceController::class, 'form']);
     Route::post('/deliveries/{deliveryId}/invoice', [InvoiceController::class, 'store']);
     Route::get('/invoices/{id}', [InvoiceController::class, 'show']);

@@ -5,7 +5,7 @@ namespace App\Http\Requests\Purchasing;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * Records the invoice for a single credit delivery. The quantities and unit
+ * Records the invoice for a single net_15 delivery. The quantities and unit
  * costs are taken from the delivery itself — only the tax, shipping and the
  * uploaded copy of the invoice are supplied here.
  */
