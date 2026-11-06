@@ -51,6 +51,9 @@ Route::prefix('job-request')->group(function () {
         Route::patch('/{id}/reject', [JobRequestController::class, 'reject']);
         Route::patch('/{id}/verify', [JobRequestController::class, 'verify']);
         Route::patch('/{id}/return', [JobRequestController::class, 'returnForCorrection']);
+        // Requests created together with their fulfillment are closed with a
+        // single "Mark as Done" action.
+        Route::patch('/{id}/complete', [JobRequestController::class, 'complete']);
     });
 });
 

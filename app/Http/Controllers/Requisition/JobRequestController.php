@@ -10,6 +10,8 @@ use App\Http\Requests\Requisition\ReturnJobRequestRequest;
 use App\Http\Requests\Requisition\UpdateJobRequestRequest;
 use App\Http\Resources\JobRequestResource;
 use App\Models\Employee;
+use App\Models\FuneralCase;
+use App\Models\JobFulfillment;
 use App\Models\JobRequest;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -22,7 +24,18 @@ use Throwable;
 class JobRequestController extends ApiController
 {
     /** Relations always eager-loaded for the job request payload. */
-    private const RELATIONS = ['employee', 'reviewedBy', 'verifiedBy', 'jobFulfillment', 'jobFulfillment.proofs', 'jobFulfillment.providerEmployee'];
+    private const RELATIONS = [
+        'employee',
+        'reviewedBy',
+        'verifiedBy',
+        'jobFulfillment',
+        'jobFulfillment.proofs',
+        'jobFulfillment.providerEmployee',
+        // Cremation requests are linked to a case; other job types simply
+        // return `funeral_case: null`.
+        'funeralCase.deceasedProfile.client',
+        'funeralCase.clientPackage.servicePackage',
+    ];
 
     private function loadResource(JobRequest $jobRequest): JobRequest
     {
@@ -69,6 +82,9 @@ class JobRequestController extends ApiController
         try {
             $status = (string) $request->query('status', 'all');
             $search = trim((string) $request->query('search', ''));
+            // Used by the Cremation Records queue to list `job_type=Cremation`
+            // requests only. An empty value lists every job type.
+            $jobType = trim((string) $request->query('job_type', ''));
 
             $validStatuses = ['all', 'pending', 'approved', 'disapproved', 'cancelled', 'completed'];
             if (! in_array($status, $validStatuses, true)) {
@@ -76,6 +92,10 @@ class JobRequestController extends ApiController
             }
 
             $query = JobRequest::query()->with(self::RELATIONS);
+
+            if ($jobType !== '') {
+                $query->where('job_type', $jobType);
+            }
 
             if ($status !== 'all') {
                 $query->where('status', $status);
@@ -90,11 +110,31 @@ class JobRequestController extends ApiController
                         ->orWhereHas('employee', function (Builder $q) use ($like) {
                             $q->whereRaw('LOWER(f_name) LIKE ?', [$like])
                                 ->orWhereRaw('LOWER(l_name) LIKE ?', [$like]);
+                        })
+                        ->orWhereHas('funeralCase', function (Builder $case) use ($like) {
+                            $case->whereRaw('LOWER(case_number) LIKE ?', [$like])
+                                ->orWhereHas('deceasedProfile', function (Builder $profile) use ($like) {
+                                    $profile->whereRaw('LOWER(f_name) LIKE ?', [$like])
+                                        ->orWhereRaw('LOWER(l_name) LIKE ?', [$like]);
+                                });
                         });
                 });
             }
 
+            // "Date requested" range filters used by the cremation queue.
+            if ($request->filled('date_from')) {
+                $query->whereDate('created_at', '>=', (string) $request->query('date_from'));
+            }
+
+            if ($request->filled('date_to')) {
+                $query->whereDate('created_at', '<=', (string) $request->query('date_to'));
+            }
+
             $statsQuery = JobRequest::query();
+            if ($jobType !== '') {
+                $statsQuery->where('job_type', $jobType);
+            }
+
             $stats = [
                 'total' => (clone $statsQuery)->count(),
                 'pending' => (clone $statsQuery)->where('status', 'pending')->count(),
@@ -144,23 +184,68 @@ class JobRequestController extends ApiController
         }
     }
 
-    // Create a Job Request
+    /**
+     * Create a Job Request. Employees and admins use the same endpoint; a
+     * "Cremation" request also links (and marks) the selected funeral case.
+     */
     public function create(CreateJobRequestRequest $request): JsonResponse
     {
         $validated = $request->validated();
 
         $employee_id = Employee::where('user_id', $validated['user_id'])->value('id');
 
+        if (! $employee_id) {
+            return $this->badRequest('No employee record is linked to this account.');
+        }
+
+        $funeralCase = null;
+        if (! empty($validated['funeral_case_id'])) {
+            $funeralCase = FuneralCase::find($validated['funeral_case_id']);
+
+            if (! $funeralCase) {
+                return $this->notFound('Funeral case not found.');
+            }
+
+            // Only one active cremation request may exist per case.
+            if ($this->hasActiveCremationRequest($funeralCase)) {
+                return $this->badRequest('This case already has an active cremation job request.');
+            }
+        }
+
+        $fulfillmentData = $validated['fulfillment'] ?? null;
+
         try {
-            DB::transaction(function () use ($validated, $employee_id, &$jobRequest) {
+            DB::transaction(function () use ($validated, $employee_id, $funeralCase, $fulfillmentData, &$jobRequest) {
                 $jobRequest = JobRequest::create([
                     'employee_id' => $employee_id,
                     'job_type' => $validated['job_type'],
                     'emp_role' => $validated['emp_role'],
                     'description' => $validated['description'],
-                    'status' => 'pending',
+                    // Recording the fulfillment up front starts the request as
+                    // ongoing; otherwise it waits in the admin queue.
+                    'status' => $fulfillmentData ? 'in_progress' : 'pending',
                     'needed_at' => $validated['needed_at'] ?? null,
                 ]);
+
+                if ($fulfillmentData) {
+                    $fulfillment = new JobFulfillment;
+                    $fulfillment->fill($fulfillmentData);
+                    $fulfillment->quantity = $fulfillmentData['quantity'] ?? 1;
+                    $fulfillment->job_request_id = $jobRequest->id;
+                    $fulfillment->fulfillment_number = JobFulfillment::generateFulfillmentNumber();
+                    $fulfillment->applyProvider($fulfillmentData);
+                    $fulfillment->status = JobFulfillment::STATUS_IN_PROGRESS;
+                    $fulfillment->created_by = $employee_id;
+                    $fulfillment->save();
+                }
+
+                if ($funeralCase) {
+                    // Linking the case also records it as a cremation case.
+                    $funeralCase->update([
+                        'job_request_id' => $jobRequest->id,
+                        'interment_type' => 'cremation',
+                    ]);
+                }
             });
 
             $jobRequest = $this->loadResource($jobRequest);
@@ -169,9 +254,22 @@ class JobRequestController extends ApiController
                 'Job request created successfully.',
                 new JobRequestResource($jobRequest)
             );
-        } catch (Throwable $e) {
-            return $this->dump($e->getMessage());
+        } catch (Throwable) {
+            return $this->internalServerError('Failed to create the job request.');
         }
+    }
+
+    /**
+     * True when a case is already linked to a cremation request that is still
+     * being processed (pending, approved, in progress or for verification).
+     */
+    private function hasActiveCremationRequest(FuneralCase $funeralCase): bool
+    {
+        $linked = $funeralCase->jobRequest;
+
+        return $linked !== null
+            && strcasecmp((string) $linked->job_type, 'Cremation') === 0
+            && in_array($linked->status, ['pending', 'approved', 'in_progress', 'pending_verification'], true);
     }
 
     // Update Job Request
@@ -357,6 +455,48 @@ class JobRequestController extends ApiController
         } catch (Throwable $e) {
             return $this->dump($e->getMessage());
         }
+    }
+
+    /**
+     * Admin: mark a request created together with its fulfillment record as
+     * done — no proof submission or verification step. Completing a cremation
+     * request also completes the linked funeral case.
+     */
+    public function complete(string $id): JsonResponse
+    {
+        $employee = $this->currentEmployee();
+        $jobRequest = JobRequest::with(['jobFulfillment', 'funeralCase'])->find($id);
+
+        if (! $jobRequest) {
+            return $this->notFound('Job request not found.');
+        }
+
+        if (! in_array($jobRequest->status, ['approved', 'in_progress'], true)) {
+            return $this->badRequest('Only ongoing job requests can be marked as done.');
+        }
+
+        DB::transaction(function () use ($jobRequest, $employee) {
+            $jobRequest->update([
+                'status' => 'completed',
+                'verified_by' => $employee?->id,
+                'verified_at' => now(),
+            ]);
+
+            $jobRequest->jobFulfillment?->update([
+                'status' => JobFulfillment::STATUS_COMPLETED,
+                'completed_at' => now(),
+            ]);
+
+            // Marking a cremation request done completes its case as well.
+            $jobRequest->funeralCase?->update(['status' => 'completed']);
+        });
+
+        $jobRequest = $this->loadResource($jobRequest->refresh());
+
+        return $this->ok(
+            'Job request marked as done.',
+            new JobRequestResource($jobRequest)
+        );
     }
 
     /**

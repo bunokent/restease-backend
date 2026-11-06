@@ -33,6 +33,11 @@ class JobRequestResource extends JsonResource
             'job_fulfillment' => $this->whenLoaded('jobFulfillment', function () {
                 return JobFulfillmentResource::make($this->jobFulfillment);
             }),
+            'funeral_case' => $this->whenLoaded('funeralCase', function () {
+                return $this->funeralCase
+                    ? new FuneralCaseResource($this->funeralCase)
+                    : null;
+            }),
         ];
     }
 }

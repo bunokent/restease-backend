@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'deceased_profile_id',
     'body_retrieval_record_id',
+    'job_request_id',
     'client_package_id',
     'chapel_id',
     'case_number',
@@ -48,6 +49,15 @@ class FuneralCase extends Model
     public function clientPackage(): BelongsTo
     {
         return $this->belongsTo(ClientPackage::class);
+    }
+
+    /**
+     * The job request raised for this case, when one is linked — e.g. the
+     * "Cremation" request that processes the case's cremation service.
+     */
+    public function jobRequest(): BelongsTo
+    {
+        return $this->belongsTo(JobRequest::class);
     }
 
     /**

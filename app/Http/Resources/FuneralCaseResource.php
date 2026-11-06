@@ -19,6 +19,7 @@ class FuneralCaseResource extends JsonResource
             'id' => $this->id,
             'deceased_profile_id' => $this->deceased_profile_id,
             'body_retrieval_record_id' => $this->body_retrieval_record_id,
+            'job_request_id' => $this->job_request_id,
             'case_number' => $this->case_number,
             'chapel_id' => $this->chapel_id,
             'wake_start_date' => $this->wake_start_date,
