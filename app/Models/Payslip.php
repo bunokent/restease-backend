@@ -22,7 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'net_amount',
     'status',
     'payslip_number',
-    'date_paid',
+    'received_at',
 ])]
 class Payslip extends Model
 {
@@ -70,17 +70,17 @@ class Payslip extends Model
         return $this->status === PayrollStatus::Finalized->value;
     }
 
-    public function isPaid(): bool
+    public function isReceived(): bool
     {
-        return $this->status === PayrollStatus::Paid->value;
+        return $this->status === PayrollStatus::Received->value;
     }
 
     /**
-     * A payslip that can no longer change (paid or void).
+     * A payslip that can no longer change (received or void).
      */
     public function isSettled(): bool
     {
-        return in_array($this->status, [PayrollStatus::Paid->value, PayrollStatus::Void->value], true);
+        return in_array($this->status, [PayrollStatus::Received->value, PayrollStatus::Void->value], true);
     }
 
     /**
@@ -101,7 +101,7 @@ class Payslip extends Model
             'gross_amount' => 'decimal:2',
             'total_deductions' => 'decimal:2',
             'net_amount' => 'decimal:2',
-            'date_paid' => 'date:Y-m-d',
+            'received_at' => 'date:Y-m-d',
         ];
     }
 }

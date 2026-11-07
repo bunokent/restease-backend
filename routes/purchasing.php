@@ -110,29 +110,25 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('payment-batches')->group(function () {
     Route::get('/', [PaymentBatchController::class, 'index']);
-    // Batches are raised by the custodian only; admins just review them.
-    Route::post('/create', [PaymentBatchController::class, 'create'])
-        ->middleware('role:'.RoleName::PropertyCustodian->value);
+    // Both the property custodian and the administrator can raise a batch.
+    Route::post('/create', [PaymentBatchController::class, 'create']);
     Route::get('/unbatched', [PaymentBatchController::class, 'unbatched']);
     Route::get('/{id}', [PaymentBatchController::class, 'show']);
     Route::patch('/{id}', [PaymentBatchController::class, 'update']);
-    // Closing a period is the custodian's call; admins only review.
-    Route::post('/{id}/mark-closed', [PaymentBatchController::class, 'markAsClosed'])
-        ->middleware('role:'.RoleName::PropertyCustodian->value);
     // Recording a payment is the administrator's call.
     Route::post('/{id}/record-payment', [PaymentPurchaseController::class, 'storeForBatch'])
         ->middleware('role:'.RoleName::Admin->value);
 });
 
 /**
- * ★─────── Credit invoices (Property Custodian & Admin) ───────★
+ * ★─────── Net 15 invoices (Property Custodian & Admin) ───────★
  *
- * Credit purchases are billed per delivery: each credit delivery gets an
+ * Net 15 purchases are billed per delivery: each net_15 delivery gets an
  * invoice the custodian records, and those invoices are grouped into supplier
  * payment batches.
  */
-Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('credit')->group(function () {
-    Route::get('/deliveries', [InvoiceController::class, 'creditDeliveries']);
+Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('net-15')->group(function () {
+    Route::get('/deliveries', [InvoiceController::class, 'netDeliveries']);
     Route::get('/deliveries/{deliveryId}/invoice-form', [InvoiceController::class, 'form']);
     Route::post('/deliveries/{deliveryId}/invoice', [InvoiceController::class, 'store']);
     Route::get('/invoices/{id}', [InvoiceController::class, 'show']);

@@ -180,7 +180,10 @@ class PurchaseRequestController extends ApiController
             $ri->setAttribute('remaining_quantity', $remaining);
         });
 
-        $suppliers = Supplier::with(['itemDetails', 'itemDetails.item'])->get();
+        // Only active suppliers may be picked when creating a purchase order.
+        $suppliers = Supplier::with(['itemDetails', 'itemDetails.item'])
+            ->where('status', 'active')
+            ->get();
 
         return $this->ok('Data fetched successfully.', [
             'request' => $req,

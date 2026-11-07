@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Purchasing;
 
 use App\Actions\RecomputePaymentBatchTotals;
-use App\Actions\RecomputePurchaseOrderCreditTotals;
+use App\Actions\RecomputePurchaseOrderNetTotals;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\RecordInvoiceRequest;
 use App\Http\Requests\Purchasing\UpdateInvoiceRequest;
@@ -24,11 +24,11 @@ use Throwable;
 class InvoiceController extends ApiController
 {
     /**
-     * The credit deliveries the property custodian invoices. Each delivery
+     * The net_15 deliveries the property custodian invoices. Each delivery
      * carries its invoice (if one has been recorded) so the tab can show a
      * View / Record Invoice action per row.
      */
-    public function creditDeliveries(HttpRequest $request): JsonResponse
+    public function netDeliveries(HttpRequest $request): JsonResponse
     {
         $search = $request->query('search', '');
         $filter = $request->query('filter', 'all');
@@ -39,7 +39,7 @@ class InvoiceController extends ApiController
             'invoice',
         ])
             ->where('type', 'inbound')
-            ->whereHas('purchaseOrder', fn ($builder) => $builder->where('payment_terms', 'credit'));
+            ->whereHas('purchaseOrder', fn ($builder) => $builder->where('payment_terms', 'net_15'));
 
         if (! empty($search)) {
             $term = strtolower($search);
@@ -59,7 +59,7 @@ class InvoiceController extends ApiController
 
         $statsScoped = fn () => Delivery::query()
             ->where('type', 'inbound')
-            ->whereHas('purchaseOrder', fn ($builder) => $builder->where('payment_terms', 'credit'));
+            ->whereHas('purchaseOrder', fn ($builder) => $builder->where('payment_terms', 'net_15'));
 
         $stats = [
             'total' => $statsScoped()->count(),
@@ -68,7 +68,7 @@ class InvoiceController extends ApiController
             'invoiced_amount' => (float) Invoice::query()->sum('total'),
         ];
 
-        return $this->ok('Credit deliveries fetched successfully.', [
+        return $this->ok('Net 15 deliveries fetched successfully.', [
             ...$deliveries->toArray(),
             'stats' => $stats,
         ]);
@@ -169,8 +169,8 @@ class InvoiceController extends ApiController
 
         $purchaseOrder = $delivery->purchaseOrder;
 
-        if (! $purchaseOrder || $purchaseOrder->payment_terms !== 'credit') {
-            return $this->badRequest('Invoices can only be recorded for credit deliveries.');
+        if (! $purchaseOrder || $purchaseOrder->payment_terms !== 'net_15') {
+            return $this->badRequest('Invoices can only be recorded for net_15 deliveries.');
         }
 
         $subTotal = round((float) $delivery->deliveryItems->sum(
@@ -197,6 +197,7 @@ class InvoiceController extends ApiController
             $invoice = DB::transaction(function () use (
                 $delivery,
                 $purchaseOrder,
+                $data,
                 $subTotal,
                 $taxAmount,
                 $shippingCost,
@@ -207,7 +208,8 @@ class InvoiceController extends ApiController
                 $actor
             ) {
                 $invoice = Invoice::create([
-                    'invoice_number' => $this->generateInvoiceNumber(),
+                    'invoice_number' => trim($data['invoice_number']),
+                    'supplier_id' => $purchaseOrder->supplier_id,
                     'delivery_id' => $delivery->id,
                     'purchase_order_id' => $purchaseOrder->id,
                     'recorded_by' => $actor?->id,
@@ -220,19 +222,21 @@ class InvoiceController extends ApiController
                     'total' => $total,
                     'remaining_balance' => $total,
                     'payment_status' => 'pending',
-                    'created_at' => now(),
+                    // The invoice is issued at the delivery moment; the batch
+                    // window and interest are based on this.
+                    'issued_at' => $delivery->delivered_at,
                 ]);
 
                 // Fold the invoice into an open batch whose window covers the
-                // invoice creation moment (its issue date), then refresh both roll-ups.
-                $batch = $this->openBatchFor($purchaseOrder->supplier_id, now());
+                // invoice's issue moment, then refresh both roll-ups.
+                $batch = $this->openBatchFor($purchaseOrder->supplier_id, Carbon::parse($delivery->delivered_at));
 
                 if ($batch) {
                     $invoice->update(['payment_batch_id' => $batch->id]);
                     app(RecomputePaymentBatchTotals::class)->execute($batch);
                 }
 
-                app(RecomputePurchaseOrderCreditTotals::class)->execute($purchaseOrder);
+                app(RecomputePurchaseOrderNetTotals::class)->execute($purchaseOrder);
 
                 InvoiceUpdate::record(
                     $invoice,
@@ -417,7 +421,7 @@ class InvoiceController extends ApiController
                 }
 
                 if ($invoice->purchaseOrder) {
-                    app(RecomputePurchaseOrderCreditTotals::class)->execute($invoice->purchaseOrder);
+                    app(RecomputePurchaseOrderNetTotals::class)->execute($invoice->purchaseOrder);
                 }
             });
         } catch (Throwable $e) {
@@ -451,22 +455,21 @@ class InvoiceController extends ApiController
     }
 
     /**
-     * The open batch for a supplier whose window covers the given moment.
+     * The active (not-yet-paid) batch for a supplier whose window covers the
+     * given moment.
      *
      * @param  \Illuminate\Support\Carbon  $moment  The moment to check against the batch window
      */
     private function openBatchFor(string $supplierId, Carbon $moment): ?PaymentBatch
     {
         return PaymentBatch::where('supplier_id', $supplierId)
-            ->where('status', 'open')
+            ->whereIn('status', ['pending', 'partially_paid'])
             ->get()
             ->first(function (PaymentBatch $batch) use ($moment) {
                 $start = $batch->start_date->copy()->startOfDay();
-                $cutoff = Carbon::parse(
-                    $batch->end_date->toDateString().' '.($batch->cutoff_time ?: '23:59:59')
-                );
+                $end = $batch->end_date->copy()->endOfDay();
 
-                return $moment->betweenIncluded($start, $cutoff);
+                return $moment->betweenIncluded($start, $end);
             });
     }
 
@@ -583,16 +586,5 @@ class InvoiceController extends ApiController
             },
             default => (string) $value,
         };
-    }
-
-    private function generateInvoiceNumber(): string
-    {
-        $year = now()->format('Y');
-
-        do {
-            $number = 'INV-'.$year.'-'.Str::upper(Str::random(6));
-        } while (Invoice::where('invoice_number', $number)->exists());
-
-        return $number;
     }
 }

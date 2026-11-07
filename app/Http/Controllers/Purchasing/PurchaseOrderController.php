@@ -110,7 +110,7 @@ class PurchaseOrderController extends ApiController
             'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
             'paymentPurchases.recordedBy',
             'paymentPurchases.lines.purchaseItem.itemDetail.item',
-            'invoices' => fn ($query) => $query->orderByDesc('created_at'),
+            'invoices' => fn ($query) => $query->orderByDesc('issued_at'),
             'invoices.delivery',
             'invoices.paymentBatch',
             'updates.editedBy',
@@ -267,10 +267,11 @@ class PurchaseOrderController extends ApiController
         }
 
         // Diff the review edits before the transaction mutates the order.
+        $previousTerms = $purchaseOrder->payment_terms;
         $changes = $this->purchaseOrderUpdateChanges($purchaseOrder, $data);
 
         try {
-            DB::transaction(function () use ($purchaseOrder, $data, $changes) {
+            DB::transaction(function () use ($purchaseOrder, $data, $changes, $previousTerms) {
                 $updateRequestStatus = app(UpdateRequestStatus::class);
                 $affectedRequestIds = collect();
 
@@ -289,6 +290,23 @@ class PurchaseOrderController extends ApiController
                     'payment_terms' => $data['payment_terms'],
                     'needed_at' => $data['needed_at'] ?? null,
                 ]);
+
+                // Changing the payment terms during review re-wires the cash
+                // disbursement that pays for the order. Dropping to Net 15
+                // declines the pay-on-purchase request; switching back to
+                // pay-on-purchase raises a fresh one for the custodian.
+                // Only a submitted (pending) order carries a disbursement, so
+                // draft edits are left for the submit step to handle.
+                if ($purchaseOrder->status === 'pending' && $previousTerms !== $purchaseOrder->payment_terms) {
+                    if ($purchaseOrder->payment_terms === 'net_15') {
+                        app(SyncPurchaseOrderDisbursement::class)->decline(
+                            $purchaseOrder,
+                            'Payment terms changed to Net 15.'
+                        );
+                    } elseif ($purchaseOrder->payment_terms === 'on_purchase') {
+                        app(CreatePurchaseOrderDisbursement::class)->createForReview($purchaseOrder);
+                    }
+                }
 
                 // ── 1. Removed items ──
                 foreach ($removedIds as $removedId) {
@@ -897,7 +915,10 @@ class PurchaseOrderController extends ApiController
         $requests = Request::with(['requestItems' => function ($builder) {
             $builder->where('status', 'pending');
         }, 'requestItems.itemDetail', 'requestItems.itemDetail.item'])->whereIn('id', $arrayIds)->get();
-        $suppliers = Supplier::with(['itemDetails', 'itemDetails.item'])->get();
+        // Only active suppliers may be picked when creating a purchase order.
+        $suppliers = Supplier::with(['itemDetails', 'itemDetails.item'])
+            ->where('status', 'active')
+            ->get();
 
         $filteredRequest = $requests->filter(fn ($request) => $request->requestItems->isNotEmpty());
 
@@ -929,7 +950,11 @@ class PurchaseOrderController extends ApiController
 
     public function createIndex(): JsonResponse
     {
-        $items = Item::with(['itemDetails', 'itemDetails.suppliers'])->get();
+        // Only active suppliers may be picked when creating a purchase order.
+        $items = Item::with([
+            'itemDetails',
+            'itemDetails.suppliers' => fn ($query) => $query->where('suppliers.status', 'active'),
+        ])->get();
 
         return $this->ok('Create PO data loaded.', $items);
     }
@@ -946,7 +971,7 @@ class PurchaseOrderController extends ApiController
                 'itemDetails' => function ($query) {
                     $query->whereColumn('stock', '<=', 'rop');
                 },
-                'itemDetails.suppliers',
+                'itemDetails.suppliers' => fn ($query) => $query->where('suppliers.status', 'active'),
             ])
             ->get();
 
@@ -970,7 +995,7 @@ class PurchaseOrderController extends ApiController
                 'itemDetails' => function ($query) {
                     $query->whereColumn('stock', '<=', 'rop')->whereNotNull('casket_id');
                 },
-                'itemDetails.suppliers',
+                'itemDetails.suppliers' => fn ($query) => $query->where('suppliers.status', 'active'),
             ])
             ->get();
 
@@ -1229,7 +1254,7 @@ class PurchaseOrderController extends ApiController
             },
             'payment_terms' => match ((string) $value) {
                 'on_purchase' => 'Pay on Purchase',
-                'credit' => 'Credit',
+                'net_15' => 'Net 15',
                 default => (string) $value,
             },
             default => (string) $value,

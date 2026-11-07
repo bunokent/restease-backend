@@ -15,18 +15,24 @@
     $periodRange = $period !== null
         ? $period->start_date->format('F j, Y').' — '.$period->end_date->format('F j, Y')
         : '—';
-    $isPaid = $payslip->status === 'paid';
-    // The date paid is captured when the payslip is marked as paid; older
-    // records fall back to when they were last touched.
-    $datePaid = $isPaid
-        ? ($payslip->date_paid ?? $payslip->updated_at)->format('F j, Y')
+    $isReceived = $payslip->status === 'received';
+    // The received date is captured when the payslip is marked as received;
+    // older records fall back to when they were last touched.
+    $dateReceived = $isReceived
+        ? ($payslip->received_at ?? $payslip->updated_at)->format('F j, Y')
         : '—';
 
     $items = $payslip->payslipItems;
 
     $taskType = function ($item) {
-        return str_ends_with((string) $item->source_type, 'BodyRetrievalRecord')
-            ? 'Body Retrieval'
+        $type = (string) $item->source_type;
+
+        if (str_ends_with($type, 'BodyRetrievalRecord')) {
+            return 'Body Retrieval';
+        }
+
+        return str_ends_with($type, 'IntermentAssignment')
+            ? 'Interment Assignment'
             : 'Manufactured Casket';
     };
 
@@ -37,9 +43,17 @@
             return '—';
         }
 
-        return str_ends_with((string) $item->source_type, 'BodyRetrievalRecord')
-            ? ($source->hospital_or_morgue ?: '—')
-            : ($source->serial_num ?: '—');
+        $type = (string) $item->source_type;
+
+        if (str_ends_with($type, 'BodyRetrievalRecord')) {
+            return $source->hospital_or_morgue ?: '—';
+        }
+
+        if (str_ends_with($type, 'IntermentAssignment')) {
+            return $source->funeralCase?->case_number ?: '—';
+        }
+
+        return $source->serial_num ?: '—';
     };
 
     $taskDate = function ($item) use ($payslipRole) {
@@ -50,7 +64,9 @@
         }
 
         return match ($payslipRole?->name) {
-            'driver' => $source->arrived_at ?? null,
+            'driver' => str_ends_with((string) $item->source_type, 'IntermentAssignment')
+                ? ($source->completed_at ?? null)
+                : ($source->arrived_at ?? null),
             'carpenter' => $source->carpented ?? null,
             'painter' => $source->painted ?? null,
             'designer' => $source->designed ?? null,
@@ -270,7 +286,7 @@
                 <div class="card-title">Payslip Details</div>
                 <table class="row"><tr><td class="k">Payslip No.</td><td class="v">{{ $payslip->payslip_number ?? '—' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Tasks Completed</td><td class="v">{{ $payslip->task_count }}</td></tr></table>
-                <table class="row"><tr><td class="k">Date Paid</td><td class="v"><span style="border-bottom: 1px solid #000; display: inline-block; min-width: 160px;">&nbsp;</span></td></tr></table>
+                <table class="row"><tr><td class="k">Date Received</td><td class="v"><span style="border-bottom: 1px solid #000; display: inline-block; min-width: 160px;">&nbsp;</span></td></tr></table>
             </div>
         </td>
     </tr>

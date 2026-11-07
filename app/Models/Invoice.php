@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'invoice_number',
+    'supplier_id',
     'delivery_id',
     'purchase_order_id',
     'recorded_by',
@@ -25,12 +26,18 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'payment_batch_id',
     'payment_status',
     'paid_at',
-    'created_at',
+    'issued_at',
 ])]
 #[WithoutTimestamps]
 class Invoice extends Model
 {
     use HasUuids;
+
+    /** The supplier this invoice belongs to (mirrors its purchase order's). */
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class);
+    }
 
     public function delivery(): BelongsTo
     {
@@ -74,7 +81,7 @@ class Invoice extends Model
             'total' => 'decimal:2',
             'remaining_balance' => 'decimal:2',
             'paid_at' => 'datetime',
-            'created_at' => 'datetime',
+            'issued_at' => 'datetime',
         ];
     }
 }

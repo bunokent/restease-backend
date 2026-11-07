@@ -52,7 +52,7 @@ class PurchaseOrder extends Model
         return $this->hasMany(Delivery::class);
     }
 
-    /** Credit invoices raised against this order's deliveries. */
+    /** Net 15 invoices raised against this order's deliveries. */
     public function invoices(): HasMany
     {
         return $this->hasMany(Invoice::class);

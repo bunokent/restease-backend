@@ -10,16 +10,16 @@ use App\Models\User;
 /**
  * Cash return notifications.
  *
- * When the custodian issues a return the administrators are alerted so they can
- * confirm the cash was handed over; when an administrator marks it received the
- * property custodian is alerted that the return is settled.
+ * When the custodian records a return the administrators are alerted so they
+ * can confirm the cash was handed over; when an administrator marks it received
+ * the property custodian is alerted that the return is settled.
  */
 class CashReturnNotification
 {
     /**
-     * A cash return was issued -> alert the administrators.
+     * A cash return was recorded -> alert the administrators.
      */
-    public function notifyIssued(CashReturn $cashReturn): void
+    public function notifyReturned(CashReturn $cashReturn): void
     {
         $recipients = User::whereHas('roles', function ($query) {
             $query->where('name', RoleName::Admin->value);
@@ -29,10 +29,10 @@ class CashReturnNotification
             Notification::create([
                 'user_id' => $user->id,
                 'type' => 'cash_return',
-                'title' => 'New Cash Return Issued',
+                'title' => 'New Cash Return',
                 'message' => "Cash return {$cashReturn->return_number} for ₱"
                     .number_format((float) $cashReturn->amount, 2)
-                    .' has been issued and is awaiting receipt.',
+                    .' has been returned and is awaiting receipt.',
                 'link' => '/admin/cash-returns',
                 'is_read' => false,
             ]);

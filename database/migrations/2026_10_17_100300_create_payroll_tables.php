@@ -41,9 +41,9 @@ return new class extends Migration
             $table->decimal('gross_amount', 12, 2)->default(0);
             $table->decimal('total_deductions', 12, 2)->default(0);
             $table->decimal('net_amount', 12, 2)->default(0);
-            $table->string('status')->default('draft'); // draft, finalized, paid, void
+            $table->string('status')->default('draft'); // draft, finalized, received, void
             $table->string('payslip_number')->nullable()->unique(); // PYN-YYYY-000001
-            $table->date('date_paid')->nullable(); // set when the payslip is marked as paid
+            $table->date('received_at')->nullable(); // set when the payslip is marked as received
             $table->text('deduction_notes')->nullable();
             $table->timestamps();
 

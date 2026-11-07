@@ -14,13 +14,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'code',
     'start_date',
     'end_date',
-    'cutoff_time',
     'total',
     'remaining_balance',
     'status',
     'paid_at',
     // Late-interest terms for the batch.
-    'due_date',
+    'interest_start_date',
     'late_rate_percent',
     'late_interest_date',
     'late_interest_amount',
@@ -38,7 +37,7 @@ class PaymentBatch extends Model
     }
 
     /**
-     * The credit invoices grouped into this batch.
+     * The net_15 invoices grouped into this batch.
      */
     public function invoices(): HasMany
     {
@@ -57,7 +56,7 @@ class PaymentBatch extends Model
             'end_date' => 'date:Y-m-d',
             'total' => 'decimal:2',
             'remaining_balance' => 'decimal:2',
-            'due_date' => 'date:Y-m-d',
+            'interest_start_date' => 'date:Y-m-d',
             'late_rate_percent' => 'decimal:2',
             'late_interest_date' => 'date:Y-m-d',
             'late_interest_amount' => 'decimal:2',

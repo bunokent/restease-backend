@@ -108,7 +108,7 @@ class CashAdvanceController extends ApiController
                 'gross_amount' => (float) $payslip->gross_amount,
                 'total_deductions' => (float) $payslip->total_deductions,
                 'net_amount' => (float) $payslip->net_amount,
-                'date_paid' => $payslip->date_paid,
+                'received_at' => $payslip->received_at,
                 'amount_deducted' => $payslip->pivot ? (float) $payslip->pivot->amount : 0,
                 'payroll_period' => $payslip->payrollPeriod ? [
                     'start_date' => $payslip->payrollPeriod->start_date,

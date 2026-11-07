@@ -5,13 +5,13 @@ namespace App\Actions;
 use App\Models\PurchaseOrder;
 
 /**
- * For a credit purchase order, the billed amounts come from the invoices raised
+ * For a net_15 purchase order, the billed amounts come from the invoices raised
  * against its deliveries. Roll the order's totals up from those invoices.
  *
  * The order is left untouched while it has no invoices yet, so its original
  * ordered totals still show until the first invoice is recorded.
  */
-class RecomputePurchaseOrderCreditTotals
+class RecomputePurchaseOrderNetTotals
 {
     public function execute(PurchaseOrder $purchaseOrder): void
     {

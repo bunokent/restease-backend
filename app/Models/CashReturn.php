@@ -18,8 +18,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'returned_by',
     'received_by',
     'status',
-    'issued_date',
     'returned_at',
+    'received_at',
     'remarks',
 ])]
 #[WithoutTimestamps]
@@ -49,8 +49,8 @@ class CashReturn extends Model
     {
         return [
             'amount' => 'decimal:2',
-            'issued_date' => 'date',
             'returned_at' => 'date',
+            'received_at' => 'date',
         ];
     }
 }
