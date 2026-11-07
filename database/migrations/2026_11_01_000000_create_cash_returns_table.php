@@ -27,11 +27,11 @@ return new class extends Migration
             $table->foreignUuid('returned_by')->nullable()->constrained('employees')->nullOnDelete();
             $table->foreignUuid('received_by')->nullable()->constrained('employees')->nullOnDelete();
 
-            // issued -> received. The custodian issues the return; the admin
-            // marks it received, stamping `received_by` and `returned_at`.
-            $table->string('status')->default('issued');
-            $table->date('issued_date');
-            $table->date('returned_at')->nullable();
+            // returned -> received. The custodian records the return; the admin
+            // marks it received, stamping `received_by` and `received_at`.
+            $table->string('status')->default('returned');
+            $table->date('returned_at');
+            $table->date('received_at')->nullable();
             $table->text('remarks')->nullable();
         });
     }

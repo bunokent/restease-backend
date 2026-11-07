@@ -57,7 +57,7 @@ class CashReturnController extends ApiController
         }
 
         $perPage = max(1, min((int) $request->query('per_page', 10), 100));
-        $paginator = $query->latest('issued_date')->paginate($perPage)->withQueryString();
+        $paginator = $query->latest('returned_at')->paginate($perPage)->withQueryString();
 
         // Stats over the visible scope, ignoring search.
         $statsQuery = CashReturn::query();
@@ -67,7 +67,7 @@ class CashReturnController extends ApiController
             'total' => (clone $statsQuery)->count(),
             'total_amount' => (float) (clone $statsQuery)->sum('amount'),
             'this_month' => (clone $statsQuery)
-                ->whereBetween('issued_date', [now()->startOfMonth(), now()->endOfMonth()])
+                ->whereBetween('returned_at', [now()->startOfMonth(), now()->endOfMonth()])
                 ->count(),
         ];
 
@@ -121,12 +121,12 @@ class CashReturnController extends ApiController
                     'return_number' => $this->generateNumber(),
                     'amount' => $amount,
                     'returned_by' => $employee->id,
-                    // Issued by the custodian; the admin marks it received later.
-                    'status' => 'issued',
-                    'issued_date' => now()->toDateString(),
+                    // Returned by the custodian; the admin marks it received later.
+                    'status' => 'returned',
+                    'returned_at' => now()->toDateString(),
                     // Nothing is received until the administrator confirms it.
                     'received_by' => null,
-                    'returned_at' => null,
+                    'received_at' => null,
                     'remarks' => $data['remarks'] ?? null,
                 ]);
 
@@ -141,16 +141,16 @@ class CashReturnController extends ApiController
             $cashReturn = $this->loadResource($cashReturn);
 
             // Alert the administrators that a return is awaiting receipt.
-            app(CashReturnNotification::class)->notifyIssued($cashReturn);
+            app(CashReturnNotification::class)->notifyReturned($cashReturn);
 
-            return $this->created('Cash return issued successfully.', $cashReturn);
+            return $this->created('Cash return created successfully.', $cashReturn);
         } catch (Throwable $throwable) {
-            Log::error('Failed to issue cash return', [
+            Log::error('Failed to create cash return', [
                 'cash_disbursement_request_id' => $id,
                 'message' => $throwable->getMessage(),
             ]);
 
-            return $this->internalServerError('Something went wrong while issuing the cash return.');
+            return $this->internalServerError('Something went wrong while creating the cash return.');
         }
     }
 
@@ -184,7 +184,7 @@ class CashReturnController extends ApiController
             'status' => 'received',
             // The administrator's record acts as the receiving signature.
             'received_by' => $employee->id,
-            'returned_at' => now()->toDateString(),
+            'received_at' => now()->toDateString(),
         ]);
 
         $cashReturn = $this->loadResource($cashReturn);

@@ -121,7 +121,6 @@ class PaymentBatchController extends ApiController
                     'code' => $this->generateBatchCode($data['supplier_id'], $startDate),
                     'start_date' => $startDate,
                     'end_date' => $endDate,
-                    'cutoff_time' => $data['cutoff_time'] ?? '12:00:00',
                     'total' => 0,
                     'remaining_balance' => 0,
                     'status' => 'pending',
@@ -194,12 +193,11 @@ class PaymentBatchController extends ApiController
 
         $endDate = Carbon::parse($data['end_date'])->format('Y-m-d');
 
-        // Only the period and cutoff are editable; the interest start date and
-        // rate are locked when the batch is created.
+        // Only the period is editable; the interest start date and rate are
+        // locked when the batch is created.
         $attributes = [
             'start_date' => Carbon::parse($data['start_date'])->format('Y-m-d'),
             'end_date' => $endDate,
-            'cutoff_time' => $data['cutoff_time'] ?? $batch->cutoff_time,
         ];
 
         try {
@@ -244,9 +242,8 @@ class PaymentBatchController extends ApiController
     private function syncInvoices(PaymentBatch $batch): void
     {
         $start = Carbon::parse($batch->start_date->toDateString())->startOfDay();
-        $end = Carbon::parse(
-            $batch->end_date->toDateString().' '.($batch->cutoff_time ?: '23:59:59')
-        );
+        // The window closes at the end of the cutoff date; there is no cutoff time.
+        $end = Carbon::parse($batch->end_date->toDateString())->endOfDay();
 
         // Invoices of other suppliers never belong here.
         Invoice::where('payment_batch_id', $batch->id)

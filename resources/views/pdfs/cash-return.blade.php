@@ -170,9 +170,9 @@
             <div class="card">
                 <div class="card-title">Return Details</div>
                 <table class="row"><tr><td class="k">Return No.</td><td class="v">{{ $cashReturn->return_number }}</td></tr></table>
-                <table class="row"><tr><td class="k">Status</td><td class="v" style="text-transform: capitalize;">{{ $cashReturn->status ?? 'issued' }}</td></tr></table>
-                <table class="row"><tr><td class="k">Issued</td><td class="v">{{ optional($cashReturn->issued_date)->format('F j, Y') ?? '—' }}</td></tr></table>
-                <table class="row"><tr><td class="k">Received</td><td class="v">{{ optional($cashReturn->returned_at)->format('F j, Y') ?? 'Pending' }}</td></tr></table>
+                <table class="row"><tr><td class="k">Status</td><td class="v" style="text-transform: capitalize;">{{ $cashReturn->status ?? 'returned' }}</td></tr></table>
+                <table class="row"><tr><td class="k">Returned</td><td class="v">{{ optional($cashReturn->returned_at)->format('F j, Y') ?? '—' }}</td></tr></table>
+                <table class="row"><tr><td class="k">Received</td><td class="v">{{ optional($cashReturn->received_at)->format('F j, Y') ?? 'Pending' }}</td></tr></table>
                 <table class="row"><tr><td class="k">Payment Method</td><td class="v">{{ $method }}</td></tr></table>
                 <table class="row"><tr><td class="k">Returned By</td><td class="v">{{ $fullName($cashReturn->returnedBy) }}</td></tr></table>
             </div>

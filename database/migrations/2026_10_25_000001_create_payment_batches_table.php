@@ -18,7 +18,6 @@ return new class extends Migration
             $table->string('code')->index();                // BAT-2026-01-21_2026-02-05
             $table->date('start_date');                     // e.g. 2026-01-21
             $table->date('end_date');                       // e.g. 2026-02-05  (cutoff; interest starts the day after)
-            $table->time('cutoff_time')->default('12:00:00');
 
             $table->decimal('total', 15, 2)->default(0);
             $table->decimal('remaining_balance', 15, 2)->default(0);

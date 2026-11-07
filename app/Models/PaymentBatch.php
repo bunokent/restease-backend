@@ -14,7 +14,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'code',
     'start_date',
     'end_date',
-    'cutoff_time',
     'total',
     'remaining_balance',
     'status',

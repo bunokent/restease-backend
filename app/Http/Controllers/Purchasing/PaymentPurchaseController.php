@@ -586,7 +586,8 @@ class PaymentPurchaseController extends ApiController
 
         $invoices = Invoice::where('payment_batch_id', $batch->id)
             ->where('remaining_balance', '>', 0)
-            ->orderBy('created_at')
+            ->orderBy('issued_at')
+            ->orderBy('id')
             ->get();
 
         $affectedOrders = collect();

@@ -467,11 +467,9 @@ class InvoiceController extends ApiController
             ->get()
             ->first(function (PaymentBatch $batch) use ($moment) {
                 $start = $batch->start_date->copy()->startOfDay();
-                $cutoff = Carbon::parse(
-                    $batch->end_date->toDateString().' '.($batch->cutoff_time ?: '23:59:59')
-                );
+                $end = $batch->end_date->copy()->endOfDay();
 
-                return $moment->betweenIncluded($start, $cutoff);
+                return $moment->betweenIncluded($start, $end);
             });
     }
 

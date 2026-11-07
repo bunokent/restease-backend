@@ -5,7 +5,7 @@ namespace App\Http\Requests\Requisition;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * Issue a cash return against a disbursement: the unused cash handed back.
+ * Create a cash return against a disbursement: the unused cash handed back.
  */
 class CreateCashReturnRequest extends FormRequest
 {
