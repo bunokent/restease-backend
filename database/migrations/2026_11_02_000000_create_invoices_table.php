@@ -13,7 +13,11 @@ return new class extends Migration
     {
         Schema::create('invoices', function (Blueprint $table) {
             $table->uuid('id')->primary();
-            $table->string('invoice_number')->unique();
+
+            // The invoice number is entered by the custodian and must be unique
+            // per supplier — two different suppliers may reuse the same number.
+            $table->string('invoice_number');
+            $table->foreignUuid('supplier_id')->nullable()->constrained('suppliers')->cascadeOnDelete();
 
             // An invoice is raised against exactly one delivery, which in turn
             // belongs to a purchase order. Both links are kept for easy querying.
@@ -43,14 +47,15 @@ return new class extends Migration
             $table->string('payment_status')->default('pending');
             $table->timestamp('paid_at')->nullable();
 
-            // Note: the payment due date and late-interest terms live on the
-            // supplier payment batch this invoice belongs to, not the invoice.
-            $table->timestamp('created_at')->useCurrent();
+            // When the invoice was issued — mirrors its delivery's delivered_at.
+            // Batch windows and interest are based on this, not on delivery date.
+            $table->timestamp('issued_at')->useCurrent();
 
+            $table->unique(['supplier_id', 'invoice_number']);
             $table->index('payment_status');
             $table->index('delivery_id');
             $table->index('payment_batch_id');
-            $table->index('created_at');
+            $table->index('issued_at');
         });
     }
 

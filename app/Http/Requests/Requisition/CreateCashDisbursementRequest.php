@@ -19,7 +19,8 @@ class CreateCashDisbursementRequest extends FormRequest
             'expense_category' => ['required', 'string', 'max:100'],
             'requested_amount' => ['required', 'numeric', 'min:0.01', 'max:9999999999999.99'],
             'required_disbursement_date' => ['required', 'date', 'after_or_equal:today'],
-            'payment_method' => ['required', Rule::in(['cash', 'cheque', 'bank_transfer', 'online'])],
+            // Cash disbursement requests are released in cash only.
+            'payment_method' => ['required', Rule::in(['cash'])],
             'supporting_document' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ];

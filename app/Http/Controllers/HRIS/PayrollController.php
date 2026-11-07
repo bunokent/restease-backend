@@ -16,6 +16,7 @@ use App\Models\BodyRetrievalRecord;
 use App\Models\CashAdvanceRequest;
 use App\Models\CashDisbursementRequest;
 use App\Models\CashRequestUpdate;
+use App\Models\IntermentAssignment;
 use App\Models\ManufacturedCasket;
 use App\Models\PayRate;
 use App\Models\PayrollPeriod;
@@ -401,10 +402,15 @@ class PayrollController extends ApiController
         }
 
         // Attach the casket behind each manufacturing task so the breakdown can
-        // name it (and its per-casket rate).
+        // name it (and its per-casket rate), and the funeral case behind each
+        // interment assignment so the breakdown can name it.
         $payslip->payslipItems->each(function ($item) {
             if ($item->source instanceof ManufacturedCasket) {
                 $item->source->loadMissing('casketRequest.casket');
+            }
+
+            if ($item->source instanceof IntermentAssignment) {
+                $item->source->loadMissing('funeralCase');
             }
         });
 
@@ -704,19 +710,19 @@ class PayrollController extends ApiController
 
         $payslip->status = PayrollStatus::Draft->value;
         $payslip->payslip_number = null;
-        $payslip->date_paid = null;
+        $payslip->received_at = null;
         $payslip->save();
 
         return $this->ok('Payslip reverted to draft.', $payslip->load(self::PAYSLIP_RELATIONS));
     }
 
     /**
-     * Mark a finalized payslip as paid, recording the date it was settled (the
-     * caller may pass one; it defaults to today). The payslip simply
-     * flips to "paid". Once every payslip in the period is settled, the period
-     * closes.
+     * Mark a finalized payslip as received, recording the date it was received
+     * (the caller may pass one; it defaults to today). The payslip flips to
+     * "received". Once every payslip in the period is settled, the period
+     * auto-closes.
      */
-    public function markPaid(Request $request, string $id): JsonResponse
+    public function markReceived(Request $request, string $id): JsonResponse
     {
         if (! $this->canManagePayroll()) {
             return $this->unauthorized();
@@ -727,7 +733,7 @@ class PayrollController extends ApiController
         }
 
         $validated = $request->validate([
-            'date_paid' => ['nullable', 'date', 'date_format:Y-m-d'],
+            'received_at' => ['nullable', 'date', 'date_format:Y-m-d'],
         ]);
 
         $payslip = Payslip::find($id);
@@ -738,32 +744,69 @@ class PayrollController extends ApiController
 
         if (! $payslip->isFinalized()) {
             return $this->unprocessableEntity([
-                'errors' => ['status' => ['Only finalized payslips can be marked as paid.']],
+                'errors' => ['status' => ['Only finalized payslips can be marked as received.']],
             ]);
         }
 
         // Cash must actually be released for the period before any payslip can
-        // be settled — otherwise the payroll would be marked paid without the
-        // corresponding disbursement.
+        // be settled — otherwise the payroll would be marked received without
+        // the corresponding disbursement.
         $hasDisbursed = CashDisbursementRequest::where('payroll_period_id', $payslip->payroll_period_id)
             ->whereNotNull('disbursed_at')
             ->exists();
 
         if (! $hasDisbursed) {
             return $this->unprocessableEntity([
-                'errors' => ['disbursement' => ['The payroll period cash disbursement must be disbursed before payslips can be marked as paid.']],
+                'errors' => ['disbursement' => ['The payroll period cash disbursement must be disbursed before payslips can be marked as received.']],
             ]);
         }
 
         DB::transaction(function () use ($payslip, $validated) {
-            $payslip->status = PayrollStatus::Paid->value;
-            $payslip->date_paid = $validated['date_paid'] ?? now()->toDateString();
+            $payslip->status = PayrollStatus::Received->value;
+            $payslip->received_at = $validated['received_at'] ?? now()->toDateString();
             $payslip->save();
 
-            // Do not auto-close period; closing is manual via closePeriod action
+            // Auto-close the period once every payslip in it is settled.
+            $this->closePeriodIfSettled($payslip->payroll_period_id);
         });
 
-        return $this->ok('Payslip marked as paid.', $payslip->fresh()->load(self::PAYSLIP_RELATIONS));
+        $payslip = $payslip->fresh();
+        $period = $payslip ? PayrollPeriod::find($payslip->payroll_period_id) : null;
+
+        $message = $period?->status === PayrollPeriodStatus::Closed->value
+            ? 'Payslip marked as received. All payslips are settled — payroll period closed.'
+            : 'Payslip marked as received.';
+
+        return $this->ok($message, $payslip->load(self::PAYSLIP_RELATIONS));
+    }
+
+    /**
+     * Close the payroll period once every payslip in it is settled
+     * (received or void).
+     */
+    private function closePeriodIfSettled(string $periodId): void
+    {
+        $period = PayrollPeriod::find($periodId);
+
+        if (! $period || $period->status === PayrollPeriodStatus::Closed->value) {
+            return;
+        }
+
+        $unsettled = Payslip::query()
+            ->where('payroll_period_id', $period->id)
+            ->whereNotIn('status', [
+                PayrollStatus::Received->value,
+                PayrollStatus::Void->value,
+            ])
+            ->count();
+
+        if ($unsettled > 0) {
+            return;
+        }
+
+        $period->status = PayrollPeriodStatus::Closed->value;
+        $period->closed_at = now();
+        $period->save();
     }
 
     /**
@@ -792,6 +835,10 @@ class PayrollController extends ApiController
         $payslip->payslipItems->each(function ($item) {
             if ($item->source instanceof ManufacturedCasket) {
                 $item->source->loadMissing('casketRequest.casket');
+            }
+
+            if ($item->source instanceof IntermentAssignment) {
+                $item->source->loadMissing('funeralCase');
             }
         });
 
@@ -846,19 +893,19 @@ class PayrollController extends ApiController
             return $this->badRequest('Payroll period is already closed.');
         }
 
-        $unpaidPayslips = Payslip::query()
+        $unsettledPayslips = Payslip::query()
             ->where('payroll_period_id', $period->id)
             ->whereNotIn('status', [
-                PayrollStatus::Paid->value,
+                PayrollStatus::Received->value,
                 PayrollStatus::Void->value,
             ])
             ->count();
 
-        if ($unpaidPayslips > 0) {
+        if ($unsettledPayslips > 0) {
             return $this->badRequest(
-                $unpaidPayslips === 1
-                    ? 'Cannot close this payroll period: 1 payslip has not been paid yet.'
-                    : "Cannot close this payroll period: {$unpaidPayslips} payslips have not been paid yet."
+                $unsettledPayslips === 1
+                    ? 'Cannot close this payroll period: 1 payslip has not been received yet.'
+                    : "Cannot close this payroll period: {$unsettledPayslips} payslips have not been received yet."
             );
         }
 
@@ -1126,31 +1173,35 @@ class PayrollController extends ApiController
      */
     private function tasksForRole(Role $role, Carbon $periodStart, Carbon $periodEnd): Collection
     {
-        $source = $this->taskSource($role);
+        $sources = $this->taskSources($role);
 
-        if ($source === null) {
+        if ($sources === []) {
             return collect();
         }
 
-        [$model, $employeeColumn, $timestampColumn, $startColumn] = $source;
+        // A role may draw finished tasks from more than one source — a driver
+        // is paid for both body retrievals and interment assignments.
+        return collect($sources)->flatMap(function (array $source) use ($role, $periodStart, $periodEnd) {
+            [$model, $employeeColumn, $timestampColumn, $startColumn] = $source;
 
-        $query = $model::query()
-            ->whereNotNull($employeeColumn)
-            ->whereNotNull($timestampColumn)
-            ->whereBetween($timestampColumn, [$periodStart, $periodEnd]);
+            $query = $model::query()
+                ->whereNotNull($employeeColumn)
+                ->whereNotNull($timestampColumn)
+                ->whereBetween($timestampColumn, [$periodStart, $periodEnd]);
 
-        // Hourly roles need the start of the shift to count the hours worked.
-        if ($startColumn !== null) {
-            $query->whereNotNull($startColumn);
-        }
+            // Hourly roles need the start of the shift to count the hours worked.
+            if ($startColumn !== null) {
+                $query->whereNotNull($startColumn);
+            }
 
-        // Manufacturing rates are priced per casket, so the casket must tag
-        // along with each finished task.
-        if (RoleName::isManufacturingRole($role->name)) {
-            $query->with('casketRequest');
-        }
+            // Manufacturing rates are priced per casket, so the casket must tag
+            // along with each finished task.
+            if (RoleName::isManufacturingRole($role->name)) {
+                $query->with('casketRequest');
+            }
 
-        return $query->get();
+            return $query->get();
+        });
     }
 
     /**
@@ -1163,17 +1214,45 @@ class PayrollController extends ApiController
      * set for hourly roles — it marks the beginning of the shift whose hours
      * are being paid.
      *
-     * @return array{0: class-string<Model>, 1: string, 2: string, 3: string|null}|null
+     * @return array<int, array{0: class-string<Model>, 1: string, 2: string, 3: string|null}>
      */
-    private function taskSource(Role $role): ?array
+    private function taskSources(Role $role): array
     {
         return match ($role->name) {
-            RoleName::Driver->value => [BodyRetrievalRecord::class, 'driver_id', 'arrived_at', 'retrieved_at'],
-            RoleName::Carpenter->value => [ManufacturedCasket::class, 'created_by', 'carpented', null],
-            RoleName::Painter->value => [ManufacturedCasket::class, 'painted_by', 'painted', null],
-            RoleName::Designer->value => [ManufacturedCasket::class, 'designed_by', 'designed', null],
-            default => null,
+            // A driver is paid by the hour for a body retrieval
+            // (retrieved_at → arrived_at) and for an interment assignment
+            // (picked_up_at → completed_at).
+            RoleName::Driver->value => [
+                [BodyRetrievalRecord::class, 'driver_id', 'arrived_at', 'retrieved_at'],
+                [IntermentAssignment::class, 'driver_id', 'completed_at', 'picked_up_at'],
+            ],
+            RoleName::Carpenter->value => [
+                [ManufacturedCasket::class, 'created_by', 'carpented', null],
+            ],
+            RoleName::Painter->value => [
+                [ManufacturedCasket::class, 'painted_by', 'painted', null],
+            ],
+            RoleName::Designer->value => [
+                [ManufacturedCasket::class, 'designed_by', 'designed', null],
+            ],
+            default => [],
         };
+    }
+
+    /**
+     * The task source whose model matches the given task.
+     *
+     * @return array{0: class-string<Model>, 1: string, 2: string, 3: string|null}|null
+     */
+    private function sourceForTask(Role $role, Model $task): ?array
+    {
+        foreach ($this->taskSources($role) as $source) {
+            if ($task instanceof $source[0]) {
+                return $source;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -1181,7 +1260,7 @@ class PayrollController extends ApiController
      */
     private function taskEmployeeId(Role $role, Model $task): ?string
     {
-        $source = $this->taskSource($role);
+        $source = $this->sourceForTask($role, $task);
 
         if ($source === null) {
             return null;
@@ -1197,7 +1276,7 @@ class PayrollController extends ApiController
      */
     private function taskTimestamp(Role $role, Model $task): ?CarbonInterface
     {
-        $source = $this->taskSource($role);
+        $source = $this->sourceForTask($role, $task);
 
         return $source === null ? null : $task->{$source[2]};
     }
@@ -1290,13 +1369,14 @@ class PayrollController extends ApiController
 
     /**
      * Hours worked on a task, for hourly roles only (drivers): the span from
-     * the shift's start (retrieved_at) to its completion (arrived_at),
-     * rounded to two decimals. Per-task roles return null and are paid their
-     * flat rate per finished task.
+     * the shift's start to its completion — a body retrieval runs
+     * retrieved_at → arrived_at, an interment assignment runs
+     * picked_up_at → completed_at — rounded to two decimals. Per-task roles
+     * return null and are paid their flat rate per finished task.
      */
     private function taskHours(Role $role, Model $task): ?float
     {
-        $source = $this->taskSource($role);
+        $source = $this->sourceForTask($role, $task);
 
         if ($source === null || $source[3] === null) {
             return null;

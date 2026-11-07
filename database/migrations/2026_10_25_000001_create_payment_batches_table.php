@@ -17,21 +17,21 @@ return new class extends Migration
 
             $table->string('code')->index();                // BAT-2026-01-21_2026-02-05
             $table->date('start_date');                     // e.g. 2026-01-21
-            $table->date('end_date');                       // e.g. 2026-02-05  (cutoff AND due date)
+            $table->date('end_date');                       // e.g. 2026-02-05  (cutoff; interest starts the day after)
             $table->time('cutoff_time')->default('12:00:00');
 
             $table->decimal('total', 15, 2)->default(0);
             $table->decimal('remaining_balance', 15, 2)->default(0);
 
-            $table->string('status')->default('open');      // open, closed, paid
+            $table->string('status')->default('pending');   // pending, partially_paid, paid
             $table->timestamp('paid_at')->nullable();       // actual fully paid date
 
-            // Late-interest terms for the whole batch. The custodian assigns a
-            // due date and a per-day percentage; interest accrues daily on the
-            // batch's outstanding balance from the day after `due_date`.
-            // `late_interest_date` is the accrual cursor (last day already
-            // charged) so the daily job can run idempotently.
-            $table->date('due_date')->nullable();
+            // Late-interest terms for the whole batch. The custodian sets the
+            // `interest_start_date` and a monthly percentage; interest is
+            // charged once a month — starting on `interest_start_date` — on the
+            // batch's outstanding balance. `late_interest_date` is the accrual
+            // cursor (last month already charged) so the job runs idempotently.
+            $table->date('interest_start_date')->nullable();
             $table->decimal('late_rate_percent', 5, 2)->nullable();
             $table->date('late_interest_date')->nullable();
             $table->decimal('late_interest_amount', 15, 2)->default(0); // Cumulative interest charged

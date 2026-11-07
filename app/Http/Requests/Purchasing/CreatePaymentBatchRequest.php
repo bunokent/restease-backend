@@ -29,7 +29,7 @@ class CreatePaymentBatchRequest extends FormRequest
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'cutoff_time' => ['nullable', 'date_format:H:i'],
             // Billing terms captured when the period is created.
-            'due_date' => ['required', 'date', 'after_or_equal:end_date'],
+            'interest_start_date' => ['required', 'date', 'after_or_equal:end_date'],
             'late_rate_percent' => ['required', 'numeric', 'min:0', 'max:100'],
         ];
     }
@@ -73,9 +73,9 @@ class CreatePaymentBatchRequest extends FormRequest
             'end_date.date' => 'The end date must be a valid date.',
             'end_date.after_or_equal' => 'The end date must not be before the start date.',
             'cutoff_time.date_format' => 'The cutoff time must be a valid time.',
-            'due_date.required' => 'The payment due date is required.',
-            'due_date.date' => 'The payment due date must be a valid date.',
-            'due_date.after_or_equal' => 'The due date must not be before the cutoff date.',
+            'interest_start_date.required' => 'The interest start date is required.',
+            'interest_start_date.date' => 'The interest start date must be a valid date.',
+            'interest_start_date.after_or_equal' => 'The interest start date must not be before the cutoff date.',
             'late_rate_percent.required' => 'The late interest rate is required.',
             'late_rate_percent.numeric' => 'The late interest rate must be a valid number.',
             'late_rate_percent.min' => 'The late interest rate cannot be negative.',

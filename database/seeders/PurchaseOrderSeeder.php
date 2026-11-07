@@ -198,6 +198,7 @@ class PurchaseOrderSeeder extends Seeder
 
             Invoice::create([
                 'invoice_number' => $this->generateInvoiceNumber($october),
+                'supplier_id' => $purchaseOrder->supplier_id,
                 'delivery_id' => $delivery->id,
                 'purchase_order_id' => $purchaseOrder->id,
                 'recorded_by' => $custodian->id,
@@ -209,7 +210,7 @@ class PurchaseOrderSeeder extends Seeder
                 'payment_status' => 'pending',
                 // Left unbatched so the batch can be created by hand.
                 'payment_batch_id' => null,
-                'created_at' => $deliveredAt,
+                'issued_at' => $deliveredAt,
             ]);
 
             $invoices++;

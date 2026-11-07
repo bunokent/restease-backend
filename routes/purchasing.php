@@ -110,15 +110,11 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
 
 Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('payment-batches')->group(function () {
     Route::get('/', [PaymentBatchController::class, 'index']);
-    // Batches are raised by the custodian only; admins just review them.
-    Route::post('/create', [PaymentBatchController::class, 'create'])
-        ->middleware('role:'.RoleName::PropertyCustodian->value);
+    // Both the property custodian and the administrator can raise a batch.
+    Route::post('/create', [PaymentBatchController::class, 'create']);
     Route::get('/unbatched', [PaymentBatchController::class, 'unbatched']);
     Route::get('/{id}', [PaymentBatchController::class, 'show']);
     Route::patch('/{id}', [PaymentBatchController::class, 'update']);
-    // Closing a period is the custodian's call; admins only review.
-    Route::post('/{id}/mark-closed', [PaymentBatchController::class, 'markAsClosed'])
-        ->middleware('role:'.RoleName::PropertyCustodian->value);
     // Recording a payment is the administrator's call.
     Route::post('/{id}/record-payment', [PaymentPurchaseController::class, 'storeForBatch'])
         ->middleware('role:'.RoleName::Admin->value);

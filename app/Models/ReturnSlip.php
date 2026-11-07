@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use DateTimeInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -46,11 +45,6 @@ class ReturnSlip extends Model
     public function preparedBy(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'prepared_by_id');
-    }
-
-    protected function serializeDate(DateTimeInterface $date): string
-    {
-        return $date->format('Y-m-d\TH:i:s.v\Z');
     }
 
     public function casts(): array

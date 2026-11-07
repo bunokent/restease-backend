@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use DateTimeInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -69,11 +68,6 @@ class Delivery extends Model
     public function returnSlips(): HasMany
     {
         return $this->hasMany(ReturnSlip::class);
-    }
-
-    protected function serializeDate(DateTimeInterface $date): string
-    {
-        return $date->format('Y-m-d\TH:i:s.v\Z');
     }
 
     protected function casts(): array

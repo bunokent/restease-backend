@@ -2,11 +2,14 @@
 
 namespace App\Http\Requests\Purchasing;
 
+use App\Http\Requests\Purchasing\Concerns\ValidatesPurchaseItemQuantities;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class ConvertToPORequest extends FormRequest
 {
+    use ValidatesPurchaseItemQuantities;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -32,7 +35,7 @@ class ConvertToPORequest extends FormRequest
             'purchase_orders.*.tax_amount' => ['required', 'numeric', 'min:0'],
             'purchase_orders.*.payment_method' => ['required', 'in:cash,cheque'],
             'purchase_orders.*.payment_terms' => ['required', 'in:on_purchase,net_15'],
-            'purchase_orders.*.needed_at' => ['nullable', 'date', 'date_format:Y-m-d'],
+            'purchase_orders.*.needed_at' => ['required', 'date', 'date_format:Y-m-d'],
             'purchase_orders.*.shipping_charge' => ['nullable', 'numeric', 'min:0'],
             'purchase_orders.*.status' => ['required', 'in:draft,pending'],
 
@@ -49,9 +52,18 @@ class ConvertToPORequest extends FormRequest
         ];
     }
 
+    public function messages(): array
+    {
+        return [
+            'purchase_orders.*.needed_at.required' => 'A needed date is required for every purchase order.',
+        ];
+    }
+
     public function withValidator($validator): void
     {
         $validator->after(function ($v) {
+            $this->validatePurchaseItemQuantities($v);
+
             foreach ((array) $this->input('purchase_orders', []) as $index => $po) {
                 if (! is_array($po)) {
                     continue;

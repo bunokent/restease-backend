@@ -197,6 +197,7 @@ class InvoiceController extends ApiController
             $invoice = DB::transaction(function () use (
                 $delivery,
                 $purchaseOrder,
+                $data,
                 $subTotal,
                 $taxAmount,
                 $shippingCost,
@@ -207,7 +208,8 @@ class InvoiceController extends ApiController
                 $actor
             ) {
                 $invoice = Invoice::create([
-                    'invoice_number' => $this->generateInvoiceNumber(),
+                    'invoice_number' => trim($data['invoice_number']),
+                    'supplier_id' => $purchaseOrder->supplier_id,
                     'delivery_id' => $delivery->id,
                     'purchase_order_id' => $purchaseOrder->id,
                     'recorded_by' => $actor?->id,
@@ -220,12 +222,14 @@ class InvoiceController extends ApiController
                     'total' => $total,
                     'remaining_balance' => $total,
                     'payment_status' => 'pending',
-                    'created_at' => now(),
+                    // The invoice is issued at the delivery moment; the batch
+                    // window and interest are based on this.
+                    'issued_at' => $delivery->delivered_at,
                 ]);
 
                 // Fold the invoice into an open batch whose window covers the
-                // invoice creation moment (its issue date), then refresh both roll-ups.
-                $batch = $this->openBatchFor($purchaseOrder->supplier_id, now());
+                // invoice's issue moment, then refresh both roll-ups.
+                $batch = $this->openBatchFor($purchaseOrder->supplier_id, Carbon::parse($delivery->delivered_at));
 
                 if ($batch) {
                     $invoice->update(['payment_batch_id' => $batch->id]);
@@ -451,14 +455,15 @@ class InvoiceController extends ApiController
     }
 
     /**
-     * The open batch for a supplier whose window covers the given moment.
+     * The active (not-yet-paid) batch for a supplier whose window covers the
+     * given moment.
      *
      * @param  \Illuminate\Support\Carbon  $moment  The moment to check against the batch window
      */
     private function openBatchFor(string $supplierId, Carbon $moment): ?PaymentBatch
     {
         return PaymentBatch::where('supplier_id', $supplierId)
-            ->where('status', 'open')
+            ->whereIn('status', ['pending', 'partially_paid'])
             ->get()
             ->first(function (PaymentBatch $batch) use ($moment) {
                 $start = $batch->start_date->copy()->startOfDay();
@@ -583,16 +588,5 @@ class InvoiceController extends ApiController
             },
             default => (string) $value,
         };
-    }
-
-    private function generateInvoiceNumber(): string
-    {
-        $year = now()->format('Y');
-
-        do {
-            $number = 'INV-'.$year.'-'.Str::upper(Str::random(6));
-        } while (Invoice::where('invoice_number', $number)->exists());
-
-        return $number;
     }
 }

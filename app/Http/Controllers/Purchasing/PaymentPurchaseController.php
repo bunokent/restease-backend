@@ -153,6 +153,13 @@ class PaymentPurchaseController extends ApiController
             return $this->notFound('Purchase order not found');
         }
 
+        // A completed order with nothing delivered (every line closed short)
+        // has no payable goods.
+        if ($purchaseOrder->status === 'completed'
+            && (float) $purchaseOrder->purchaseItems->sum('number_of_deliveries') <= 0) {
+            return $this->badRequest('This purchase order has no delivered items to pay for.');
+        }
+
         $itemIds = $purchaseOrder->purchaseItems->pluck('id');
 
         // Latest inbound delivery — the payment date may not fall after it.
@@ -230,6 +237,13 @@ class PaymentPurchaseController extends ApiController
 
         if (! in_array($purchaseOrder->status, ['approved', 'completed'], true)) {
             return $this->badRequest('Payments can only be recorded for approved purchase orders.');
+        }
+
+        // A completed order with nothing delivered (every line closed short)
+        // has no payable goods.
+        if ($purchaseOrder->status === 'completed'
+            && (float) $purchaseOrder->purchaseItems->sum('number_of_deliveries') <= 0) {
+            return $this->badRequest('This purchase order has no delivered items to pay for.');
         }
 
         // Payments are funded by the order's cash disbursements — the money has
@@ -463,15 +477,15 @@ class PaymentPurchaseController extends ApiController
             return $this->notFound('Payment batch not found');
         }
 
-        if ($batch->status !== 'closed') {
-            return $this->badRequest('Payments can only be recorded for closed payment batches.');
+        if ($batch->status === 'paid') {
+            return $this->badRequest('This payment batch is already fully paid.');
         }
 
         // The billing terms must be agreed before any money is recorded, since
         // the outstanding balance is what late interest is charged against.
-        if (! $batch->due_date || $batch->late_rate_percent === null) {
+        if (! $batch->interest_start_date || $batch->late_rate_percent === null) {
             return $this->badRequest(
-                'Set the batch due date and late interest rate before recording a payment.'
+                'Set the batch interest start date and late interest rate before recording a payment.'
             );
         }
 

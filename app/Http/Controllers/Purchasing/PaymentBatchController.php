@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Purchasing;
 
+use App\Actions\AccrueBatchMonthlyInterest;
 use App\Actions\RecomputePaymentBatchTotals;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
@@ -43,8 +44,8 @@ class PaymentBatchController extends ApiController
         // ── Stats ─────────────────────────────────────────────────────────
         $stats = [
             'total' => PaymentBatch::count(),
-            'open' => PaymentBatch::where('status', 'open')->count(),
-            'closed' => PaymentBatch::where('status', 'closed')->count(),
+            'pending' => PaymentBatch::where('status', 'pending')->count(),
+            'partially_paid' => PaymentBatch::where('status', 'partially_paid')->count(),
             'paid' => PaymentBatch::where('status', 'paid')->count(),
             'total_remaining' => (float) PaymentBatch::sum('remaining_balance'),
             // Invoices that are not yet part of any batch.
@@ -76,7 +77,7 @@ class PaymentBatchController extends ApiController
             });
         }
 
-        $invoices = $query->latest('created_at')->paginate(8);
+        $invoices = $query->latest('issued_at')->paginate(8);
 
         return $this->ok('Unbatched invoices fetched successfully.', [
             ...$invoices->toArray(),
@@ -91,7 +92,7 @@ class PaymentBatchController extends ApiController
 
         $batch = PaymentBatch::with([
             'supplier',
-            'invoices' => fn ($query) => $query->orderByDesc('created_at'),
+            'invoices' => fn ($query) => $query->orderByDesc('issued_at'),
             'invoices.delivery.purchaseOrder',
             'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
             'paymentPurchases.recordedBy',
@@ -123,18 +124,33 @@ class PaymentBatchController extends ApiController
                     'cutoff_time' => $data['cutoff_time'] ?? '12:00:00',
                     'total' => 0,
                     'remaining_balance' => 0,
-                    'status' => 'open',
-                    // Billing terms captured at creation; the accrual cursor
-                    // starts on the due date.
-                    'due_date' => Carbon::parse($data['due_date'])->toDateString(),
+                    'status' => 'pending',
+                    // Billing terms captured at creation. The accrual cursor
+                    // stays empty until the first monthly charge, which lands on
+                    // the interest start date.
+                    'interest_start_date' => Carbon::parse($data['interest_start_date'])->toDateString(),
                     'late_rate_percent' => round((float) $data['late_rate_percent'], 2),
-                    'late_interest_date' => Carbon::parse($data['due_date'])->toDateString(),
+                    'late_interest_date' => null,
                     'late_interest_amount' => 0,
                     'created_at' => now(),
                 ]);
 
                 // Pull in matching net_15 invoices and roll up the totals.
                 $this->syncInvoices($batch);
+
+                // A batch with nothing to settle is meaningless — refuse it so
+                // the custodian picks a window that actually has invoices.
+                if ($batch->invoices()->doesntExist()) {
+                    throw new CustomValidationException(
+                        'end_date',
+                        'This supplier does not have an invoice on that date.'
+                    );
+                }
+
+                // The interest start date may already be in the past (the
+                // period ended earlier), so apply every month of interest that
+                // has come due since it started.
+                app(AccrueBatchMonthlyInterest::class)->execute($batch, Carbon::today());
 
                 return $batch;
             });
@@ -170,37 +186,21 @@ class PaymentBatchController extends ApiController
             return $this->notFound('Payment batch not found');
         }
 
-        if ($batch->status !== 'open') {
-            return $this->badRequest('Only open payment batches can be edited.');
+        if ($batch->status === 'paid') {
+            return $this->badRequest('Fully paid payment batches can no longer be edited.');
         }
 
         $data = $request->validated();
 
         $endDate = Carbon::parse($data['end_date'])->format('Y-m-d');
 
-        // Terms may be revised alongside the period. Fall back to the current
-        // values when they are not supplied.
-        $dueDate = ! empty($data['due_date'])
-            ? Carbon::parse($data['due_date'])->format('Y-m-d')
-            : $batch->due_date?->format('Y-m-d');
-
-        $rate = array_key_exists('late_rate_percent', $data) && $data['late_rate_percent'] !== null
-            ? round((float) $data['late_rate_percent'], 2)
-            : $batch->late_rate_percent;
-
+        // Only the period and cutoff are editable; the interest start date and
+        // rate are locked when the batch is created.
         $attributes = [
             'start_date' => Carbon::parse($data['start_date'])->format('Y-m-d'),
             'end_date' => $endDate,
             'cutoff_time' => $data['cutoff_time'] ?? $batch->cutoff_time,
-            'due_date' => $dueDate,
-            'late_rate_percent' => $rate,
         ];
-
-        // Move the accrual cursor with the new due date while nothing has been
-        // charged yet; once interest has started we leave it alone.
-        if ($dueDate && ! $batch->late_interest_applied_at) {
-            $attributes['late_interest_date'] = $dueDate;
-        }
 
         try {
             DB::transaction(function () use ($batch, $attributes) {
@@ -213,7 +213,7 @@ class PaymentBatchController extends ApiController
             $batch->refresh();
             $batch->load([
                 'supplier',
-                'invoices' => fn ($query) => $query->orderByDesc('created_at'),
+                'invoices' => fn ($query) => $query->orderByDesc('issued_at'),
                 'invoices.delivery.purchaseOrder',
             ]);
             $batch->loadCount('invoices');
@@ -233,42 +233,13 @@ class PaymentBatchController extends ApiController
         }
     }
 
-    public function markAsClosed(string $id): JsonResponse
-    {
-        if (! Str::isUuid($id)) {
-            return $this->badRequest('Invalid payment batch ID');
-        }
-
-        $batch = PaymentBatch::find($id);
-
-        if (! $batch) {
-            return $this->notFound('Payment batch not found');
-        }
-
-        if ($batch->status !== 'open') {
-            return $this->badRequest('Only open payment batches can be closed.');
-        }
-
-        $batch->update(['status' => 'closed']);
-
-        $batch->refresh();
-        $batch->load([
-            'supplier',
-            'invoices' => fn ($query) => $query->orderByDesc('created_at'),
-            'invoices.delivery.purchaseOrder',
-        ]);
-        $batch->loadCount('invoices');
-
-        return $this->ok('Payment batch marked as closed.', $batch);
-    }
-
     /**
      * Attach unassigned net_15 invoices that were issued within the batch
      * window, detach those that no longer match, then recompute the totals.
      *
      * The supplier is resolved through the purchase order instead of being
      * duplicated on the invoice, and the window is based on when the invoice
-     * was issued (created_at) — not when the goods were delivered.
+     * was issued (issued_at), which mirrors its delivery's delivered_at.
      */
     private function syncInvoices(PaymentBatch $batch): void
     {
@@ -285,8 +256,8 @@ class PaymentBatchController extends ApiController
         // Detach invoices issued outside the batch window.
         Invoice::where('payment_batch_id', $batch->id)
             ->where(function ($query) use ($start, $end) {
-                $query->where('created_at', '<', $start)
-                    ->orWhere('created_at', '>', $end);
+                $query->where('issued_at', '<', $start)
+                    ->orWhere('issued_at', '>', $end);
             })
             ->update(['payment_batch_id' => null]);
 
@@ -294,7 +265,7 @@ class PaymentBatchController extends ApiController
         $matching = Invoice::query()
             ->whereNull('payment_batch_id')
             ->where('payment_status', '!=', 'paid')
-            ->whereBetween('created_at', [$start, $end])
+            ->whereBetween('issued_at', [$start, $end])
             ->whereHas('purchaseOrder', fn ($query) => $query->where('supplier_id', $batch->supplier_id))
             ->pluck('id');
 

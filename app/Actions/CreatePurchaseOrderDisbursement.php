@@ -43,6 +43,38 @@ class CreatePurchaseOrderDisbursement
             return null;
         }
 
+        return $this->buildAutomatic($purchaseOrder);
+    }
+
+    /**
+     * Raise the disbursement for an existing order whose payment terms were
+     * switched to pay-on-purchase during admin review.
+     *
+     * Unlike {@see execute()} this is not limited to pending orders and ignores
+     * a previously declined request, so flipping Net 15 -> pay-on-purchase
+     * always leaves the order with a payable request.
+     */
+    public function createForReview(PurchaseOrder $purchaseOrder): ?CashDisbursementRequest
+    {
+        if (($purchaseOrder->payment_terms ?? null) !== 'on_purchase') {
+            return null;
+        }
+
+        // An active request already exists — leave it untouched. Only a missing
+        // or previously declined request is (re)raised.
+        if ($purchaseOrder->cashDisbursements()->where('status', '!=', 'rejected')->exists()) {
+            return null;
+        }
+
+        return $this->buildAutomatic($purchaseOrder);
+    }
+
+    /**
+     * Build the standard pay-on-purchase request, attributed to the property
+     * custodian who prepared the order.
+     */
+    private function buildAutomatic(PurchaseOrder $purchaseOrder): ?CashDisbursementRequest
+    {
         $employee = $purchaseOrder->preparedBy
             ?? Employee::find($purchaseOrder->prepared_by);
 

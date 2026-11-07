@@ -2,12 +2,15 @@
 
 namespace App\Http\Requests\Purchasing;
 
+use App\Http\Requests\Purchasing\Concerns\ValidatesPurchaseItemQuantities;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class UpdatePurchaseOrderRequest extends FormRequest
 {
+    use ValidatesPurchaseItemQuantities;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -55,6 +58,8 @@ class UpdatePurchaseOrderRequest extends FormRequest
     public function withValidator($validator): void
     {
         $validator->after(function ($v) {
+            $this->validateFlatPurchaseItemQuantities($v);
+
             if ($this->input('payment_terms') === 'on_purchase' && $this->input('payment_method') !== 'cash') {
                 $v->errors()->add(
                     'payment_method',
