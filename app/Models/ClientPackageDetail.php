@@ -21,6 +21,12 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'payment_start_date',
     'payment_end_date',
     'certificate_no',
+    'reinstatement_used',
+    'consecutive_overdue_months',
+    'first_inactivation_date',
+    'reinstatement_date',
+    'lapse_date',
+    'lapse_reason',
 ])]
 
 class ClientPackageDetail extends Model

@@ -778,8 +778,8 @@ class ClientPlanController extends ApiController
 
         try {
             $result = DB::transaction(function () use ($id, $data, $amountRemaining) {
-                // Lock the target invoice to prevent concurrent double-pay
-                $invoice = PaymentInvoice::with('clientPackageDetail')
+                // Lock the target invoice and its detail/package to prevent concurrent changes.
+                $invoice = PaymentInvoice::with(['clientPackageDetail.clientPackage'])
                     ->lockForUpdate()
                     ->find($id);
 
@@ -795,15 +795,50 @@ class ClientPlanController extends ApiController
                     throw new \DomainException('This invoice is cancelled');
                 }
 
-                $detailId = $invoice->client_package_detail_id;
+                $detail = $invoice->clientPackageDetail;
+                $package = $detail?->clientPackage;
+
+                if (! $package) {
+                    throw new \DomainException('Invoice is not linked to a package.');
+                }
+
+                // --- Lapsed packages: permanently block all payments ---
+                if (strtolower($package->status) === 'lapsed') {
+                    throw new \DomainException(
+                        'This package is lapsed and can no longer receive payments.'
+                    );
+                }
+
+                $detailId = $detail->id;
 
                 // All unpaid invoices for this detail, in order.
-                // We start from the clicked invoice, then move forward.
                 $invoices = PaymentInvoice::where('client_package_detail_id', $detailId)
                     ->whereIn('status', ['pending', 'overdue'])
                     ->orderBy('installment_number')
                     ->lockForUpdate()
                     ->get();
+
+                $totalOutstanding = 0.0;
+                foreach ($invoices as $inv) {
+                    $totalOutstanding += (float) $inv->amount_due - (float) $inv->amount_paid;
+                }
+
+                // --- Inactive packages: require full outstanding balance for reinstatement ---
+                $isReinstatement = strtolower($package->status) === 'inactive';
+                if ($isReinstatement) {
+                    if ((bool) ($detail->reinstatement_used ?? false)) {
+                        throw new \DomainException(
+                            'This package has already used its one-time reinstatement and cannot be reinstated.'
+                        );
+                    }
+
+                    if ($amountRemaining < $totalOutstanding - 0.009) {
+                        throw new \DomainException(
+                            'To reinstate this inactive package, you must pay the full outstanding balance of '.
+                            number_format($totalOutstanding, 2).'.'
+                        );
+                    }
+                }
 
                 $applied = []; // for response
 
@@ -815,7 +850,7 @@ class ClientPlanController extends ApiController
                     $stillDue = (float) $inv->amount_due - (float) $inv->amount_paid;
                     if ($stillDue <= 0) {
                         continue;
-                    } // safety; shouldn't happen for pending
+                    }
 
                     $apply = min($amountRemaining, $stillDue);
 
@@ -827,10 +862,6 @@ class ClientPlanController extends ApiController
                     if ($inv->amount_paid >= $inv->amount_due) {
                         $inv->status = 'paid';
                         $inv->paid_at = now();
-                    } else {
-                        // partial payment — keep pending (or 'overdue' if the due date passed)
-                        // we'll leave status as-is unless the due date has passed
-                        // (optional: you can compute this from due_date)
                     }
 
                     $inv->save();
@@ -838,11 +869,8 @@ class ClientPlanController extends ApiController
                     $amountRemaining -= $apply;
                 }
 
-                // If there is still money left over after paying every unpaid invoice
-                // up to and including the last one, we have an overpayment on the detail.
-                // For now, we drop it into a note on the detail so nothing is lost.
+                // Overpayment handling
                 if ($amountRemaining > 0.009) {
-                    $detail = $invoice->clientPackageDetail;
                     $existing = $detail->notes ?? '';
                     $detail->notes = trim($existing."\n".
                         '['.now()->toDateString().'] Overpayment of ₱'.
@@ -853,21 +881,73 @@ class ClientPlanController extends ApiController
                 }
 
                 // Recalculate the detail's overall payment_status
-                $this->updatePaymentStatus($invoice->clientPackageDetail);
+                $this->updatePaymentStatus($detail);
+
+                // --- Reinstatement: reactivate package after paying off overdue balance ---
+                if ($isReinstatement) {
+                    $detail->reinstatement_used = true;
+                    $detail->reinstatement_date = now();
+                    $detail->consecutive_overdue_months = 0;
+                    $detail->save();
+
+                    $package->status = 'active';
+                    $package->save();
+
+                    ReinstatementHistory::create([
+                        'client_package_detail_id' => $detail->id,
+                        'reason' => 'Paid outstanding overdue balance and reinstated package.',
+                        'notes' => 'Amount paid: ₱'.number_format($data['amount_paid'], 2),
+                    ]);
+
+                    $this->recalculateClientStatus($package->client_id);
+                }
 
                 return [
                     'invoices' => $applied,
                     'remaining_unapplied' => round($amountRemaining, 2),
+                    'reinstatement' => $isReinstatement,
                 ];
             });
 
             return $this->ok('Payment processed successfully', [
                 'invoices' => PaymentInvoiceResource::collection($result['invoices']),
                 'remaining_unapplied' => $result['remaining_unapplied'],
+                'reinstatement' => $result['reinstatement'] ?? false,
             ]);
 
         } catch (Throwable $e) {
             return $this->dump('Failed to process payment: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Recalculate the status of a client based on all their packages.
+     * Active if at least one package is active or ready_for_use;
+     * inactive only when all packages are inactive or lapsed.
+     */
+    private function recalculateClientStatus(string $clientId): void
+    {
+        $client = Client::find($clientId);
+        if (! $client) {
+            return;
+        }
+
+        $packages = $client->clientPackages()->get();
+        if ($packages->isEmpty()) {
+            return;
+        }
+
+        $hasActive = $packages->contains(function ($p) {
+            $s = strtolower($p->status ?? '');
+
+            return $s === 'active' || $s === 'ready_for_use';
+        });
+
+        $newStatus = $hasActive ? 'active' : 'inactive';
+
+        if ($client->status !== $newStatus) {
+            $client->status = $newStatus;
+            $client->save();
         }
     }
 
@@ -1301,6 +1381,9 @@ class ClientPlanController extends ApiController
             if ($package && $package->status === 'active') {
                 $package->status = 'ready_for_use';
                 $package->save();
+
+                // Recalculate client status whenever a package status changes.
+                (new self)->recalculateClientStatus($package->client_id);
             }
         }
     }

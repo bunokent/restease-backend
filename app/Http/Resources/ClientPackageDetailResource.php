@@ -24,6 +24,14 @@ class ClientPackageDetailResource extends JsonResource
             'payment_status' => $this->payment_status,
             'service_status' => $this->service_status,
 
+            // Reinstatement / overdue tracking
+            'reinstatement_used' => $this->reinstatement_used,
+            'consecutive_overdue_months' => $this->consecutive_overdue_months,
+            'first_inactivation_date' => $this->first_inactivation_date ? Carbon::parse($this->first_inactivation_date)->format('F j, Y h:i A') : null,
+            'reinstatement_date' => $this->reinstatement_date ? Carbon::parse($this->reinstatement_date)->format('F j, Y h:i A') : null,
+            'lapse_date' => $this->lapse_date ? Carbon::parse($this->lapse_date)->format('F j, Y h:i A') : null,
+            'lapse_reason' => $this->lapse_reason,
+
             // Dates
             'service_start_date' => $this->service_start_date ? Carbon::parse($this->service_start_date)->format('F j, Y') : null,
             'service_end_date' => $this->service_end_date ? Carbon::parse($this->service_end_date)->format('F j, Y') : null,

@@ -32,7 +32,7 @@ return new class extends Migration
             $table->foreignUuid('client_id')->constrained()->cascadeOnDelete();
             $table->foreignId('service_package_id')->constrained()->cascadeOnDelete();
             $table->integer('quantity');
-            $table->enum('status', ['active', 'suspended', 'transferred', 'ready_for_use', 'subject_for_approval', 'used'])->default('active');
+            $table->enum('status', ['active', 'inactive', 'lapsed', 'transferred', 'ready_for_use', 'subject_for_approval', 'used'])->default('active');
             $table->foreignId('transferred_to_package_id')->nullable()->constrained('client_packages')->nullOnDelete();
             $table->foreignId('transferred_from_package_id')->nullable()->constrained('client_packages')->nullOnDelete();
             $table->timestamp('transferred_at')->nullable();
