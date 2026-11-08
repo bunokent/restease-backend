@@ -114,7 +114,7 @@ class ClientSeeder extends Seeder
 
         // 8. Payment parameters
         $paymentFrequency = fake()->randomElement([
-            'monthly', 'quarterly', 'annually', 'one_time_payment',
+            'monthly', 'one_time_payment',
         ]);
         $installmentTerm = fake()->numberBetween(1, 3);
         $paymentStartDate = fake()->dateTimeBetween('-1 year', 'now')->format('Y-m-d');
@@ -177,18 +177,6 @@ class ClientSeeder extends Seeder
                 $months = $installmentTerm * 12;
                 $amountPerPayment = $months > 0 ? round($totalAmount / $months, 2) : $totalAmount;
                 $paymentEndDate = $start->copy()->addMonths($months)->toDateString();
-                break;
-
-            case 'quarterly':
-                $quarters = $installmentTerm * 4;
-                $amountPerPayment = $quarters > 0 ? round($totalAmount / $quarters, 2) : $totalAmount;
-                $paymentEndDate = $start->copy()->addMonths($quarters * 3)->toDateString();
-                break;
-
-            case 'annually':
-                $years = $installmentTerm;
-                $amountPerPayment = $years > 0 ? round($totalAmount / $years, 2) : $totalAmount;
-                $paymentEndDate = $start->copy()->addYears($years)->toDateString();
                 break;
 
             default:
@@ -261,8 +249,6 @@ class ClientSeeder extends Seeder
             // Due date advances per frequency, relative to the new payment start date
             $dueDate = match ($frequency) {
                 'monthly' => $startDate->copy()->addMonths($i - 1),
-                'quarterly' => $startDate->copy()->addMonths(($i - 1) * 3),
-                'annually' => $startDate->copy()->addYears($i - 1),
                 default => $startDate->copy(),
             };
 
@@ -287,8 +273,6 @@ class ClientSeeder extends Seeder
     {
         return match ($modeOfPayment) {
             'monthly' => $termInYears * 12,
-            'quarterly' => $termInYears * 4,
-            'annually' => $termInYears,
             'one_time_payment' => 1,
             default => 1,
         };

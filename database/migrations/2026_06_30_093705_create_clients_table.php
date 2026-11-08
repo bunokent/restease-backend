@@ -46,7 +46,7 @@ return new class extends Migration
             $table->integer('installment_term')->nullable();
             $table->decimal('total_amount', 10, 2);
             $table->decimal('payment_amount', 10, 2)->nullable();
-            $table->enum('payment_frequency', ['monthly', 'annually', 'quarterly', 'one_time_payment'])->default('monthly');
+            $table->enum('payment_frequency', ['monthly', 'one_time_payment'])->default('monthly');
             $table->enum('payment_status', ['pending', 'partial', 'fully_paid', 'overdue'])->default('pending');
             $table->enum('service_status', ['pending', 'ongoing', 'completed', 'cancelled'])->default('pending');
             $table->date('service_start_date')->nullable();
