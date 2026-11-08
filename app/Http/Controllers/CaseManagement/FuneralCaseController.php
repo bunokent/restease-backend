@@ -214,6 +214,14 @@ class FuneralCaseController extends ApiController
                 $data['chapel_id'] = null;
             }
 
+            // When the interment date changes, the existing interment
+            // assignment (driver + vehicle) is no longer valid — clear it.
+            if (array_key_exists('interment_date', $data)
+                && $data['interment_date'] !== $funeralCase->interment_date
+                && $funeralCase->intermentAssignment) {
+                $funeralCase->intermentAssignment()->delete();
+            }
+
             $funeralCase->update($data);
 
             return $this->ok(
