@@ -32,7 +32,7 @@ return new class extends Migration
             $table->foreignUuid('client_id')->constrained()->cascadeOnDelete();
             $table->foreignId('service_package_id')->constrained()->cascadeOnDelete();
             $table->integer('quantity');
-            $table->enum('status', ['active', 'suspended', 'transferred', 'ready_for_use', 'subject_for_approval', 'used'])->default('active');
+            $table->enum('status', ['active', 'inactive', 'lapsed', 'transferred', 'ready_for_use', 'subject_for_approval', 'used'])->default('active');
             $table->foreignId('transferred_to_package_id')->nullable()->constrained('client_packages')->nullOnDelete();
             $table->foreignId('transferred_from_package_id')->nullable()->constrained('client_packages')->nullOnDelete();
             $table->timestamp('transferred_at')->nullable();
@@ -46,7 +46,7 @@ return new class extends Migration
             $table->integer('installment_term')->nullable();
             $table->decimal('total_amount', 10, 2);
             $table->decimal('payment_amount', 10, 2)->nullable();
-            $table->enum('payment_frequency', ['monthly', 'annually', 'quarterly', 'one_time_payment'])->default('monthly');
+            $table->enum('payment_frequency', ['monthly', 'one_time_payment'])->default('monthly');
             $table->enum('payment_status', ['pending', 'partial', 'fully_paid', 'overdue'])->default('pending');
             $table->enum('service_status', ['pending', 'ongoing', 'completed', 'cancelled'])->default('pending');
             $table->date('service_start_date')->nullable();

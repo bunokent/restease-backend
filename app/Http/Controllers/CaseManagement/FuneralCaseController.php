@@ -978,52 +978,93 @@ class FuneralCaseController extends ApiController
                 }
 
                 /* ----------------------------------------------------------
-                 * 3. Create the invoice
+                 * 3. Settle every outstanding invoice for this detail.
+                 *    Case approval pays off the whole plan, so the pending /
+                 *    overdue installments already on record must be marked
+                 *    paid as well — otherwise the package reports "fully
+                 *    paid" while still showing overdue invoices.
                  * ---------------------------------------------------------- */
-                $installmentNumber = $detail->paymentInvoices()->count() + 1;
+                $totalPaid = (float) $detail->paymentInvoices()->sum('amount_paid');
+                $remainingBalance = max(0, (float) $detail->total_amount - $totalPaid);
 
-                $invoice = $detail->paymentInvoices()->create([
-                    'inv_number' => 'INV-'.strtoupper(Str::random(8)),
-                    'installment_number' => $installmentNumber,
-                    'amount_due' => $detail->payment_amount ?? $detail->total_amount,
-                    'amount_paid' => 0,
-                    'status' => 'pending',
-                    'notes' => $data['notes'] ?? null,
-                ]);
+                if ($remainingBalance > 0) {
+                    $outstandingInvoices = $detail->paymentInvoices()
+                        ->whereIn('status', ['pending', 'overdue'])
+                        ->orderBy('installment_number')
+                        ->lockForUpdate()
+                        ->get();
 
-                // Calculate Remaining Balance
-                $totalPaid = $detail->paymentInvoices()->sum('amount_paid');
-                $remainingBalance = max(0, $detail->total_amount - $totalPaid);
+                    $amountRemaining = $remainingBalance;
+
+                    foreach ($outstandingInvoices as $invoice) {
+                        $stillDue = (float) $invoice->amount_due - (float) $invoice->amount_paid;
+                        if ($stillDue <= 0) {
+                            continue;
+                        }
+
+                        $apply = min($amountRemaining, $stillDue);
+
+                        $invoice->amount_paid = (float) $invoice->amount_paid + $apply;
+                        $invoice->payment_method = $data['payment_method'];
+                        $invoice->notes = $data['notes'] ?? $invoice->notes;
+
+                        // GCash / Bank Transfer / Check
+                        $invoice->account_name = $data['account_name'] ?? null;
+
+                        // GCash / Bank Transfer / Card
+                        $invoice->reference_number = $data['reference_number'] ?? null;
+
+                        // Bank Transfer / Check
+                        $invoice->bank_name = $data['bank_name'] ?? null;
+
+                        // Card
+                        $invoice->card_type = $data['card_type'] ?? null;
+
+                        // Check
+                        $invoice->check_number = $data['check_number'] ?? null;
+                        $invoice->check_date = $data['check_date'] ?? null;
+
+                        if ($invoice->amount_paid >= $invoice->amount_due) {
+                            $invoice->status = 'paid';
+                            $invoice->paid_at = now();
+                        }
+
+                        $invoice->save();
+                        $amountRemaining -= $apply;
+                    }
+
+                    // If the schedule does not fully cover the plan total (rounding
+                    // or a short schedule), bank the remainder on a final paid invoice.
+                    if ($amountRemaining > 0.009) {
+                        $installmentNumber =
+                            (int) $detail->paymentInvoices()->max('installment_number') + 1;
+
+                        $detail->paymentInvoices()->create([
+                            'inv_number' => 'INV-'.strtoupper(Str::random(8)),
+                            'installment_number' => $installmentNumber,
+                            'amount_due' => $amountRemaining,
+                            'amount_paid' => $amountRemaining,
+                            'status' => 'paid',
+                            'payment_method' => $data['payment_method'],
+                            'account_name' => $data['account_name'] ?? null,
+                            'reference_number' => $data['reference_number'] ?? null,
+                            'bank_name' => $data['bank_name'] ?? null,
+                            'card_type' => $data['card_type'] ?? null,
+                            'check_number' => $data['check_number'] ?? null,
+                            'check_date' => $data['check_date'] ?? null,
+                            'notes' => $data['notes'] ?? null,
+                            'paid_at' => now(),
+                        ]);
+                    }
+                }
+
+                // The plan is paid off — clear any overdue tracking recorded by
+                // the overdue monitor so the package no longer looks overdue.
+                $detail->consecutive_overdue_months = 0;
+                $detail->save();
 
                 /* ----------------------------------------------------------
-                 * 4. Process the payment immediately
-                 * ---------------------------------------------------------- */
-                $invoice->update([
-                    'amount_paid' => $remainingBalance,
-                    'status' => 'paid',
-                    'payment_method' => $data['payment_method'],
-                    'paid_at' => now(),
-                    'notes' => $data['notes'] ?? $invoice->notes,
-
-                    // GCash / Bank Transfer / Check
-                    'account_name' => $data['account_name'] ?? null,
-
-                    // GCash / Bank Transfer / Card
-                    'reference_number' => $data['reference_number'] ?? null,
-
-                    // Bank Transfer / Check
-                    'bank_name' => $data['bank_name'] ?? null,
-
-                    // Card
-                    'card_type' => $data['card_type'] ?? null,
-
-                    // Check
-                    'check_number' => $data['check_number'] ?? null,
-                    'check_date' => $data['check_date'] ?? null,
-                ]);
-
-                /* ----------------------------------------------------------
-                 * 5. Update Payment Status
+                 * 4. Update Payment Status
                  * ---------------------------------------------------------- */
                 ClientPlanController::updatePaymentStatus($detail);
             });

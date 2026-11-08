@@ -11,3 +11,8 @@ Artisan::command('inspire', function () {
 // Charge monthly late interest on overdue payment batches (runs daily so a
 // missed run is caught up on the next pass).
 Schedule::command('batches:accrue-late-interest')->daily();
+
+// Monitor client package overdue payments and update statuses
+// (inactivate after 3 consecutive months, lapse after 6 consecutive months
+// or re-lapse after reinstatement). Runs on the first day of each month.
+Schedule::command('packages:monitor-overdue')->monthly();

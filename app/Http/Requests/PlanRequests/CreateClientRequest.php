@@ -40,7 +40,7 @@ class CreateClientRequest extends FormRequest
             'installment_term' => ['nullable', 'integer', 'min:1'], // in years
             'payment_frequency' => [
                 'required',
-                Rule::in(['monthly', 'annually', 'quarterly', 'one_time_payment']),
+                Rule::in(['monthly', 'one_time_payment']),
             ],
             'payment_start_date' => ['required', 'date'],
             'service_start_date' => ['nullable', 'date'],

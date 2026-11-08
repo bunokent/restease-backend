@@ -36,7 +36,7 @@ class UpdateClientPackageRequest extends FormRequest
             'payment_frequency' => [
                 'sometimes',
                 'required',
-                Rule::in(['monthly', 'annually', 'quarterly', 'one_time_payment']),
+                Rule::in(['monthly', 'one_time_payment']),
             ],
             'payment_start_date' => ['sometimes', 'required', 'date'],
 

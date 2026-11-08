@@ -28,7 +28,7 @@ class CreateServicePackageRequest extends FormRequest
             'description' => ['required', 'string'],
             'terms' => ['nullable', 'string'],
             'available_payment_frequencies' => ['required', 'array', 'min:1'],
-            'available_payment_frequencies.*' => ['string', 'in:monthly,quarterly,annually,one_time_payment'],
+            'available_payment_frequencies.*' => ['string', 'in:monthly,one_time_payment'],
             'price' => ['required', 'numeric', 'min:0'],
             'base_price' => ['required', 'numeric', 'min:0'],
             'discount' => ['sometimes', 'numeric', 'min:0', 'max:100'],

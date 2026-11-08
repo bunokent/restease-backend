@@ -46,7 +46,7 @@ class ServicePackageSeeder extends Seeder
                 'description' => 'Essential memorial services with standard casket and basic inclusions.',
                 'base_price_input' => 12000.00,
                 'discount' => 0,
-                'available_payment_frequencies' => ['monthly', 'quarterly', 'annually', 'one_time_payment'],
+                'available_payment_frequencies' => ['monthly', 'one_time_payment'],
                 'inclusions' => ['Basic Casket', 'Memorial Service', 'Transportation'],
             ],
             [
@@ -54,7 +54,7 @@ class ServicePackageSeeder extends Seeder
                 'description' => 'Comprehensive memorial services with premium casket and standard inclusions.',
                 'base_price_input' => 20000.00,
                 'discount' => 5,
-                'available_payment_frequencies' => ['monthly', 'quarterly', 'annually', 'one_time_payment'],
+                'available_payment_frequencies' => ['monthly', 'one_time_payment'],
                 'inclusions' => ['Premium Casket', 'Memorial Service', 'Transportation', 'Flowers', 'Catering'],
             ],
             [
@@ -62,7 +62,7 @@ class ServicePackageSeeder extends Seeder
                 'description' => 'Complete memorial services with luxury casket and premium inclusions.',
                 'base_price_input' => 35000.00,
                 'discount' => 10,
-                'available_payment_frequencies' => ['monthly', 'quarterly', 'annually', 'one_time_payment'],
+                'available_payment_frequencies' => ['monthly', 'one_time_payment'],
                 'inclusions' => ['Luxury Casket', 'Memorial Service', 'Transportation', 'Flowers', 'Catering', 'Audio-Visual', 'Event Hall'],
             ],
             [
@@ -70,7 +70,7 @@ class ServicePackageSeeder extends Seeder
                 'description' => 'Complete cremation services with urn and memorial inclusions.',
                 'base_price_input' => 15000.00,
                 'discount' => 0,
-                'available_payment_frequencies' => ['monthly', 'quarterly', 'one_time_payment'],
+                'available_payment_frequencies' => ['monthly', 'one_time_payment'],
                 'inclusions' => ['Cremation Urn', 'Cremation Service', 'Transportation', 'Memorial Service'],
             ],
             [
@@ -78,7 +78,7 @@ class ServicePackageSeeder extends Seeder
                 'description' => 'Environmentally conscious memorial services with biodegradable materials.',
                 'base_price_input' => 16000.00,
                 'discount' => 0,
-                'available_payment_frequencies' => ['annually', 'one_time_payment'],
+                'available_payment_frequencies' => ['one_time_payment'],
                 'inclusions' => ['Biodegradable Casket', 'Eco-Friendly Service', 'Transportation'],
             ],
             [
@@ -86,7 +86,7 @@ class ServicePackageSeeder extends Seeder
                 'description' => 'Pre-planned memorial services with flexible payment options.',
                 'base_price_input' => 25000.00,
                 'discount' => 7,
-                'available_payment_frequencies' => ['monthly', 'quarterly', 'annually'],
+                'available_payment_frequencies' => ['monthly'],
                 'inclusions' => ['Standard Casket', 'Memorial Service', 'Transportation', 'Flowers'],
             ],
             [
@@ -94,7 +94,7 @@ class ServicePackageSeeder extends Seeder
                 'description' => 'All-inclusive deluxe memorial services with complete amenities.',
                 'base_price_input' => 50000.00,
                 'discount' => 12,
-                'available_payment_frequencies' => ['monthly', 'quarterly', 'annually', 'one_time_payment'],
+                'available_payment_frequencies' => ['monthly', 'one_time_payment'],
                 'inclusions' => ['Luxury Casket', 'Memorial Service', 'Transportation', 'Flowers',
                     'Catering', 'Audio-Visual', 'Event Hall', 'Hotel Accommodation', 'Memorial Video'],
             ],

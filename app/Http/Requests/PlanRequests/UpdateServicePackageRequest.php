@@ -19,7 +19,7 @@ class UpdateServicePackageRequest extends FormRequest
             'description' => ['sometimes', 'string'],
             'status' => ['sometimes', 'in:active,inactive'],
             'available_payment_frequencies' => ['sometimes', 'array', 'min:1'],
-            'available_payment_frequencies.*' => ['string', 'in:monthly,quarterly,annually,one_time_payment'],
+            'available_payment_frequencies.*' => ['string', 'in:monthly,one_time_payment'],
             'price' => ['sometimes', 'numeric', 'min:0'],
             'base_price' => ['sometimes', 'numeric', 'min:0'],
             'discount' => ['sometimes', 'numeric', 'min:0', 'max:100'],
