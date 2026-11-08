@@ -123,11 +123,15 @@ class PayrollController extends ApiController
             ->orderByDesc('created_at');
 
         if ($search !== '') {
-            $query->where(function ($sub) use ($search) {
-                $sub->where('payslip_number', 'like', '%'.$search.'%')
-                    ->orWhereHas('employee', function ($employeeQuery) use ($search) {
-                        $employeeQuery->where('f_name', 'like', '%'.$search.'%')
-                            ->orWhere('l_name', 'like', '%'.$search.'%');
+            // Case-insensitive name / number search (LOWER works on both
+            // PostgreSQL and the SQLite test connection).
+            $like = '%'.strtolower($search).'%';
+
+            $query->where(function ($sub) use ($like) {
+                $sub->whereRaw('LOWER(payslip_number) LIKE ?', [$like])
+                    ->orWhereHas('employee', function ($employeeQuery) use ($like) {
+                        $employeeQuery->whereRaw('LOWER(f_name) LIKE ?', [$like])
+                            ->orWhereRaw('LOWER(l_name) LIKE ?', [$like]);
                     });
             });
         }
@@ -759,23 +763,29 @@ class PayrollController extends ApiController
             ]);
         }
 
-        // Cash must actually be released for the period before any payslip can
-        // be settled — otherwise the payroll would be marked received without
-        // the corresponding disbursement.
-        $hasDisbursed = CashDisbursementRequest::where('payroll_period_id', $payslip->payroll_period_id)
-            ->whereNotNull('disbursed_at')
-            ->exists();
+        // A payslip that still owes money can only be settled once the period's
+        // cash has actually been released. A zero-net payslip owes nothing, so
+        // it can be marked received straight away and the period auto-closes.
+        if ((float) $payslip->net_amount > 0) {
+            $hasDisbursed = CashDisbursementRequest::where('payroll_period_id', $payslip->payroll_period_id)
+                ->whereNotNull('disbursed_at')
+                ->exists();
 
-        if (! $hasDisbursed) {
-            return $this->unprocessableEntity([
-                'errors' => ['disbursement' => ['The payroll period cash disbursement must be disbursed before payslips can be marked as received.']],
-            ]);
+            if (! $hasDisbursed) {
+                return $this->unprocessableEntity([
+                    'errors' => ['disbursement' => ['The payroll period cash disbursement must be disbursed before payslips can be marked as received.']],
+                ]);
+            }
         }
 
         DB::transaction(function () use ($payslip, $validated) {
             $payslip->status = PayrollStatus::Received->value;
             $payslip->received_at = $validated['received_at'] ?? now()->toDateString();
             $payslip->save();
+
+            // The cash paid out for this payslip leaves the period's
+            // disbursement, so its balance is drawn down by the net amount.
+            $this->debitPeriodDisbursement($payslip);
 
             // Auto-close the period once every payslip in it is settled.
             $this->closePeriodIfSettled($payslip->payroll_period_id);
@@ -789,6 +799,26 @@ class PayrollController extends ApiController
             : 'Payslip marked as received.';
 
         return $this->ok($message, $payslip->load(self::PAYSLIP_RELATIONS));
+    }
+
+    /**
+     * Draw a payslip's net amount down from its period's cash disbursement
+     * balance. Marking a payslip as received means that cash is now in the
+     * employee's hands, so it is no longer part of the disbursement's balance.
+     * The balance never drops below zero.
+     */
+    private function debitPeriodDisbursement(Payslip $payslip): void
+    {
+        $disbursement = $this->periodDisbursement($payslip->payroll_period_id);
+
+        if ($disbursement === null) {
+            return;
+        }
+
+        $remaining = round((float) $disbursement->balance - (float) $payslip->net_amount, 2);
+
+        $disbursement->balance = max(0.0, $remaining);
+        $disbursement->save();
     }
 
     /**
