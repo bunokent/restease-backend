@@ -47,7 +47,7 @@ class PurchaseOrderController extends ApiController
         $status = $request->query('status', 'draft');
         $search = $request->query('search', '');
 
-        $validStatus = ['draft', 'pending', 'approved', 'declined', 'completed', 'all'];
+        $validStatus = ['draft', 'pending', 'approved', 'declined', 'completed', 'cancelled', 'all'];
         if (! in_array($status, $validStatus)) {
             $status = 'draft';
         }
@@ -803,6 +803,103 @@ class PurchaseOrderController extends ApiController
         return $this->ok($message, $purchaseOrder);
     }
 
+    /**
+     * Cancel a whole purchase order that has not been delivered against yet.
+     *
+     * Every line is closed short (nothing was received), so all connected
+     * request items return to the request pool (their full requested quantity
+     * becomes orderable again) and their requestors are notified. Admins are
+     * alerted that the order was cancelled.
+     */
+    public function cancel(string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::with([
+            'purchaseItems.requestItems.request.employee',
+            'purchaseItems.itemDetail.item',
+        ])->find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        if (! in_array($purchaseOrder->status, ['pending', 'approved'], true)) {
+            return $this->badRequest('Only pending or approved purchase orders can be cancelled.');
+        }
+
+        // A purchase order can only be cancelled while nothing has been delivered.
+        if ($purchaseOrder->deliveries()->exists()) {
+            return $this->badRequest('This purchase order cannot be cancelled because a delivery has already been made.');
+        }
+
+        $notification = app(PurchaseRequestNotification::class);
+
+        try {
+            DB::transaction(function () use ($purchaseOrder, $notification) {
+                $updateRequestStatus = app(UpdateRequestStatus::class);
+                $affectedRequestIds = collect();
+
+                foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
+                    foreach ($purchaseItem->requestItems as $requestItem) {
+                        // Nothing was received on this order, so release its
+                        // allocation (the whole requested quantity returns to
+                        // the request pool).
+                        $purchaseItem->requestItems()->updateExistingPivot($requestItem->id, [
+                            'quantity_received' => 0,
+                        ]);
+
+                        // Request items already settled elsewhere (delivered) or
+                        // declined stay terminal - only reopen open lines.
+                        if (! in_array($requestItem->status, ['pending', 'approved'], true)) {
+                            continue;
+                        }
+
+                        $notification->notifyShortFulfilled($requestItem, 0.0);
+
+                        $requestItem->update(['status' => 'pending']);
+
+                        $affectedRequestIds->push($requestItem->request_id);
+                    }
+
+                    $purchaseItem->update(['fulfillment_status' => 'cancelled_remaining']);
+                }
+
+                // Flipping the status also fires the admin cancellation notice.
+                $purchaseOrder->update(['status' => 'cancelled']);
+
+                // The order no longer needs its cash - reject any still-pending
+                // disbursement raised to pay for it.
+                app(SyncPurchaseOrderDisbursement::class)->decline(
+                    $purchaseOrder,
+                    "Cancelled with purchase order {$purchaseOrder->po_number}."
+                );
+
+                Request::with('requestItems')
+                    ->whereIn('id', $affectedRequestIds->filter()->unique()->values())
+                    ->get()
+                    ->each(fn (Request $req) => $updateRequestStatus->execute($req));
+            });
+        } catch (Throwable $e) {
+            Log::error('Failed to cancel purchase order', [
+                'message' => $e->getMessage(),
+                'purchase_order_id' => $id,
+            ]);
+
+            return $this->internalServerError('Failed to cancel the purchase order.');
+        }
+
+        $purchaseOrder->refresh()->load([
+            'purchaseItems.requestItems.request.employee',
+            'purchaseItems.itemDetail.item',
+            'supplier',
+        ]);
+
+        return $this->ok('Purchase order cancelled.', $purchaseOrder);
+    }
+
     public function markAsCompleted(string $id, MarkPOAsCompleteRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -1076,7 +1173,7 @@ class PurchaseOrderController extends ApiController
     {
         $status = $request->query('status', '');
 
-        $validStatus = ['pending', 'approved', 'draft', 'completed', 'declined'];
+        $validStatus = ['pending', 'approved', 'draft', 'completed', 'declined', 'cancelled'];
 
         if (! in_array($status, $validStatus)) {
             return $this->badRequest('Invalid status.');

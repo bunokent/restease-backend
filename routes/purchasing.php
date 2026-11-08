@@ -57,6 +57,9 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     // Closing a line short is the custodian's call; admins only review.
     Route::post('/{id}/items/{itemId}/cancel-remaining', [PurchaseOrderController::class, 'cancelRemaining'])
         ->middleware('role:'.RoleName::PropertyCustodian->value);
+    // Cancelling a whole (undelivered) order is likewise the custodian's call.
+    Route::post('/{id}/cancel', [PurchaseOrderController::class, 'cancel'])
+        ->middleware('role:'.RoleName::PropertyCustodian->value);
     Route::post('/{id}/disbursements', [PurchaseOrderController::class, 'storeDisbursement']);
     Route::get('/{id}/receipt', [PurchaseOrderController::class, 'viewReceipt']);
     Route::get('/{id}/pdf', [PurchaseOrderController::class, 'downloadPdf']);

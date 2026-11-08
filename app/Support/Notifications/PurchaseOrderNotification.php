@@ -42,6 +42,7 @@ class PurchaseOrderNotification
             'pending' => $this->notifyAdminsOfPendingReview($purchaseOrder),
             'approved' => $this->notifyCustodianOfDecision($purchaseOrder, 'approved'),
             'declined' => $this->notifyCustodianOfDecision($purchaseOrder, 'declined'),
+            'cancelled' => $this->notifyAdminsOfCancellation($purchaseOrder),
             default => null,
         };
     }
@@ -62,6 +63,27 @@ class PurchaseOrderNotification
                 'title' => 'Purchase Order Awaiting Review',
                 'message' => "Purchase order {$purchaseOrder->po_number} is pending admin review.",
                 'link' => "/admin/purchase-orders/{$purchaseOrder->id}/review",
+                'is_read' => false,
+            ]);
+        }
+    }
+
+    /**
+     * A Property Custodian cancelled an undelivered order -> alert every Admin.
+     */
+    public function notifyAdminsOfCancellation(PurchaseOrder $purchaseOrder): void
+    {
+        $admins = User::whereHas('roles', function ($query) {
+            $query->where('name', RoleName::Admin->value);
+        })->get();
+
+        foreach ($admins as $admin) {
+            Notification::create([
+                'user_id' => $admin->id,
+                'type' => 'purchase_order_cancelled',
+                'title' => 'Purchase Order Cancelled',
+                'message' => "Purchase order {$purchaseOrder->po_number} has been cancelled.",
+                'link' => "/admin/purchase-orders/{$purchaseOrder->id}",
                 'is_read' => false,
             ]);
         }
