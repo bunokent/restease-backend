@@ -444,31 +444,65 @@ class PurchaseOrderController extends ApiController
             return $this->badRequest('Invalid Purchase order ID');
         }
 
-        $purchaseOrder = PurchaseOrder::with(['purchaseItems', 'purchaseItems.requestItems'])->find($id);
+        $purchaseOrder = PurchaseOrder::with(['purchaseItems.requestItems'])->find($id);
 
         if (! $purchaseOrder) {
             return $this->notFound('Purchase order not found');
         }
 
-        if (in_array($purchaseOrder->status, ['pending', 'draft'])) {
-            return $this->badRequest('Purchase order is not in pending status');
+        // Only a draft order can be voided. Once it has been submitted it must
+        // go through the review flow (declined) instead of being removed.
+        if ($purchaseOrder->status !== 'draft') {
+            return $this->badRequest('Only draft purchase orders can be voided.');
         }
 
-        foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
-            if ($purchaseItem->requestItems) {
-                foreach ($purchaseItem->requestItems as $requestItem) {
-                    $requestItem->update(['status' => 'pending']);
+        try {
+            DB::transaction(function () use ($purchaseOrder) {
+                // Snapshot the connected request items before the lines (and
+                // their pivot rows) are removed.
+                $requestItems = $purchaseOrder->purchaseItems
+                    ->flatMap(fn ($purchaseItem) => $purchaseItem->requestItems)
+                    ->unique('id');
 
-                    $requestItem->request->update(['status' => 'pending']);
+                foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
+                    $purchaseItem->delete();
                 }
-            }
 
-            $purchaseItem->delete();
+                // Put each connected request item back in line with the
+                // allocations that remain after the voided order is gone.
+                foreach ($requestItems as $requestItem) {
+                    $orderedQuantity = (float) $requestItem
+                        ->purchaseItems()
+                        ->sum('purchase_request_items.quantity');
+
+                    $requestItem->update([
+                        'status' => $orderedQuantity >= (float) $requestItem->quantity
+                            ? 'approved'
+                            : 'pending',
+                    ]);
+                }
+
+                // Recompute the parent request status from its items.
+                foreach ($requestItems->pluck('request_id')->unique() as $requestId) {
+                    $request = Request::find($requestId);
+
+                    if ($request) {
+                        app(UpdateRequestStatus::class)->execute($request);
+                    }
+                }
+
+                $purchaseOrder->delete();
+            });
+        } catch (Throwable $throwable) {
+            Log::error('Failed to void purchase order', [
+                'message' => $throwable->getMessage(),
+                'purchase_order_id' => $purchaseOrder->id,
+            ]);
+
+            return $this->internalServerError('Something went wrong while voiding the purchase order.');
         }
 
-        $purchaseOrder->delete();
-
-        return $this->ok('Purchase order deleted successfully.');
+        return $this->ok('Purchase order voided successfully.');
     }
 
     public function decline(string $id, DeclinePORequest $request): JsonResponse
