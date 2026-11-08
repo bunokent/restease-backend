@@ -274,6 +274,7 @@ class PurchaseOrderController extends ApiController
             DB::transaction(function () use ($purchaseOrder, $data, $changes, $previousTerms) {
                 $updateRequestStatus = app(UpdateRequestStatus::class);
                 $affectedRequestIds = collect();
+                $affectedRequestItemIds = collect();
 
                 $existingIds = $purchaseOrder->purchaseItems->pluck('id')->all();
                 $incomingIds = collect($data['purchase_items'])->pluck('id')->all();
@@ -321,11 +322,12 @@ class PurchaseOrderController extends ApiController
                         $purchaseItem->requestItems->pluck('request_id')
                     );
 
-                    foreach ($purchaseItem->requestItems as $requestItem) {
-                        if ($requestItem->status === 'approved') {
-                            $requestItem->update(['status' => 'pending']);
-                        }
-                    }
+                    // The removed line's allocations are released, so these
+                    // request items are recomputed against whatever still
+                    // covers them once the line is gone.
+                    $affectedRequestItemIds = $affectedRequestItemIds->merge(
+                        $purchaseItem->requestItems->pluck('id')
+                    );
 
                     $purchaseItem->requestItems()->detach();
                     $purchaseItem->delete();
@@ -391,9 +393,28 @@ class PurchaseOrderController extends ApiController
                         ->all();
 
                     $item->requestItems()->sync($pivot);
+
+                    // The line's quantity may have changed, so re-derive the
+                    // status of both the request items dropped from the line
+                    // and the ones now allocated to it.
+                    $affectedRequestItemIds = $affectedRequestItemIds
+                        ->merge($item->requestItems->pluck('id'))
+                        ->merge($newRequestItemIds);
                 }
 
-                // ── 3. Recalculate parent Request status once per affected request ──
+                // ── 3. Re-derive each affected request item from its allocations ──
+                $requestItemIds = $affectedRequestItemIds
+                    ->filter()
+                    ->unique()
+                    ->values();
+
+                if ($requestItemIds->isNotEmpty()) {
+                    RequestItem::whereIn('id', $requestItemIds)
+                        ->get()
+                        ->each(fn ($requestItem) => $this->syncRequestItemStatus($requestItem));
+                }
+
+                // ── 4. Recalculate parent Request status once per affected request ──
                 $requestIds = $affectedRequestIds
                     ->filter()
                     ->unique()
@@ -471,15 +492,7 @@ class PurchaseOrderController extends ApiController
                 // Put each connected request item back in line with the
                 // allocations that remain after the voided order is gone.
                 foreach ($requestItems as $requestItem) {
-                    $orderedQuantity = (float) $requestItem
-                        ->purchaseItems()
-                        ->sum('purchase_request_items.quantity');
-
-                    $requestItem->update([
-                        'status' => $orderedQuantity >= (float) $requestItem->quantity
-                            ? 'approved'
-                            : 'pending',
-                    ]);
+                    $this->syncRequestItemStatus($requestItem);
                 }
 
                 // Recompute the parent request status from its items.
@@ -1072,6 +1085,31 @@ class PurchaseOrderController extends ApiController
         $poCount = PurchaseOrder::where('status', $status)->count();
 
         return $this->ok(strtoupper($status).' status fetched successfully.', $poCount);
+    }
+
+    /**
+     * Re-derive a request item's status from the quantity actually allocated
+     * to non-declined purchase order lines: `approved` once the full requested
+     * quantity is covered, `pending` otherwise. Declined/completed items are
+     * terminal decisions and are left untouched.
+     */
+    private function syncRequestItemStatus(RequestItem $requestItem): void
+    {
+        if (! in_array($requestItem->status, ['pending', 'approved'], true)) {
+            return;
+        }
+
+        $orderedQuantity = (float) $requestItem->purchaseItems()
+            ->where('purchase_items.status', '!=', 'declined')
+            ->sum('purchase_request_items.quantity');
+
+        $status = $orderedQuantity + 0.0001 >= (float) $requestItem->quantity
+            ? 'approved'
+            : 'pending';
+
+        if ($requestItem->status !== $status) {
+            $requestItem->update(['status' => $status]);
+        }
     }
 
     // ------------------------------------------------------------------
