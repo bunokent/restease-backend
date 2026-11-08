@@ -216,6 +216,7 @@ class IntermentAssignmentController extends ApiController
 
             $query = IntermentAssignment::with([
                 'funeralCase.deceasedProfile',
+                'funeralCase.chapel',
                 'vehicle',
             ])
                 ->where('driver_id', $employee->id)

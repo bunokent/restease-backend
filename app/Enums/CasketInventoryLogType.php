@@ -8,4 +8,5 @@ enum CasketInventoryLogType: string
     case Return = 'return';
     case Adjustment = 'adjustment';
     case Manufacture = 'manufacture';
+    case Usage = 'usage';
 }

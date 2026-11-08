@@ -15,6 +15,16 @@ class IntermentAssignmentResource extends JsonResource
             'id' => $this->id,
             'funeral_case_id' => $this->funeral_case_id,
             'case_number' => $this->whenLoaded('funeralCase', fn () => $this->funeralCase->case_number),
+            'interment_date' => $this->whenLoaded('funeralCase', fn () => $this->funeralCase->interment_date),
+            'interment_time' => $this->whenLoaded('funeralCase', fn () => $this->funeralCase->interment_time),
+            'interment_place' => $this->whenLoaded('funeralCase', fn () => $this->funeralCase->interment_place),
+            'interment_type' => $this->whenLoaded('funeralCase', fn () => $this->funeralCase->interment_type),
+            'chapel' => $this->whenLoaded('funeralCase', function () {
+                return $this->funeralCase->chapel ? [
+                    'name' => $this->funeralCase->chapel->name,
+                    'code' => $this->funeralCase->chapel->code,
+                ] : null;
+            }),
 
             'driver' => $this->whenLoaded('driver', function () {
                 return [
