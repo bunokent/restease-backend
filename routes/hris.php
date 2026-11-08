@@ -71,7 +71,6 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::HRPersonnel->value.','.Role
     Route::post('/generate', [PayrollController::class, 'generate']);
     Route::patch('/{id}/deductions', [PayrollController::class, 'updateDeductions']);
     Route::patch('/{id}/finalize', [PayrollController::class, 'finalize']);
-    Route::patch('/{id}/unfinalize', [PayrollController::class, 'unfinalize']);
     Route::patch('/{id}/mark-received', [PayrollController::class, 'markReceived']);
 });
 

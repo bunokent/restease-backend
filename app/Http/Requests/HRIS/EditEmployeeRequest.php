@@ -57,7 +57,7 @@ class EditEmployeeRequest extends FormRequest
             'civil_status' => ['required', 'string', Rule::in(['single', 'married', 'widowed', 'separated'])],
             'contact_number' => ['required', 'string', 'phone:PH'],
             'address' => ['required', 'string', 'max:255'],
-            'signature' => ['nullable', 'string', 'max:2000000'],
+            'signature' => ['required', 'string', 'max:2000000'],
 
             // The educational background is a single row. Sending null removes
             // it; sending an object replaces it. Once the object is present,
@@ -156,6 +156,7 @@ class EditEmployeeRequest extends FormRequest
             'contact_number.phone' => 'Enter a valid contact number.',
             'address.required' => 'Address is required.',
             'address.max' => 'Address is too long.',
+            'signature.required' => 'Signature is required.',
 
             // The nested rows would otherwise read as
             // "The educational backgrounds.0.highest attainment field is

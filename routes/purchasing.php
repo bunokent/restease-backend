@@ -148,9 +148,12 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
  * ★─────── Cash Returns  ───────★
  *
  * Unused cash handed back against a cash disbursement. It is an issue, not a
- * request, so it lives with the purchasing cash flow. Both roles manage it.
+ * request, so it lives with the purchasing cash flow. The property custodian,
+ * HR personnel (against payroll disbursements) and the administrator manage it.
  */
-Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])->prefix('cash-returns')->group(function () {
+$cashReturnRoles = 'role:'.RoleName::PropertyCustodian->value.','.RoleName::HRPersonnel->value.','.RoleName::Admin->value;
+
+Route::middleware(['auth:sanctum', $cashReturnRoles])->prefix('cash-returns')->group(function () {
     Route::get('/', [CashReturnController::class, 'index']);
     Route::get('/{id}', [CashReturnController::class, 'show']);
     Route::get('/{id}/form', [CashReturnController::class, 'downloadForm']);
@@ -160,5 +163,5 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
 });
 
 // Issue a cash return against the disbursement's remaining balance.
-Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.','.RoleName::Admin->value])
+Route::middleware(['auth:sanctum', $cashReturnRoles])
     ->post('cash-disbursement-request/{id}/returns', [CashReturnController::class, 'store']);

@@ -16,6 +16,7 @@ use App\Models\BodyRetrievalRecord;
 use App\Models\CashAdvanceRequest;
 use App\Models\CashDisbursementRequest;
 use App\Models\CashRequestUpdate;
+use App\Models\Employee;
 use App\Models\IntermentAssignment;
 use App\Models\ManufacturedCasket;
 use App\Models\PayRate;
@@ -122,11 +123,15 @@ class PayrollController extends ApiController
             ->orderByDesc('created_at');
 
         if ($search !== '') {
-            $query->where(function ($sub) use ($search) {
-                $sub->where('payslip_number', 'like', '%'.$search.'%')
-                    ->orWhereHas('employee', function ($employeeQuery) use ($search) {
-                        $employeeQuery->where('f_name', 'like', '%'.$search.'%')
-                            ->orWhere('l_name', 'like', '%'.$search.'%');
+            // Case-insensitive name / number search (LOWER works on both
+            // PostgreSQL and the SQLite test connection).
+            $like = '%'.strtolower($search).'%';
+
+            $query->where(function ($sub) use ($like) {
+                $sub->whereRaw('LOWER(payslip_number) LIKE ?', [$like])
+                    ->orWhereHas('employee', function ($employeeQuery) use ($like) {
+                        $employeeQuery->whereRaw('LOWER(f_name) LIKE ?', [$like])
+                            ->orWhereRaw('LOWER(l_name) LIKE ?', [$like]);
                     });
             });
         }
@@ -346,6 +351,18 @@ class PayrollController extends ApiController
             ]);
         }
 
+        // Once a payslip in the period has been finalized it is locked, so the
+        // period's dates can no longer move out from under it.
+        $hasFinalizedPayslip = Payslip::where('payroll_period_id', $period->id)
+            ->whereIn('status', [PayrollStatus::Finalized->value, PayrollStatus::Received->value])
+            ->exists();
+
+        if ($hasFinalizedPayslip) {
+            return $this->unprocessableEntity([
+                'errors' => ['status' => ['This payroll period cannot be updated because it already has a finalized payslip.']],
+            ]);
+        }
+
         $validated = $request->validate([
             'start_date' => ['required', 'date_format:Y-m-d'],
             'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
@@ -543,6 +560,21 @@ class PayrollController extends ApiController
             }
         }
 
+        // Deductions may never push the net pay below zero. The submitted list
+        // is what the payslip will hold once saved, so its total is compared
+        // against the gross pay up front.
+        $gross = round((float) $payslip->gross_amount, 2);
+        $submittedTotal = round((float) collect($rows)->sum('amount'), 2);
+
+        if ($submittedTotal > $gross) {
+            $message = 'The total deductions (₱'.number_format($submittedTotal, 2).') cannot exceed the gross pay (₱'.number_format($gross, 2).'). Net pay cannot be negative.';
+
+            return $this->unprocessableEntity([
+                'message' => $message,
+                'errors' => ['deductions' => [$message]],
+            ]);
+        }
+
         DB::transaction(function () use ($payslip, $rows) {
             $this->syncAdjustments($payslip, $rows);
             $this->recalculateAdjustments($payslip);
@@ -634,7 +666,16 @@ class PayrollController extends ApiController
 
         $payslip->save();
 
-        return $this->ok('Payslip finalized successfully.', $payslip->load(self::PAYSLIP_RELATIONS));
+        // Once the last obligation is finalized the period's cash disbursement
+        // is raised for the administrators to review automatically.
+        $period = PayrollPeriod::find($payslip->payroll_period_id);
+        $autoDisbursed = $period !== null && $this->autoDisburseIfAllFinalized($period);
+
+        $message = $autoDisbursed
+            ? 'Payslip finalized successfully. All payslips are finalized — a cash disbursement request was raised automatically.'
+            : 'Payslip finalized successfully.';
+
+        return $this->ok($message, $payslip->load(self::PAYSLIP_RELATIONS));
     }
 
     /**
@@ -675,45 +716,19 @@ class PayrollController extends ApiController
             }
         });
 
+        // Once every obligation is finalized the period's cash disbursement is
+        // raised for the administrators to review automatically.
+        $autoDisbursed = $this->autoDisburseIfAllFinalized($period);
+
         $message = $finalized > 0
             ? 'Finalized '.$finalized.' payslip'.($finalized === 1 ? '' : 's').'.'
             : 'No draft payslips to finalize.';
 
+        if ($autoDisbursed) {
+            $message .= ' All payslips are finalized — a cash disbursement request was raised automatically.';
+        }
+
         return $this->ok($message, ['finalized' => $finalized]);
-    }
-
-    /**
-     * Unlock a finalized payslip, returning it to draft so it can be edited
-     * again. Only finalized payslips can be unlocked — a paid one is settled.
-     */
-    public function unfinalize(string $id): JsonResponse
-    {
-        if (! $this->canManagePayroll()) {
-            return $this->unauthorized();
-        }
-
-        if (! Str::isUuid($id)) {
-            return $this->badRequest('Invalid payslip ID');
-        }
-
-        $payslip = Payslip::find($id);
-
-        if (! $payslip) {
-            return $this->notFound('Payslip not found.');
-        }
-
-        if (! $payslip->isFinalized()) {
-            return $this->unprocessableEntity([
-                'errors' => ['status' => ['Only finalized payslips can be reverted to draft.']],
-            ]);
-        }
-
-        $payslip->status = PayrollStatus::Draft->value;
-        $payslip->payslip_number = null;
-        $payslip->received_at = null;
-        $payslip->save();
-
-        return $this->ok('Payslip reverted to draft.', $payslip->load(self::PAYSLIP_RELATIONS));
     }
 
     /**
@@ -748,23 +763,29 @@ class PayrollController extends ApiController
             ]);
         }
 
-        // Cash must actually be released for the period before any payslip can
-        // be settled — otherwise the payroll would be marked received without
-        // the corresponding disbursement.
-        $hasDisbursed = CashDisbursementRequest::where('payroll_period_id', $payslip->payroll_period_id)
-            ->whereNotNull('disbursed_at')
-            ->exists();
+        // A payslip that still owes money can only be settled once the period's
+        // cash has actually been released. A zero-net payslip owes nothing, so
+        // it can be marked received straight away and the period auto-closes.
+        if ((float) $payslip->net_amount > 0) {
+            $hasDisbursed = CashDisbursementRequest::where('payroll_period_id', $payslip->payroll_period_id)
+                ->whereNotNull('disbursed_at')
+                ->exists();
 
-        if (! $hasDisbursed) {
-            return $this->unprocessableEntity([
-                'errors' => ['disbursement' => ['The payroll period cash disbursement must be disbursed before payslips can be marked as received.']],
-            ]);
+            if (! $hasDisbursed) {
+                return $this->unprocessableEntity([
+                    'errors' => ['disbursement' => ['The payroll period cash disbursement must be disbursed before payslips can be marked as received.']],
+                ]);
+            }
         }
 
         DB::transaction(function () use ($payslip, $validated) {
             $payslip->status = PayrollStatus::Received->value;
             $payslip->received_at = $validated['received_at'] ?? now()->toDateString();
             $payslip->save();
+
+            // The cash paid out for this payslip leaves the period's
+            // disbursement, so its balance is drawn down by the net amount.
+            $this->debitPeriodDisbursement($payslip);
 
             // Auto-close the period once every payslip in it is settled.
             $this->closePeriodIfSettled($payslip->payroll_period_id);
@@ -778,6 +799,26 @@ class PayrollController extends ApiController
             : 'Payslip marked as received.';
 
         return $this->ok($message, $payslip->load(self::PAYSLIP_RELATIONS));
+    }
+
+    /**
+     * Draw a payslip's net amount down from its period's cash disbursement
+     * balance. Marking a payslip as received means that cash is now in the
+     * employee's hands, so it is no longer part of the disbursement's balance.
+     * The balance never drops below zero.
+     */
+    private function debitPeriodDisbursement(Payslip $payslip): void
+    {
+        $disbursement = $this->periodDisbursement($payslip->payroll_period_id);
+
+        if ($disbursement === null) {
+            return;
+        }
+
+        $remaining = round((float) $disbursement->balance - (float) $payslip->net_amount, 2);
+
+        $disbursement->balance = max(0.0, $remaining);
+        $disbursement->save();
     }
 
     /**
@@ -990,7 +1031,8 @@ class PayrollController extends ApiController
 
         $validated = $request->validate([
             'required_disbursement_date' => ['required', 'date', 'date_format:Y-m-d', 'after_or_equal:today'],
-            'payment_method' => ['required', 'in:cash,cheque,bank_transfer,online'],
+            // Payroll is paid out in cash only.
+            'payment_method' => ['required', 'in:cash'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -1004,28 +1046,14 @@ class PayrollController extends ApiController
         }
 
         try {
-            $disbursement = DB::transaction(function () use ($period, $employee, $validated, $total) {
-                $disbursement = CashDisbursementRequest::create([
-                    'request_number' => $this->generateDisbursementNumber(),
-                    'employee_id' => $employee->id,
-                    'payroll_period_id' => $period->id,
-                    'purpose' => sprintf(
-                        'Payroll disbursement for %s to %s',
-                        Carbon::parse($period->start_date)->format('M j, Y'),
-                        Carbon::parse($period->end_date)->format('M j, Y'),
-                    ),
-                    'expense_category' => 'Payroll',
-                    'requested_amount' => $total,
-                    'required_disbursement_date' => $validated['required_disbursement_date'],
-                    'payment_method' => $validated['payment_method'],
-                    'status' => 'pending',
-                    'remarks' => $validated['remarks'] ?? null,
-                ]);
-
-                $this->recordDisbursementHistory($disbursement, $employee->id);
-
-                return $disbursement;
-            });
+            $disbursement = $this->createPeriodDisbursement(
+                $period,
+                $employee,
+                $total,
+                $validated['required_disbursement_date'],
+                $validated['payment_method'],
+                $validated['remarks'] ?? null,
+            );
         } catch (Throwable $throwable) {
             Log::error('Failed to create payroll cash disbursement request', [
                 'message' => $throwable->getMessage(),
@@ -1041,6 +1069,111 @@ class PayrollController extends ApiController
             'Cash disbursement request created successfully.',
             $disbursement
         );
+    }
+
+    /**
+     * Persist a payroll cash disbursement request for a period and open its
+     * history trail. Shared by the manual request endpoint and the automatic
+     * raise that follows finalizing every payslip.
+     */
+    private function createPeriodDisbursement(
+        PayrollPeriod $period,
+        Employee $employee,
+        float $total,
+        string $requiredDate,
+        string $paymentMethod,
+        ?string $remarks,
+    ): CashDisbursementRequest {
+        return DB::transaction(function () use ($period, $employee, $total, $requiredDate, $paymentMethod, $remarks) {
+            $disbursement = CashDisbursementRequest::create([
+                'request_number' => $this->generateDisbursementNumber(),
+                'employee_id' => $employee->id,
+                'payroll_period_id' => $period->id,
+                'purpose' => sprintf(
+                    'Payroll disbursement for %s to %s',
+                    Carbon::parse($period->start_date)->format('M j, Y'),
+                    Carbon::parse($period->end_date)->format('M j, Y'),
+                ),
+                'expense_category' => 'Payroll',
+                'requested_amount' => $total,
+                'required_disbursement_date' => $requiredDate,
+                'payment_method' => $paymentMethod,
+                'status' => 'pending',
+                'remarks' => $remarks,
+            ]);
+
+            $this->recordDisbursementHistory($disbursement, $employee->id);
+
+            return $disbursement;
+        });
+    }
+
+    /**
+     * Raise a period's cash disbursement request automatically once every
+     * obligation payslip has been finalized.
+     *
+     * A no-op when the period is closed, a request already exists, a payslip is
+     * still a draft, the net total is zero, or the actor has no employee
+     * record. Payroll is always paid in cash, so the request defaults to cash
+     * and today's required date.
+     */
+    private function autoDisburseIfAllFinalized(PayrollPeriod $period): bool
+    {
+        if ($period->status === PayrollPeriodStatus::Closed->value) {
+            return false;
+        }
+
+        // One active request per period is enough.
+        if ($this->periodDisbursement($period->id) !== null) {
+            return false;
+        }
+
+        $employee = Auth::user()?->employee;
+
+        if ($employee === null) {
+            return false;
+        }
+
+        $payslips = Payslip::query()
+            ->where('payroll_period_id', $period->id)
+            ->whereNotIn('status', [PayrollStatus::Void->value])
+            ->get();
+
+        if ($payslips->isEmpty()) {
+            return false;
+        }
+
+        // Every obligation must be finalized — a draft or an already-settled
+        // payslip means there is nothing new to disburse.
+        if ($payslips->contains(fn (Payslip $payslip) => $payslip->status !== PayrollStatus::Finalized->value)) {
+            return false;
+        }
+
+        $total = round((float) $payslips->sum('net_amount'), 2);
+
+        if ($total <= 0) {
+            return false;
+        }
+
+        try {
+            $this->createPeriodDisbursement(
+                $period,
+                $employee,
+                $total,
+                now()->toDateString(),
+                'cash',
+                'Automatically raised after all payslips were finalized.',
+            );
+        } catch (Throwable $throwable) {
+            Log::error('Failed to auto-create payroll cash disbursement request', [
+                'message' => $throwable->getMessage(),
+                'period_id' => $period->id,
+            ]);
+
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -1129,6 +1262,15 @@ class PayrollController extends ApiController
 
                 if (! $payslip->role_id) {
                     $payslip->role_id = $role->id;
+                }
+
+                // A payslip number is issued the moment the draft is created,
+                // even before the payslip is finalized.
+                if ($payslip->payslip_number === null) {
+                    $payslip->payslip_number = $this->generateUniqueNumber('payslip_number', 'PYN-');
+                }
+
+                if ($payslip->isDirty()) {
                     $payslip->save();
                 }
 
