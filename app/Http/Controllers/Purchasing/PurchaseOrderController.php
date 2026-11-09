@@ -47,7 +47,7 @@ class PurchaseOrderController extends ApiController
         $status = $request->query('status', 'draft');
         $search = $request->query('search', '');
 
-        $validStatus = ['draft', 'pending', 'approved', 'declined', 'completed', 'all'];
+        $validStatus = ['draft', 'pending', 'approved', 'declined', 'completed', 'cancelled', 'all'];
         if (! in_array($status, $validStatus)) {
             $status = 'draft';
         }
@@ -134,6 +134,10 @@ class PurchaseOrderController extends ApiController
             'updates',
             'updates.editedBy',
         ])
+            ->withSum(
+                ['cashReturns as pending_returns_sum' => fn ($q) => $q->where('status', 'returned')],
+                'amount'
+            )
             ->where('purchase_order_id', $purchaseOrder->id)
             ->latest()
             ->paginate(8, ['*'], 'page', $page);
@@ -274,6 +278,7 @@ class PurchaseOrderController extends ApiController
             DB::transaction(function () use ($purchaseOrder, $data, $changes, $previousTerms) {
                 $updateRequestStatus = app(UpdateRequestStatus::class);
                 $affectedRequestIds = collect();
+                $affectedRequestItemIds = collect();
 
                 $existingIds = $purchaseOrder->purchaseItems->pluck('id')->all();
                 $incomingIds = collect($data['purchase_items'])->pluck('id')->all();
@@ -321,11 +326,12 @@ class PurchaseOrderController extends ApiController
                         $purchaseItem->requestItems->pluck('request_id')
                     );
 
-                    foreach ($purchaseItem->requestItems as $requestItem) {
-                        if ($requestItem->status === 'approved') {
-                            $requestItem->update(['status' => 'pending']);
-                        }
-                    }
+                    // The removed line's allocations are released, so these
+                    // request items are recomputed against whatever still
+                    // covers them once the line is gone.
+                    $affectedRequestItemIds = $affectedRequestItemIds->merge(
+                        $purchaseItem->requestItems->pluck('id')
+                    );
 
                     $purchaseItem->requestItems()->detach();
                     $purchaseItem->delete();
@@ -391,9 +397,28 @@ class PurchaseOrderController extends ApiController
                         ->all();
 
                     $item->requestItems()->sync($pivot);
+
+                    // The line's quantity may have changed, so re-derive the
+                    // status of both the request items dropped from the line
+                    // and the ones now allocated to it.
+                    $affectedRequestItemIds = $affectedRequestItemIds
+                        ->merge($item->requestItems->pluck('id'))
+                        ->merge($newRequestItemIds);
                 }
 
-                // ── 3. Recalculate parent Request status once per affected request ──
+                // ── 3. Re-derive each affected request item from its allocations ──
+                $requestItemIds = $affectedRequestItemIds
+                    ->filter()
+                    ->unique()
+                    ->values();
+
+                if ($requestItemIds->isNotEmpty()) {
+                    RequestItem::whereIn('id', $requestItemIds)
+                        ->get()
+                        ->each(fn ($requestItem) => $this->syncRequestItemStatus($requestItem));
+                }
+
+                // ── 4. Recalculate parent Request status once per affected request ──
                 $requestIds = $affectedRequestIds
                     ->filter()
                     ->unique()
@@ -444,31 +469,57 @@ class PurchaseOrderController extends ApiController
             return $this->badRequest('Invalid Purchase order ID');
         }
 
-        $purchaseOrder = PurchaseOrder::with(['purchaseItems', 'purchaseItems.requestItems'])->find($id);
+        $purchaseOrder = PurchaseOrder::with(['purchaseItems.requestItems'])->find($id);
 
         if (! $purchaseOrder) {
             return $this->notFound('Purchase order not found');
         }
 
-        if (in_array($purchaseOrder->status, ['pending', 'draft'])) {
-            return $this->badRequest('Purchase order is not in pending status');
+        // Only a draft order can be voided. Once it has been submitted it must
+        // go through the review flow (declined) instead of being removed.
+        if ($purchaseOrder->status !== 'draft') {
+            return $this->badRequest('Only draft purchase orders can be voided.');
         }
 
-        foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
-            if ($purchaseItem->requestItems) {
-                foreach ($purchaseItem->requestItems as $requestItem) {
-                    $requestItem->update(['status' => 'pending']);
+        try {
+            DB::transaction(function () use ($purchaseOrder) {
+                // Snapshot the connected request items before the lines (and
+                // their pivot rows) are removed.
+                $requestItems = $purchaseOrder->purchaseItems
+                    ->flatMap(fn ($purchaseItem) => $purchaseItem->requestItems)
+                    ->unique('id');
 
-                    $requestItem->request->update(['status' => 'pending']);
+                foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
+                    $purchaseItem->delete();
                 }
-            }
 
-            $purchaseItem->delete();
+                // Put each connected request item back in line with the
+                // allocations that remain after the voided order is gone.
+                foreach ($requestItems as $requestItem) {
+                    $this->syncRequestItemStatus($requestItem);
+                }
+
+                // Recompute the parent request status from its items.
+                foreach ($requestItems->pluck('request_id')->unique() as $requestId) {
+                    $request = Request::find($requestId);
+
+                    if ($request) {
+                        app(UpdateRequestStatus::class)->execute($request);
+                    }
+                }
+
+                $purchaseOrder->delete();
+            });
+        } catch (Throwable $throwable) {
+            Log::error('Failed to void purchase order', [
+                'message' => $throwable->getMessage(),
+                'purchase_order_id' => $purchaseOrder->id,
+            ]);
+
+            return $this->internalServerError('Something went wrong while voiding the purchase order.');
         }
 
-        $purchaseOrder->delete();
-
-        return $this->ok('Purchase order deleted successfully.');
+        return $this->ok('Purchase order voided successfully.');
     }
 
     public function decline(string $id, DeclinePORequest $request): JsonResponse
@@ -756,6 +807,103 @@ class PurchaseOrderController extends ApiController
         return $this->ok($message, $purchaseOrder);
     }
 
+    /**
+     * Cancel a whole purchase order that has not been delivered against yet.
+     *
+     * Every line is closed short (nothing was received), so all connected
+     * request items return to the request pool (their full requested quantity
+     * becomes orderable again) and their requestors are notified. Admins are
+     * alerted that the order was cancelled.
+     */
+    public function cancel(string $id): JsonResponse
+    {
+        if (! Str::isUuid($id)) {
+            return $this->badRequest('Invalid Purchase order ID');
+        }
+
+        $purchaseOrder = PurchaseOrder::with([
+            'purchaseItems.requestItems.request.employee',
+            'purchaseItems.itemDetail.item',
+        ])->find($id);
+
+        if (! $purchaseOrder) {
+            return $this->notFound('Purchase order not found');
+        }
+
+        if (! in_array($purchaseOrder->status, ['pending', 'approved'], true)) {
+            return $this->badRequest('Only pending or approved purchase orders can be cancelled.');
+        }
+
+        // A purchase order can only be cancelled while nothing has been delivered.
+        if ($purchaseOrder->deliveries()->exists()) {
+            return $this->badRequest('This purchase order cannot be cancelled because a delivery has already been made.');
+        }
+
+        $notification = app(PurchaseRequestNotification::class);
+
+        try {
+            DB::transaction(function () use ($purchaseOrder, $notification) {
+                $updateRequestStatus = app(UpdateRequestStatus::class);
+                $affectedRequestIds = collect();
+
+                foreach ($purchaseOrder->purchaseItems as $purchaseItem) {
+                    foreach ($purchaseItem->requestItems as $requestItem) {
+                        // Nothing was received on this order, so release its
+                        // allocation (the whole requested quantity returns to
+                        // the request pool).
+                        $purchaseItem->requestItems()->updateExistingPivot($requestItem->id, [
+                            'quantity_received' => 0,
+                        ]);
+
+                        // Request items already settled elsewhere (delivered) or
+                        // declined stay terminal - only reopen open lines.
+                        if (! in_array($requestItem->status, ['pending', 'approved'], true)) {
+                            continue;
+                        }
+
+                        $notification->notifyShortFulfilled($requestItem, 0.0);
+
+                        $requestItem->update(['status' => 'pending']);
+
+                        $affectedRequestIds->push($requestItem->request_id);
+                    }
+
+                    $purchaseItem->update(['fulfillment_status' => 'cancelled_remaining']);
+                }
+
+                // Flipping the status also fires the admin cancellation notice.
+                $purchaseOrder->update(['status' => 'cancelled']);
+
+                // The order no longer needs its cash - reject any still-pending
+                // disbursement raised to pay for it.
+                app(SyncPurchaseOrderDisbursement::class)->decline(
+                    $purchaseOrder,
+                    "Cancelled with purchase order {$purchaseOrder->po_number}."
+                );
+
+                Request::with('requestItems')
+                    ->whereIn('id', $affectedRequestIds->filter()->unique()->values())
+                    ->get()
+                    ->each(fn (Request $req) => $updateRequestStatus->execute($req));
+            });
+        } catch (Throwable $e) {
+            Log::error('Failed to cancel purchase order', [
+                'message' => $e->getMessage(),
+                'purchase_order_id' => $id,
+            ]);
+
+            return $this->internalServerError('Failed to cancel the purchase order.');
+        }
+
+        $purchaseOrder->refresh()->load([
+            'purchaseItems.requestItems.request.employee',
+            'purchaseItems.itemDetail.item',
+            'supplier',
+        ]);
+
+        return $this->ok('Purchase order cancelled.', $purchaseOrder);
+    }
+
     public function markAsCompleted(string $id, MarkPOAsCompleteRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -1029,7 +1177,7 @@ class PurchaseOrderController extends ApiController
     {
         $status = $request->query('status', '');
 
-        $validStatus = ['pending', 'approved', 'draft', 'completed', 'declined'];
+        $validStatus = ['pending', 'approved', 'draft', 'completed', 'declined', 'cancelled'];
 
         if (! in_array($status, $validStatus)) {
             return $this->badRequest('Invalid status.');
@@ -1038,6 +1186,31 @@ class PurchaseOrderController extends ApiController
         $poCount = PurchaseOrder::where('status', $status)->count();
 
         return $this->ok(strtoupper($status).' status fetched successfully.', $poCount);
+    }
+
+    /**
+     * Re-derive a request item's status from the quantity actually allocated
+     * to non-declined purchase order lines: `approved` once the full requested
+     * quantity is covered, `pending` otherwise. Declined/completed items are
+     * terminal decisions and are left untouched.
+     */
+    private function syncRequestItemStatus(RequestItem $requestItem): void
+    {
+        if (! in_array($requestItem->status, ['pending', 'approved'], true)) {
+            return;
+        }
+
+        $orderedQuantity = (float) $requestItem->purchaseItems()
+            ->where('purchase_items.status', '!=', 'declined')
+            ->sum('purchase_request_items.quantity');
+
+        $status = $orderedQuantity + 0.0001 >= (float) $requestItem->quantity
+            ? 'approved'
+            : 'pending';
+
+        if ($requestItem->status !== $status) {
+            $requestItem->update(['status' => $status]);
+        }
     }
 
     // ------------------------------------------------------------------
