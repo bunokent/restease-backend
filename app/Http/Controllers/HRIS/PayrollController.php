@@ -259,6 +259,9 @@ class PayrollController extends ApiController
             'disbursement_requests' => [
                 ...$disbursements->toArray(),
             ],
+            // The cash still on hand across every disbursed request for the
+            // period — the pool payslips are settled from.
+            'disbursement_available_balance' => $this->periodAvailableBalance($period->id),
         ]);
     }
 
@@ -438,6 +441,15 @@ class PayrollController extends ApiController
                 $item->source->loadMissing('funeralCase');
             }
         });
+
+        // Carry the period's released-cash pool onto its payload so the page can
+        // hide the settle action when the net pay cannot be covered.
+        if ($payslip->payrollPeriod !== null) {
+            $payslip->payrollPeriod->setAttribute(
+                'disbursement_available_balance',
+                $this->periodAvailableBalance($payslip->payroll_period_id)
+            );
+        }
 
         return $this->ok('Payslip fetched successfully.', $payslip);
     }
@@ -772,8 +784,10 @@ class PayrollController extends ApiController
         }
 
         // A payslip that still owes money can only be settled once the period's
-        // cash has actually been released. A zero-net payslip owes nothing, so
-        // it can be marked received straight away and the period auto-closes.
+        // cash has actually been released, and only while there is enough of it
+        // left across every disbursed request to cover the net pay. A zero-net
+        // payslip owes nothing, so it can be marked received straight away and
+        // the period auto-closes.
         if ((float) $payslip->net_amount > 0) {
             $hasDisbursed = CashDisbursementRequest::where('payroll_period_id', $payslip->payroll_period_id)
                 ->whereNotNull('disbursed_at')
@@ -784,6 +798,18 @@ class PayrollController extends ApiController
                     'errors' => ['disbursement' => ['The payroll period cash disbursement must be disbursed before payslips can be marked as received.']],
                 ]);
             }
+
+            $available = $this->periodAvailableBalance($payslip->payroll_period_id);
+
+            if ((float) $payslip->net_amount > $available) {
+                return $this->unprocessableEntity([
+                    'errors' => [
+                        'disbursement' => [
+                            'Not enough disbursed cash to cover this payslip. Its net pay of ₱'.number_format((float) $payslip->net_amount, 2).' exceeds the available balance of ₱'.number_format($available, 2).'.',
+                        ],
+                    ],
+                ]);
+            }
         }
 
         DB::transaction(function () use ($payslip, $validated) {
@@ -792,8 +818,9 @@ class PayrollController extends ApiController
             $payslip->save();
 
             // The cash paid out for this payslip leaves the period's
-            // disbursement, so its balance is drawn down by the net amount.
-            $this->debitPeriodDisbursement($payslip);
+            // disbursements, so their balances are drawn down by the net amount
+            // (oldest funding request first).
+            $this->drawDownPeriodDisbursements($payslip->payroll_period_id, (float) $payslip->net_amount);
 
             // Auto-close the period once every payslip in it is settled.
             $this->closePeriodIfSettled($payslip->payroll_period_id);
@@ -810,23 +837,50 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Draw a payslip's net amount down from its period's cash disbursement
-     * balance. Marking a payslip as received means that cash is now in the
-     * employee's hands, so it is no longer part of the disbursement's balance.
-     * The balance never drops below zero.
+     * The total spendable balance of a period's cash disbursements — only the
+     * requests whose funds were actually released count. Mirrors the
+     * pay-on-purchase funding pool, so payroll payslips are settled from the
+     * same released cash.
      */
-    private function debitPeriodDisbursement(Payslip $payslip): void
+    private function periodAvailableBalance(string $periodId): float
     {
-        $disbursement = $this->periodDisbursement($payslip->payroll_period_id);
+        return (float) CashDisbursementRequest::where('payroll_period_id', $periodId)
+            ->whereIn('status', ['disbursed', 'completed'])
+            ->sum('balance');
+    }
 
-        if ($disbursement === null) {
+    /**
+     * Reduce a period's funding disbursement balances by the paid amount,
+     * oldest first. Marking a payslip as received means that cash is now in the
+     * employee's hands, so it is no longer part of the disbursement's balance.
+     */
+    private function drawDownPeriodDisbursements(string $periodId, float $amount): void
+    {
+        if ($amount <= 0) {
             return;
         }
 
-        $remaining = round((float) $disbursement->balance - (float) $payslip->net_amount, 2);
+        $remaining = $amount;
 
-        $disbursement->balance = max(0.0, $remaining);
-        $disbursement->save();
+        $disbursements = CashDisbursementRequest::where('payroll_period_id', $periodId)
+            ->whereIn('status', ['disbursed', 'completed'])
+            ->where('balance', '>', 0)
+            ->orderBy('created_at')
+            ->get();
+
+        foreach ($disbursements as $disbursement) {
+            if ($remaining <= 0) {
+                break;
+            }
+
+            $applied = min((float) $disbursement->balance, $remaining);
+
+            $disbursement->update([
+                'balance' => round((float) $disbursement->balance - $applied, 2),
+            ]);
+
+            $remaining -= $applied;
+        }
     }
 
     /**
@@ -968,10 +1022,10 @@ class PayrollController extends ApiController
     /**
      * Raise a cash disbursement request for a payroll period.
      *
-     * Only allowed once every payslip in the period is finalized, and only one
-     * active request may exist per period. The requested amount is the net
-     * total of the period's payslips — the cash actually needed to pay the
-     * workers after their deductions.
+     * Only allowed once every payslip in the period is finalized, and at most
+     * one request may be awaiting release at a time. When cash has already been
+     * released, this only tops the pool up by the shortfall against the unpaid
+     * payslips, so the workers are never funded twice.
      */
     public function requestDisbursement(Request $request, string $id): JsonResponse
     {
@@ -1003,7 +1057,7 @@ class PayrollController extends ApiController
         }
 
         // Every payslip that represents an obligation must be finalized before
-        // the money for the whole period can be requested.
+        // its cash can be requested.
         $payslips = Payslip::query()
             ->where('payroll_period_id', $period->id)
             ->whereNotIn('status', [PayrollStatus::Void->value])
@@ -1023,17 +1077,37 @@ class PayrollController extends ApiController
             ]);
         }
 
-        if ($payslips->contains(fn (Payslip $payslip) => $payslip->status !== PayrollStatus::Finalized->value)) {
+        // Only one request may be in flight: one that has not been released yet
+        // already covers the shortfall, so a second would double-fund it.
+        $active = $this->periodDisbursement($period->id);
+
+        if ($active !== null && ! in_array($active->status, ['disbursed', 'completed'], true)) {
             return $this->unprocessableEntity([
-                'message' => 'This period already has payslips marked as paid.',
-                'errors' => ['period' => ['This period already has payslips marked as paid.']],
+                'message' => 'A cash disbursement request for this payroll period is already awaiting release.',
+                'errors' => ['period' => ['A cash disbursement request for this payroll period is already awaiting release.']],
             ]);
         }
 
-        if ($this->periodDisbursement($period->id) !== null) {
+        // Cash already released and still on hand for the period.
+        $available = $this->periodAvailableBalance($period->id);
+
+        // Still to be paid: the net of every finalized (not yet received)
+        // payslip. Received payslips have already been drawn from the pool.
+        $outstanding = round((float) $payslips
+            ->filter(fn (Payslip $payslip) => $payslip->status === PayrollStatus::Finalized->value)
+            ->sum('net_amount'), 2);
+
+        if ($outstanding <= 0) {
             return $this->unprocessableEntity([
-                'message' => 'A cash disbursement request already exists for this payroll period.',
-                'errors' => ['period' => ['A cash disbursement request already exists for this payroll period.']],
+                'message' => 'This payroll period has no unpaid payslips to disburse.',
+                'errors' => ['period' => ['This payroll period has no unpaid payslips to disburse.']],
+            ]);
+        }
+
+        if ($available >= $outstanding) {
+            return $this->unprocessableEntity([
+                'message' => 'The released cash for this payroll period already covers its outstanding payslips.',
+                'errors' => ['period' => ['The released cash for this payroll period already covers its outstanding payslips.']],
             ]);
         }
 
@@ -1044,14 +1118,8 @@ class PayrollController extends ApiController
             'remarks' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $total = round((float) $payslips->sum('net_amount'), 2);
-
-        if ($total <= 0) {
-            return $this->unprocessableEntity([
-                'message' => 'The net total of this period is zero, so there is nothing to disburse.',
-                'errors' => ['period' => ['The net total of this period is zero.']],
-            ]);
-        }
+        // Request only the shortfall so the pool is never funded twice.
+        $total = round($outstanding - $available, 2);
 
         try {
             $disbursement = $this->createPeriodDisbursement(
