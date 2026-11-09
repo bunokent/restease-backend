@@ -41,8 +41,12 @@ class CashReturnController extends ApiController
         $query = CashReturn::with([
             'returnedBy',
             'receivedBy',
-            'cashDisbursement.purchaseOrder',
-            'cashDisbursement.employee',
+            'cashDisbursement' => fn ($disbursement) => $disbursement
+                ->with('purchaseOrder', 'employee')
+                ->withSum(
+                    ['cashReturns as pending_returns_sum' => fn ($q) => $q->where('status', 'returned')],
+                    'amount'
+                ),
         ]);
 
         $this->scopeVisible($query, $employee);
@@ -98,26 +102,39 @@ class CashReturnController extends ApiController
 
         $data = $request->validated();
         $amount = round((float) $data['amount'], 2);
-        $balance = (float) $disbursement->balance;
-
-        if ($balance <= 0) {
-            return $this->badRequest('This disbursement has no balance left to return.');
-        }
-
-        if ($amount > $balance) {
-            return $this->unprocessableEntity([
-                'errors' => [
-                    'amount' => [
-                        'The amount may not exceed the remaining balance of ₱'.number_format($balance, 2).'.',
-                    ],
-                ],
-            ]);
-        }
 
         try {
             $cashReturn = DB::transaction(function () use ($disbursement, $data, $amount, $employee) {
-                $cashReturn = CashReturn::create([
-                    'cash_disbursement_request_id' => $disbursement->id,
+                // Re-read under a lock so two returns cannot both clear the same
+                // balance. The amount already handed back but not yet received is
+                // reserved, so the same cash cannot be returned twice.
+                $locked = CashDisbursementRequest::whereKey($disbursement->id)
+                    ->lockForUpdate()
+                    ->first();
+
+                $pending = round((float) $locked->cashReturns()
+                    ->where('status', 'returned')
+                    ->sum('amount'), 2);
+                $available = round((float) $locked->balance - $pending, 2);
+
+                if ($available <= 0) {
+                    throw new CustomValidationException(
+                        'amount',
+                        'This disbursement has no balance left to return.'
+                    );
+                }
+
+                if ($amount > $available) {
+                    throw new CustomValidationException(
+                        'amount',
+                        'The amount may not exceed the remaining balance of ₱'.number_format($available, 2).'.'
+                    );
+                }
+
+                // The cash is handed back here, but the balance is not reduced
+                // until the administrator confirms receiving it.
+                return CashReturn::create([
+                    'cash_disbursement_request_id' => $locked->id,
                     'return_number' => $this->generateNumber(),
                     'amount' => $amount,
                     'returned_by' => $employee->id,
@@ -129,13 +146,6 @@ class CashReturnController extends ApiController
                     'received_at' => null,
                     'remarks' => $data['remarks'] ?? null,
                 ]);
-
-                // The returned cash leaves the balance.
-                $disbursement->update([
-                    'balance' => round((float) $disbursement->balance - $amount, 2),
-                ]);
-
-                return $cashReturn;
             });
 
             $cashReturn = $this->loadResource($cashReturn);
@@ -144,6 +154,12 @@ class CashReturnController extends ApiController
             app(CashReturnNotification::class)->notifyReturned($cashReturn);
 
             return $this->created('Cash return created successfully.', $cashReturn);
+        } catch (CustomValidationException $exception) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $exception->getField() => [$exception->getErrorMessage()],
+                ],
+            ]);
         } catch (Throwable $throwable) {
             Log::error('Failed to create cash return', [
                 'cash_disbursement_request_id' => $id,
@@ -156,7 +172,8 @@ class CashReturnController extends ApiController
 
     /**
      * Mark a cash return as received — the administrator's confirmation that
-     * the cash was handed over. Stamps the receiver and the received date.
+     * the cash was handed over. This is the moment the cash leaves the
+     * disbursement balance; the receiver and received date are stamped.
      */
     public function receive(string $id): JsonResponse
     {
@@ -180,19 +197,46 @@ class CashReturnController extends ApiController
             return $this->badRequest('This cash return has already been received.');
         }
 
-        $cashReturn->update([
-            'status' => 'received',
-            // The administrator's record acts as the receiving signature.
-            'received_by' => $employee->id,
-            'received_at' => now()->toDateString(),
-        ]);
+        try {
+            DB::transaction(function () use ($cashReturn, $employee) {
+                $amount = round((float) $cashReturn->amount, 2);
 
-        $cashReturn = $this->loadResource($cashReturn);
+                // Lock the disbursement so a concurrent receipt cannot race the
+                // balance down twice.
+                $disbursement = CashDisbursementRequest::whereKey($cashReturn->cash_disbursement_request_id)
+                    ->lockForUpdate()
+                    ->first();
 
-        // Alert the property custodian that the return is settled.
-        app(CashReturnNotification::class)->notifyReceived($cashReturn);
+                // Confirming receipt is the moment the returned cash leaves the
+                // balance. It never drops below zero.
+                if ($disbursement) {
+                    $disbursement->update([
+                        'balance' => max(0, round((float) $disbursement->balance - $amount, 2)),
+                    ]);
+                }
 
-        return $this->ok('Cash return marked as received.', $cashReturn);
+                $cashReturn->update([
+                    'status' => 'received',
+                    // The administrator's record acts as the receiving signature.
+                    'received_by' => $employee->id,
+                    'received_at' => now()->toDateString(),
+                ]);
+            });
+
+            $cashReturn = $this->loadResource($cashReturn->refresh());
+
+            // Alert the property custodian that the return is settled.
+            app(CashReturnNotification::class)->notifyReceived($cashReturn);
+
+            return $this->ok('Cash return marked as received.', $cashReturn);
+        } catch (Throwable $throwable) {
+            Log::error('Failed to receive cash return', [
+                'cash_return_id' => $id,
+                'message' => $throwable->getMessage(),
+            ]);
+
+            return $this->internalServerError('Something went wrong while receiving the cash return.');
+        }
     }
 
     public function show(string $id): JsonResponse

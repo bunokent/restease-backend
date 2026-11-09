@@ -43,7 +43,10 @@ class PaymentPurchaseController extends ApiController
             'supplier',
             'paymentPurchases.recordedBy',
             'purchaseItems.itemDetail.item',
-            'cashDisbursements',
+            'cashDisbursements' => fn ($query) => $query->withSum(
+                ['cashReturns as pending_returns_sum' => fn ($q) => $q->where('status', 'returned')],
+                'amount'
+            ),
         ]);
 
         // Approved (and fully received) orders are payable — the amount that

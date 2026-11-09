@@ -238,6 +238,10 @@ class PayrollController extends ApiController
             'updates',
             'updates.editedBy',
         ])
+            ->withSum(
+                ['cashReturns as pending_returns_sum' => fn ($q) => $q->where('status', 'returned')],
+                'amount'
+            )
             ->where('payroll_period_id', $period->id)
             ->latest()
             ->paginate(8, ['*'], 'page', $page);
@@ -267,6 +271,10 @@ class PayrollController extends ApiController
     private function periodDisbursement(string $periodId): ?CashDisbursementRequest
     {
         return CashDisbursementRequest::with(['employee', 'reviewedBy'])
+            ->withSum(
+                ['cashReturns as pending_returns_sum' => fn ($q) => $q->where('status', 'returned')],
+                'amount'
+            )
             ->where('payroll_period_id', $periodId)
             ->whereNotIn('status', ['cancelled', 'rejected'])
             ->latest()

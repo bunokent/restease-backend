@@ -134,6 +134,10 @@ class PurchaseOrderController extends ApiController
             'updates',
             'updates.editedBy',
         ])
+            ->withSum(
+                ['cashReturns as pending_returns_sum' => fn ($q) => $q->where('status', 'returned')],
+                'amount'
+            )
             ->where('purchase_order_id', $purchaseOrder->id)
             ->latest()
             ->paginate(8, ['*'], 'page', $page);

@@ -73,12 +73,22 @@ class CashDisbursementRequestController extends CashRequestController
      */
     protected function baseQuery(): Builder
     {
-        return parent::baseQuery()->with('purchaseOrder');
+        return parent::baseQuery()
+            ->with('purchaseOrder')
+            ->withSum(
+                ['cashReturns as pending_returns_sum' => fn ($q) => $q->where('status', 'returned')],
+                'amount'
+            );
     }
 
     protected function loadResource(Model $model): Model
     {
-        return parent::loadResource($model)->load('purchaseOrder');
+        return parent::loadResource($model)
+            ->load('purchaseOrder')
+            ->loadSum(
+                ['cashReturns as pending_returns_sum' => fn ($q) => $q->where('status', 'returned')],
+                'amount'
+            );
     }
 
     /**

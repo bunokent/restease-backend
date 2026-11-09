@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 #[Fillable([
@@ -40,6 +41,15 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 class CashDisbursementRequest extends Model
 {
     use HasUuids;
+
+    /**
+     * Cash handed back against this disbursement. A return is only subtracted
+     * from the balance once the administrator confirms receiving it.
+     */
+    public function cashReturns(): HasMany
+    {
+        return $this->hasMany(CashReturn::class, 'cash_disbursement_request_id');
+    }
 
     public function employee(): BelongsTo
     {
@@ -79,6 +89,39 @@ class CashDisbursementRequest extends Model
         return $this->morphMany(CashRequestUpdate::class, 'requestable')
             ->orderBy('created_at')
             ->orderBy('id');
+    }
+
+    /**
+     * Affordability fields serialized on every payload so the UI can show the
+     * exact amount still eligible to be returned.
+     *
+     * @var list<string>
+     */
+    protected $appends = ['pending_return_amount', 'returnable_balance'];
+
+    /**
+     * Cash handed back but not yet confirmed received by the administrator. It
+     * is reserved against the balance so the same cash cannot be returned
+     * twice.
+     */
+    public function getPendingReturnAmountAttribute(): float
+    {
+        if (array_key_exists('pending_returns_sum', $this->attributes)) {
+            return round((float) $this->attributes['pending_returns_sum'], 2);
+        }
+
+        return round((float) $this->cashReturns()
+            ->where('status', 'returned')
+            ->sum('amount'), 2);
+    }
+
+    /**
+     * The cash still eligible to be returned: the balance minus everything
+     * already handed back but awaiting confirmation.
+     */
+    public function getReturnableBalanceAttribute(): float
+    {
+        return max(0, round((float) $this->balance - $this->pending_return_amount, 2));
     }
 
     protected function casts(): array
