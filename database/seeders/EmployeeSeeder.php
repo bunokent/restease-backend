@@ -319,6 +319,7 @@ class EmployeeSeeder extends Seeder
                 RoleName::Designer->value => 'designer',
                 RoleName::Driver->value => 'driver',
                 RoleName::Rider->value => 'rider',
+                RoleName::Embalmer->value => 'embalmer',
             ];
 
             $demoIndex = 0;
