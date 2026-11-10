@@ -18,7 +18,7 @@ return new class extends Migration
             $table->string('logo_path')->nullable();
             $table->string('main_color');
             $table->string('accent_color');
-            $table->string('vission');
+            $table->string('vision');
             $table->string('mission');
             $table->string('address');
             $table->string('phone_number');
