@@ -88,7 +88,8 @@ class CashReimbursementRequestController extends CashRequestController
                     'expense_description' => $data['expense_description'],
                     'business_justification' => $data['business_justification'],
                     'reimbursement_amount' => $data['reimbursement_amount'],
-                    'payment_method' => $data['payment_method'],
+                    // Cash reimbursements are always paid in cash.
+                    'payment_method' => 'cash',
                     'receipt_path' => $receiptPath,
                     'receipt_url' => $receiptUrl,
                     'status' => 'pending',
@@ -159,7 +160,7 @@ class CashReimbursementRequestController extends CashRequestController
                     'expense_description' => $data['expense_description'] ?? $reimbursement->expense_description,
                     'business_justification' => $data['business_justification'] ?? $reimbursement->business_justification,
                     'reimbursement_amount' => $data['reimbursement_amount'] ?? $reimbursement->reimbursement_amount,
-                    'payment_method' => $data['payment_method'] ?? $reimbursement->payment_method,
+                    // Payment method is always cash and cannot be changed.
                     'remarks' => $data['remarks'] ?? $reimbursement->remarks,
                 ];
 
@@ -212,7 +213,8 @@ class CashReimbursementRequestController extends CashRequestController
                     'status' => 'completed',
                     'actual_reimbursed_amount' => $data['actual_reimbursed_amount'],
                     'paid_at' => $data['paid_at'],
-                    'actual_payment_method' => $data['actual_payment_method'],
+                    // Reimbursements are always paid in cash.
+                    'actual_payment_method' => 'cash',
                     'payment_reference_number' => $data['payment_reference_number'] ?? null,
                     'form_generated_at' => now(),
                     'form_generated_by' => $this->currentEmployee()?->id,

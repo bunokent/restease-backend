@@ -4,7 +4,6 @@ namespace App\Http\Requests\Requisition;
 
 use App\Models\CashReimbursementRequest;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class ReleaseCashReimbursementRequest extends FormRequest
@@ -19,7 +18,7 @@ class ReleaseCashReimbursementRequest extends FormRequest
         return [
             'actual_reimbursed_amount' => ['required', 'numeric', 'min:0.01', 'max:9999999999999.99'],
             'paid_at' => ['required', 'date'],
-            'actual_payment_method' => ['required', Rule::in(['cash', 'cheque', 'bank_transfer', 'online'])],
+            // Reimbursements are always paid in cash — no input needed.
             'payment_reference_number' => ['nullable', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ];
@@ -30,7 +29,6 @@ class ReleaseCashReimbursementRequest extends FormRequest
         return [
             'actual_reimbursed_amount.required' => 'The actual reimbursed amount is required.',
             'paid_at.required' => 'The payment date is required.',
-            'actual_payment_method.in' => 'The selected payment method is invalid.',
         ];
     }
 

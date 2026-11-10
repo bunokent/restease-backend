@@ -129,7 +129,8 @@ class CashDisbursementRequestController extends CashRequestController
                     // No spendable balance until the funds are actually disbursed.
                     'balance' => 0,
                     'required_disbursement_date' => $data['required_disbursement_date'],
-                    'payment_method' => $data['payment_method'],
+                    // Cash disbursements are always paid in cash.
+                    'payment_method' => 'cash',
                     'supporting_document_path' => $documentPath,
                     'supporting_document_url' => $documentUrl,
                     'status' => 'pending',
@@ -199,7 +200,7 @@ class CashDisbursementRequestController extends CashRequestController
                     'expense_category' => $data['expense_category'] ?? $disbursement->expense_category,
                     'requested_amount' => $data['requested_amount'] ?? $disbursement->requested_amount,
                     'required_disbursement_date' => $data['required_disbursement_date'] ?? $disbursement->required_disbursement_date,
-                    'payment_method' => $data['payment_method'] ?? $disbursement->payment_method,
+                    // Payment method is always cash and cannot be changed.
                     'remarks' => $data['remarks'] ?? $disbursement->remarks,
                 ];
 
@@ -252,7 +253,8 @@ class CashDisbursementRequestController extends CashRequestController
                     'status' => 'completed',
                     'actual_disbursed_amount' => $data['actual_disbursed_amount'],
                     'disbursed_at' => $data['disbursed_at'],
-                    'actual_payment_method' => $data['actual_payment_method'],
+                    // Disbursements are always paid in cash.
+                    'actual_payment_method' => 'cash',
                     'reference_number' => $data['reference_number'] ?? null,
                     'form_generated_at' => now(),
                     'form_generated_by' => $this->currentEmployee()?->id,

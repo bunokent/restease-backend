@@ -100,7 +100,8 @@ class CreatePurchaseOrderDisbursement
             'expense_category' => 'Purchase Order',
             'requested_amount' => $total,
             'required_disbursement_date' => $requiredDate,
-            'payment_method' => $purchaseOrder->payment_method ?: 'cash',
+            // Cash disbursements are always paid in cash.
+            'payment_method' => 'cash',
             'remarks' => "Auto-generated from purchase order {$purchaseOrder->po_number}.",
         ]);
     }
@@ -110,7 +111,7 @@ class CreatePurchaseOrderDisbursement
      * mismatch. Attributed to the signed-in user, who owns it like any other
      * cash disbursement request.
      *
-     * @param  array{purpose: string, requested_amount: float, required_disbursement_date: string, payment_method: string, remarks?: ?string}  $data
+     * @param  array{purpose: string, requested_amount: float, required_disbursement_date: string, remarks?: ?string}  $data
      */
     public function createAdditional(
         PurchaseOrder $purchaseOrder,
@@ -127,7 +128,8 @@ class CreatePurchaseOrderDisbursement
             'expense_category' => 'Purchase Order',
             'requested_amount' => round((float) $data['requested_amount'], 2),
             'required_disbursement_date' => Carbon::parse($data['required_disbursement_date']),
-            'payment_method' => $data['payment_method'],
+            // Cash disbursements are always paid in cash.
+            'payment_method' => 'cash',
             'supporting_document_path' => $documentPath,
             'supporting_document_url' => $documentUrl,
             'remarks' => $data['remarks'] ?? null,
@@ -135,7 +137,7 @@ class CreatePurchaseOrderDisbursement
     }
 
     /**
-     * @param  array{purpose: string, expense_category: string, requested_amount: float, required_disbursement_date: Carbon, payment_method: string, supporting_document_path?: ?string, supporting_document_url?: ?string, remarks: ?string}  $attributes
+     * @param  array{purpose: string, expense_category: string, requested_amount: float, required_disbursement_date: Carbon, supporting_document_path?: ?string, supporting_document_url?: ?string, remarks: ?string}  $attributes
      */
     private function store(PurchaseOrder $purchaseOrder, Employee $employee, array $attributes): CashDisbursementRequest
     {
@@ -151,7 +153,8 @@ class CreatePurchaseOrderDisbursement
             // No spendable balance until the funds are actually disbursed.
             'balance' => 0,
             'required_disbursement_date' => $requiredDate->toDateString(),
-            'payment_method' => $attributes['payment_method'],
+            // Cash disbursements are always paid in cash.
+            'payment_method' => 'cash',
             'supporting_document_path' => $attributes['supporting_document_path'] ?? null,
             'supporting_document_url' => $attributes['supporting_document_url'] ?? null,
             'status' => 'pending',
