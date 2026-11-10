@@ -32,6 +32,8 @@ class UpdateItemRequest extends FormRequest
             'rop' => ['required', 'numeric', 'decimal:0,2', 'min:0'],
             'unit' => ['sometimes', 'nullable', 'string', 'max:255'],
             'is_wake_item' => ['sometimes', 'boolean'],
+            'image' => ['nullable', 'image', 'mimes:jpeg,png,jpg,gif,webp', 'max:5120'],
+            'remove_image' => ['sometimes', 'boolean'],
         ];
     }
 }
