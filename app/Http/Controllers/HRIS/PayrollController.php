@@ -1535,11 +1535,14 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Persist a payslip item for a task, if it is not already priced.
+     * Persist the payslip line(s) for a task, if it is not already priced.
      *
-     * Hourly roles (drivers) are paid their rate multiplied by the hours
-     * worked between the shift's start and completion; per-task roles are
-     * paid their flat rate once per finished task.
+     * Per-task roles (manufacturing) are paid their flat rate once per finished
+     * task. Drivers are hourly: the shift is split across the day/night windows
+     * so only the hours actually worked inside the night window draw the night
+     * rate. A 1pm → 9pm shift with night starting at 6pm therefore pays 5h at
+     * the day rate and 3h at the night rate — for both body retrievals and
+     * interment assignments.
      */
     private function createItemForTask(Payslip $payslip, Role $role, Model $task): void
     {
@@ -1555,34 +1558,85 @@ class PayrollController extends ApiController
             return;
         }
 
-        [$rateType, $rate] = $this->resolveRate($role, $task);
+        // Manufacturing jobs are priced from the rate captured on the casket.
+        if (RoleName::isManufacturingRole($role->name)) {
+            $rate = $this->manufacturingRate($role, $task);
 
-        if ($rate === null) {
-            $taskDate = $this->taskTimestamp($role, $task)?->toDateString() ?? 'the task date';
-            $roleName = RoleName::tryFrom($role->name)?->displayName() ?? $role->name;
+            if ($rate === null) {
+                throw $this->missingPayRateError($role, $task);
+            }
 
-            $subject = RoleName::isManufacturingRole($role->name)
-                ? $this->taskDescription($task)
-                : $roleName;
+            $this->storePayslipItem($payslip, $role, $task, PayrollRateType::Flat->value, $rate, null, $rate);
 
-            throw new CustomValidationException(
-                'pay_rate',
-                "No pay rate is set for {$subject} covering {$taskDate}. Add a pay rate before generating payroll.",
-            );
+            return;
         }
 
-        $hours = $this->taskHours($role, $task);
+        // Hourly roles (drivers).
+        [$dayRate, $nightRate] = $this->hourlyRates($role, $this->taskTimestamp($role, $task));
 
+        if ($dayRate === null && $nightRate === null) {
+            throw $this->missingPayRateError($role, $task);
+        }
+
+        $hours = $this->taskHours($role, $task) ?? 0.0;
+
+        // No night premium configured — the whole shift is one flat rate.
+        if ($nightRate === null || $hours <= 0) {
+            $rate = $dayRate ?? $nightRate;
+
+            $this->storePayslipItem($payslip, $role, $task, PayrollRateType::Flat->value, $rate, $hours, round($rate * $hours, 2));
+
+            return;
+        }
+
+        // Otherwise split the shift so the night window is priced correctly.
+        foreach ($this->shiftSegments($role, $task, $dayRate, $nightRate) as $segment) {
+            $this->storePayslipItem(
+                $payslip,
+                $role,
+                $task,
+                $segment['rate_type'],
+                $segment['rate'],
+                $segment['hours'],
+                $segment['amount'],
+            );
+        }
+    }
+
+    private function storePayslipItem(
+        Payslip $payslip,
+        Role $role,
+        Model $task,
+        string $rateType,
+        float $rate,
+        ?float $hours,
+        float $amount,
+    ): void {
         PayslipItem::create([
             'payslip_id' => $payslip->id,
             'source_type' => $task->getMorphClass(),
-            'source_id' => $sourceId,
+            'source_id' => (string) $task->getKey(),
             'role_id' => $role->id,
             'rate_type' => $rateType,
             'rate' => $rate,
             'hours_worked' => $hours,
-            'amount' => $hours !== null ? round($rate * $hours, 2) : $rate,
+            'amount' => $amount,
         ]);
+    }
+
+    private function missingPayRateError(Role $role, Model $task): CustomValidationException
+    {
+        $taskDate = $this->taskTimestamp($role, $task)?->toDateString() ?? 'the task date';
+        $roleName = RoleName::tryFrom($role->name)?->displayName() ?? $role->name;
+
+        $subject = RoleName::isManufacturingRole($role->name)
+            ? $this->taskDescription($task)
+            : $roleName;
+
+        return new CustomValidationException(
+            'pay_rate',
+            "No pay rate is set for {$subject} covering {$taskDate}. Add a pay rate before generating payroll.",
+        );
     }
 
     /**
@@ -1611,46 +1665,39 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Resolve the rate type + amount for a task from the pay rate effective on
-     * its completion date. Night work — tasks completed inside the configured
-     * night window (payroll_settings, default 18:00 → 01:00) — uses the night
-     * rate when one exists.
-     *
-     * The amount is the rate itself for per-task roles, and the rate per hour
-     * for hourly roles (drivers), where it is multiplied by the hours worked.
-     *
-     * @return array{0: string|null, 1: float|null}
+     * The flat rate stored on a manufactured casket for the role's stage
+     * (carpenter / painter / designer). Null when the casket has no rate.
      */
-    private function resolveRate(Role $role, Model $task): array
+    private function manufacturingRate(Role $role, Model $task): ?float
     {
-        $at = $this->taskTimestamp($role, $task);
+        $column = match ($role->name) {
+            RoleName::Carpenter->value => 'carpenter_rate',
+            RoleName::Painter->value => 'painter_rate',
+            RoleName::Designer->value => 'designer_rate',
+            default => null,
+        };
+
+        $stored = $task instanceof ManufacturedCasket && $column !== null
+            ? $task->{$column}
+            : null;
+
+        return $stored === null ? null : (float) $stored;
+    }
+
+    /**
+     * The day + night hourly rates in effect on a date, from the role-wide pay
+     * rate (drivers). Night is null when the rate carries no night premium.
+     *
+     * @return array{0: float|null, 1: float|null}
+     */
+    private function hourlyRates(Role $role, ?CarbonInterface $at): array
+    {
         $date = $at?->toDateString();
 
         if ($date === null) {
             return [null, null];
         }
 
-        // Manufacturing jobs are priced from the rate captured when the job was
-        // requested (stored on the manufactured casket), not from pay_rates.
-        if (RoleName::isManufacturingRole($role->name)) {
-            $column = match ($role->name) {
-                'carpenter' => 'carpenter_rate',
-                'painter' => 'painter_rate',
-                'designer' => 'designer_rate',
-                default => null,
-            };
-
-            $stored = $task instanceof ManufacturedCasket && $column !== null
-                ? $task->{$column}
-                : null;
-
-            return $stored === null
-                ? [null, null]
-                : [PayrollRateType::Flat->value, (float) $stored];
-        }
-
-        // Hourly roles (drivers) are priced from the role-wide pay rate in
-        // effect on the task's (body-retrieval) date.
         $payRate = PayRate::query()
             ->where('role_id', $role->id)
             ->whereNull('casket_id')
@@ -1666,15 +1713,97 @@ class PayrollController extends ApiController
             return [null, null];
         }
 
-        if ($payRate->night_rate === null) {
-            return [PayrollRateType::Flat->value, (float) $payRate->day_rate];
+        return [
+            (float) $payRate->day_rate,
+            $payRate->night_rate === null ? null : (float) $payRate->night_rate,
+        ];
+    }
+
+    /**
+     * Split a driver's shift into pay segments: only the minutes that fall
+     * inside the configured night window (payroll_settings, default
+     * 18:00 → 01:00) draw the night rate; the remainder draws the day rate.
+     *
+     * @return array<int, array{rate_type: string, rate: float, hours: float, amount: float}>
+     */
+    private function shiftSegments(Role $role, Model $task, float $dayRate, float $nightRate): array
+    {
+        $source = $this->sourceForTask($role, $task);
+
+        if ($source === null || $source[3] === null) {
+            return [];
         }
 
-        if ($this->isNightTime($at)) {
-            return [PayrollRateType::Night->value, (float) $payRate->night_rate];
+        $start = $task->{$source[3]};
+        $end = $task->{$source[2]};
+
+        if (! $start instanceof CarbonInterface || ! $end instanceof CarbonInterface) {
+            return [];
         }
 
-        return [PayrollRateType::Day->value, (float) $payRate->day_rate];
+        if ($end->lessThanOrEqualTo($start)) {
+            return [];
+        }
+
+        $settings = $this->payrollSettings();
+        $nightStarts = $this->minutesOfDay($settings->night_starts);
+        $nightEnds = $this->minutesOfDay($settings->night_ends);
+
+        $totalMinutes = abs((float) $start->diffInMinutes($end));
+        $nightMinutes = min($totalMinutes, $this->nightMinutesBetween($start, $end, $nightStarts, $nightEnds));
+        $dayMinutes = max(0.0, $totalMinutes - $nightMinutes);
+
+        $segments = [];
+
+        if ($dayMinutes > 0) {
+            $hours = round($dayMinutes / 60, 2);
+            $segments[] = [
+                'rate_type' => PayrollRateType::Day->value,
+                'rate' => $dayRate,
+                'hours' => $hours,
+                'amount' => round($dayRate * $hours, 2),
+            ];
+        }
+
+        if ($nightMinutes > 0) {
+            $hours = round($nightMinutes / 60, 2);
+            $segments[] = [
+                'rate_type' => PayrollRateType::Night->value,
+                'rate' => $nightRate,
+                'hours' => $hours,
+                'amount' => round($nightRate * $hours, 2),
+            ];
+        }
+
+        return $segments;
+    }
+
+    /**
+     * Minutes of [start, end] that fall inside the night window. The window may
+     * wrap midnight (e.g. 18:00 → 01:00), so every day the shift touches is
+     * checked and intersected with the shift.
+     */
+    private function nightMinutesBetween(CarbonInterface $start, CarbonInterface $end, int $nightStarts, int $nightEnds): float
+    {
+        $minutes = 0.0;
+        $day = $start->copy()->startOfDay()->subDay();
+        $lastDay = $end->copy()->startOfDay();
+
+        for (; $day->lessThanOrEqualTo($lastDay); $day->addDay()) {
+            $windowStart = $day->copy()->startOfDay()->addMinutes($nightStarts);
+            $windowEnd = $nightStarts <= $nightEnds
+                ? $day->copy()->startOfDay()->addMinutes($nightEnds)
+                : $day->copy()->startOfDay()->addDay()->addMinutes($nightEnds);
+
+            $from = $windowStart->greaterThan($start) ? $windowStart : $start->copy();
+            $to = $windowEnd->lessThan($end) ? $windowEnd : $end->copy();
+
+            if ($to->greaterThan($from)) {
+                $minutes += abs((float) $from->diffInMinutes($to));
+            }
+        }
+
+        return $minutes;
     }
 
     /** The night window, loaded once per request. */
@@ -1686,23 +1815,11 @@ class PayrollController extends ApiController
     }
 
     /**
-     * Whether a task's timestamp falls inside the configured night window
-     * (payroll_settings). The window may wrap midnight — the default runs
-     * 18:00 → 01:00 — in which case a time counts as night when it starts at
-     * or after night_starts, or before night_ends.
+     * A "HH:mm[:ss]" clock time expressed as minutes past midnight.
      */
-    private function isNightTime(CarbonInterface $at): bool
+    private function minutesOfDay(string $time): int
     {
-        $toMinutes = fn (string $time): int => ((int) substr($time, 0, 2)) * 60 + (int) substr($time, 3, 2);
-
-        $settings = $this->payrollSettings();
-        $starts = $toMinutes($settings->night_starts);
-        $ends = $toMinutes($settings->night_ends);
-        $minutes = ((int) $at->format('G')) * 60 + (int) $at->format('i');
-
-        return $starts <= $ends
-            ? $minutes >= $starts && $minutes < $ends
-            : $minutes >= $starts || $minutes < $ends;
+        return ((int) substr($time, 0, 2)) * 60 + (int) substr($time, 3, 2);
     }
 
     /**
@@ -1716,7 +1833,11 @@ class PayrollController extends ApiController
     {
         $items = $payslip->payslipItems()->get();
 
-        $payslip->task_count = $items->count();
+        // A driver's split shift produces one day line and one night line for a
+        // single task, so count distinct tasks rather than line items.
+        $payslip->task_count = $items
+            ->unique(fn ($item) => $item->source_type.'|'.$item->source_id.'|'.$item->role_id)
+            ->count();
         $payslip->gross_amount = round((float) $items->sum('amount'), 2);
 
         $this->recalculateAdjustments($payslip);

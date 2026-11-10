@@ -30,8 +30,10 @@ class DatabaseSeeder extends Seeder
         $this->call(ManufacturingSeeder::class);
         $this->call(BodyRetrievalRecordSeeder::class);
         $this->call(ChapelSeeder::class);
-        // Runs last so every manufactured casket (including those created by
-        // the manufacturing seeder) gets its pay rates.
+        // Runs after PayRateSeeder so the task-based roles can be priced.
         $this->call(PayRateSeeder::class);
+        // Two fully settled weekly payroll periods (Oct 4–10, Oct 11–17) with
+        // their tasks, cash disbursements and cash advances.
+        $this->call(PayrollPeriodSeeder::class);
     }
 }
