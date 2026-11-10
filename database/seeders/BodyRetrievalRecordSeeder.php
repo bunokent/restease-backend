@@ -75,7 +75,6 @@ class BodyRetrievalRecordSeeder extends Seeder
                     'sex' => fake()->randomElement(['male', 'female']),
                     'dob' => fake()->dateTimeBetween('-90 years', '-18 years')->format('Y-m-d'),
                     'place_of_death' => fake()->randomElement($places),
-                    'informant_name' => fake()->name(),
                     'phone_number' => '+639'.fake()->numerify('#########'),
                 ]);
 
