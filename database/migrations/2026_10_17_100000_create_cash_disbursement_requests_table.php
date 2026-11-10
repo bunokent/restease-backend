@@ -34,8 +34,6 @@ return new class extends Migration
 
             $table->decimal('actual_disbursed_amount', 15, 2)->nullable();
             $table->date('disbursed_at')->nullable();
-            $table->string('actual_payment_method')->nullable();
-            $table->string('reference_number')->nullable();
 
             $table->text('remarks')->nullable();
             $table->timestamps();

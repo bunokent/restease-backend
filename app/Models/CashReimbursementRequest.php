@@ -27,8 +27,6 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
     'returned_at',
     'actual_reimbursed_amount',
     'paid_at',
-    'actual_payment_method',
-    'payment_reference_number',
     'form_generated_at',
     'form_generated_by',
     'completed_at',

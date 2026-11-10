@@ -33,7 +33,6 @@ return new class extends Migration
 
             $table->decimal('actual_reimbursed_amount', 15, 2)->nullable();
             $table->date('paid_at')->nullable();
-            $table->string('payment_reference_number')->nullable();
 
             $table->text('remarks')->nullable();
             $table->timestamps();

@@ -65,19 +65,10 @@ return new class extends Migration
             $this->replaceStatusConstraint($table, $statuses);
         }
 
-        // The admin records the method actually used to pay a reimbursement,
-        // mirroring the disbursement workflow.
-        Schema::table('cash_reimbursement_requests', function (Blueprint $blueprint) {
-            $blueprint->string('actual_payment_method')->nullable()->after('payment_reference_number');
-        });
     }
 
     public function down(): void
     {
-        Schema::table('cash_reimbursement_requests', function (Blueprint $blueprint) {
-            $blueprint->dropColumn('actual_payment_method');
-        });
-
         foreach ($this->tables as $table => $statuses) {
             $this->replaceStatusConstraint(
                 $table,

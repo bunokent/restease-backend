@@ -4,7 +4,6 @@ namespace App\Http\Requests\Requisition;
 
 use App\Models\CashDisbursementRequest;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class ReleaseCashDisbursementRequest extends FormRequest
@@ -19,8 +18,6 @@ class ReleaseCashDisbursementRequest extends FormRequest
         return [
             'actual_disbursed_amount' => ['required', 'numeric', 'min:0.01', 'max:9999999999999.99'],
             'disbursed_at' => ['required', 'date'],
-            'actual_payment_method' => ['required', Rule::in(['cash', 'cheque', 'bank_transfer', 'online'])],
-            'reference_number' => ['nullable', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ];
     }
@@ -30,7 +27,6 @@ class ReleaseCashDisbursementRequest extends FormRequest
         return [
             'actual_disbursed_amount.required' => 'The actual disbursed amount is required.',
             'disbursed_at.required' => 'The disbursement date is required.',
-            'actual_payment_method.in' => 'The selected payment method is invalid.',
         ];
     }
 

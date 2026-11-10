@@ -303,8 +303,6 @@ class PayrollPeriodSeeder extends Seeder
             'reviewed_at' => $at,
             'actual_disbursed_amount' => $total,
             'disbursed_at' => $end->toDateString(),
-            'actual_payment_method' => 'cash',
-            'reference_number' => strtoupper(Str::random(10)),
             'form_generated_at' => $at,
             'form_generated_by' => $hr->employee?->id,
             'completed_at' => $at,

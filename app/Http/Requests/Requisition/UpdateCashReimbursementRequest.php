@@ -3,7 +3,6 @@
 namespace App\Http\Requests\Requisition;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class UpdateCashReimbursementRequest extends FormRequest
 {
@@ -20,7 +19,8 @@ class UpdateCashReimbursementRequest extends FormRequest
             'expense_description' => ['sometimes', 'string', 'max:2000'],
             'business_justification' => ['sometimes', 'string', 'max:2000'],
             'reimbursement_amount' => ['sometimes', 'numeric', 'min:0.01', 'max:9999999999999.99'],
-            'payment_method' => ['sometimes', Rule::in(['cash', 'cheque', 'bank_transfer', 'online'])],
+            // Cash reimbursements are always paid in cash — the field is kept
+            // in the database for future purposes but requires no input.
             'receipt' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
             'remove_receipt' => ['sometimes', 'boolean'],
             'remarks' => ['nullable', 'string', 'max:1000'],
@@ -32,7 +32,6 @@ class UpdateCashReimbursementRequest extends FormRequest
         return [
             'expense_date.before_or_equal' => 'The expense date may not be in the future.',
             'reimbursement_amount.min' => 'The reimbursement amount must be greater than zero.',
-            'payment_method.in' => 'The selected payment method is invalid.',
             'receipt.mimes' => 'The receipt must be a PDF, JPG, JPEG, or PNG file.',
             'receipt.max' => 'The receipt may not be larger than 5MB.',
         ];

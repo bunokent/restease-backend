@@ -12,7 +12,7 @@
     $disbursement = $cashReturn->cashDisbursement;
     $purchaseOrder = $disbursement?->purchaseOrder;
 
-    $method = $disbursement?->actual_payment_method ?? $disbursement?->payment_method;
+    $method = $disbursement?->payment_method;
     $method = $method ? ucfirst(str_replace('_', ' ', $method)) : '—';
 @endphp
 <!DOCTYPE html>

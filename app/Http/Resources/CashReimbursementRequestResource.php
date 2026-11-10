@@ -30,8 +30,6 @@ class CashReimbursementRequestResource extends JsonResource
                 ? (float) $this->actual_reimbursed_amount
                 : null,
             'paid_at' => optional($this->paid_at)->toDateString(),
-            'actual_payment_method' => $this->actual_payment_method,
-            'payment_reference_number' => $this->payment_reference_number,
             'form_generated_at' => $this->form_generated_at,
             'completed_at' => $this->completed_at,
             'remarks' => $this->remarks,
