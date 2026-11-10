@@ -21,6 +21,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -137,7 +138,7 @@ class ItemInventoryController extends ApiController
         $data = $request->validated();
 
         try {
-            DB::transaction(function () use ($data, &$items) {
+            DB::transaction(function () use ($data, $request) {
                 foreach ($data['items'] as $index => $reqItem) {
                     // Items linked to a casket are always a casket measured in pieces.
                     $isCasketLink = filled($reqItem['casket_id'] ?? null);
@@ -166,11 +167,16 @@ class ItemInventoryController extends ApiController
                         );
                     }
 
+                    $imagePath = $request->hasFile("items.{$index}.image")
+                        ? $request->file("items.{$index}.image")->store('item_images', 'public')
+                        : null;
+
                     $item->itemDetails()->create([
                         'item_number' => app(GenerateItemNumber::class)->execute(),
                         'description' => $reqItem['description'],
                         'rop' => $reqItem['rop'],
                         'casket_id' => $reqItem['casket_id'] ?? null,
+                        'image' => $imagePath,
                     ]);
 
                     // Linking a casket to an item turns it into a purchased
@@ -264,7 +270,7 @@ class ItemInventoryController extends ApiController
         }
 
         try {
-            DB::transaction(function () use ($data) {
+            DB::transaction(function () use ($data, $request) {
                 $itemDetail = ItemDetail::with('item')->find($data['item_detail_id']);
 
                 if (Item::whereRaw('LOWER(name) = ?', [strtolower($data['name'])])
@@ -291,14 +297,33 @@ class ItemInventoryController extends ApiController
                     verb: 'entered',
                 );
 
+                // A new upload replaces the old image; an explicit removal clears it.
+                $imagePayload = [];
+
+                if ($request->hasFile('image')) {
+                    if ($itemDetail->image) {
+                        Storage::disk('public')->delete($itemDetail->image);
+                    }
+
+                    $imagePayload['image'] = $request->file('image')->store('item_images', 'public');
+                } elseif ($request->boolean('remove_image')) {
+                    if ($itemDetail->image) {
+                        Storage::disk('public')->delete($itemDetail->image);
+                    }
+
+                    $imagePayload['image'] = null;
+                }
+
                 if ($itemDetail->description === $data['description']) {
                     $itemDetail->update([
                         'rop' => $data['rop'],
+                        ...$imagePayload,
                     ]);
                 } else {
                     $itemDetail->update([
                         'description' => trim($data['description']),
                         'rop' => $data['rop'],
+                        ...$imagePayload,
                     ]);
                 }
 

@@ -31,6 +31,7 @@ class CreateItemRequest extends FormRequest
             'items.*.item_unit' => ['required', 'string', 'max:255'],
             'items.*.is_wake_item' => ['sometimes', 'boolean'],
             'items.*.casket_id' => ['nullable', 'exists:caskets,id'],
+            'items.*.image' => ['nullable', 'image', 'mimes:jpeg,png,jpg,gif,webp', 'max:5120'],
         ];
     }
 
