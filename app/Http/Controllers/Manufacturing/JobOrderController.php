@@ -173,8 +173,15 @@ class JobOrderController extends ApiController
     public function indexJobOrders(): JsonResponse
     {
         $jobOrders = CasketRequest::with(['casket', 'manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer'])
-            ->latest()
-            ->paginate(15);
+            ->latest();
+
+        // Return all records when ?all=1 is passed (used by the dashboard for full stats/job-order table).
+        if (request()->boolean('all')) {
+            $jobOrders = $jobOrders->get();
+            return JobOrderResource::collection($jobOrders)->response();
+        }
+
+        $jobOrders = $jobOrders->paginate(15);
 
         return JobOrderResource::collection($jobOrders)->response();
     }
