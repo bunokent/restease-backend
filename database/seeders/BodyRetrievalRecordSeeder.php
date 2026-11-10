@@ -54,7 +54,6 @@ class BodyRetrievalRecordSeeder extends Seeder
             return;
         }
 
-        $clientIds = Client::query()->pluck('id');
         $places = [
             "St. Luke's Medical Center",
             'City General Hospital',
@@ -67,16 +66,11 @@ class BodyRetrievalRecordSeeder extends Seeder
 
         $created = 0;
 
-        DB::transaction(function () use ($drivers, $clientIds, $places, $start, $totalDays, &$created) {
+        DB::transaction(function () use ($drivers, $places, $start, $totalDays, &$created) {
             for ($day = 0; $day <= $totalDays; $day++) {
                 $driver = $drivers->random();
 
-                // Only ~2 out of 3 records get a client. The remaining ~1/3
-                // stay unlinked so the "link a client later" flow has data.
-                $attachClient = $clientIds->isNotEmpty() && $day % 3 !== 0;
-
                 $profile = DeceasedProfile::create([
-                    'client_id' => $attachClient ? $clientIds->random() : null,
                     'f_name' => fake()->firstName(),
                     'l_name' => fake()->lastName(),
                     'sex' => fake()->randomElement(['male', 'female']),

@@ -34,6 +34,7 @@ class UpdateDeceasedProfileRequest extends FormRequest
             'informant_name' => ['nullable', 'string', 'max:255'],
             'relationship' => ['nullable', 'string', 'max:100'],
             'phone_number' => ['nullable', 'string', 'max:20'],
+            'interment_type' => ['nullable', 'in:burial,cremation'],
         ];
     }
 
@@ -86,6 +87,8 @@ class UpdateDeceasedProfileRequest extends FormRequest
 
             'phone_number.string' => 'The phone number must be a valid text.',
             'phone_number.max' => 'The phone number must not exceed 20 characters.',
+
+            'interment_type.in' => 'The interment type must be either burial or cremation.',
         ];
     }
 }
