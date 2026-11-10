@@ -173,6 +173,13 @@ class ItemRequestController extends ApiController
                 foreach ($data['items'] as $index => $item) {
                     $item_detail_id = $item['item_detail_id'] ?? null;
 
+                    // Image uploaded by the requestor for a new item detail they are creating.
+                    $imagePath = null;
+                    if ($request->hasFile("items.$index.image")) {
+                        $imagePath = $request->file("items.$index.image")
+                            ->store('request_items', 'public');
+                    }
+
                     if ($item_detail_id === null) {
                         // Case 1: Creating both new item and detail
                         if (isset($item['item_name']) && isset($item['item_type']) && isset($item['item_unit'])) {
@@ -186,6 +193,7 @@ class ItemRequestController extends ApiController
                                 'item_id' => $newItem->id,
                                 'item_number' => app(GenerateItemNumber::class)->execute(),
                                 'description' => $item['item_detail_description'],
+                                'image' => $imagePath,
                             ]);
 
                             $item_detail_id = $item_detail->id;
@@ -196,6 +204,7 @@ class ItemRequestController extends ApiController
                                 'item_id' => $item['item_id'],
                                 'item_number' => app(GenerateItemNumber::class)->execute(),
                                 'description' => $item['item_detail_description'],
+                                'image' => $imagePath,
                             ]);
 
                             $item_detail_id = $item_detail->id;
@@ -204,13 +213,6 @@ class ItemRequestController extends ApiController
                         else {
                             dump('Invalid item data provided.');
                         }
-                    }
-
-                    // Store the image if one was uploaded for this item
-                    $imagePath = null;
-                    if ($request->hasFile("items.$index.image")) {
-                        $imagePath = $request->file("items.$index.image")
-                            ->store('request_items', 'public');
                     }
 
                     $requestItem = RequestItem::create([

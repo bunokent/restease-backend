@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'casket_id',
     'item_number',
     'description',
+    'image',
     'stock',
     'quantity_change',
     'rop',
