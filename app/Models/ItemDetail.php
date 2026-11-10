@@ -67,9 +67,4 @@ class ItemDetail extends Model
     {
         return $this->hasMany(ItemInventoryLog::class);
     }
-
-    public function stockAllocations(): HasMany
-    {
-        return $this->hasMany(StockAllocation::class);
-    }
 }

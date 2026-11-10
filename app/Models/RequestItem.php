@@ -70,11 +70,6 @@ class RequestItem extends Model
             ->withPivot(['quantity', 'quantity_received']);
     }
 
-    public function stockAllocations(): HasMany
-    {
-        return $this->hasMany(StockAllocation::class);
-    }
-
     /**
      * Compact job-order reference exposed to every consumer of a request item.
      *

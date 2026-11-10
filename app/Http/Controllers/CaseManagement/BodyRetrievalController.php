@@ -7,9 +7,11 @@ namespace App\Http\Controllers\CaseManagement;
 use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
+use App\Http\Requests\CaseManagement\AssignEmbalmerRequest;
 use App\Http\Requests\CaseManagement\StoreBodyRetrievalRequest;
 use App\Http\Requests\CaseManagement\UpdateBodyRetrievalRequest;
 use App\Http\Resources\BodyRetrievalResource;
+use App\Http\Resources\DeceasedProfileResource;
 use App\Models\BodyRetrievalRecord;
 use App\Models\DeceasedProfile;
 use App\Models\Employee;
@@ -132,6 +134,138 @@ class BodyRetrievalController extends ApiController
             return $this->ok('Drivers fetched successfully.', $drivers);
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch drivers: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Employees holding the embalmer role, for the embalmer-assignment select.
+     */
+    public function embalmers(): JsonResponse
+    {
+        try {
+            $embalmers = Employee::query()
+                ->whereHas('user.roles', function ($query) {
+                    $query->where('name', RoleName::Embalmer->value);
+                })
+                ->orderBy('f_name')
+                ->get(['id', 'f_name', 'l_name', 'contact_number'])
+                ->map(fn ($employee) => [
+                    'id' => $employee->id,
+                    'name' => trim($employee->f_name.' '.$employee->l_name),
+                    'contact_number' => $employee->contact_number,
+                ]);
+
+            return $this->ok('Embalmers fetched successfully.', $embalmers);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch embalmers: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Assign (or re-assign) an embalmer to the deceased profile behind this
+     * body retrieval record. Re-assignment is blocked once embalming is
+     * marked completed.
+     */
+    public function assignEmbalmer(AssignEmbalmerRequest $request, string $id): JsonResponse
+    {
+        $data = $request->validated();
+
+        try {
+            $profile = DeceasedProfile::with('embalmer')->find($id);
+
+            if (! $profile) {
+                return $this->notFound('Deceased profile not found.');
+            }
+
+            if ($profile->embalming_status === 'completed') {
+                return $this->unprocessableEntity([
+                    'errors' => [
+                        'embalmer_id' => [
+                            'Cannot re-assign embalmer: embalming for this deceased is already completed.',
+                        ],
+                    ],
+                ]);
+            }
+
+            $profile->update([
+                'embalmer_id' => $data['embalmer_id'] ?? null,
+                'embalming_status' => 'pending',
+            ]);
+
+            $profile->load('embalmer');
+
+            return $this->ok(
+                'Embalmer assigned successfully.',
+                new DeceasedProfileResource($profile)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to assign embalmer: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * List all deceased profiles with their current embalmer assignment.
+     * Used by the admin embalmer-assignment page so staff can assign or
+     * re-assign an embalmer to any deceased profile.
+     */
+    public function deceasedProfilesForAssignment(Request $request): JsonResponse
+    {
+        try {
+            $search = trim((string) $request->query('search', ''));
+            $status = trim((string) $request->query('status', ''));
+            $embalmerId = trim((string) $request->query('embalmer_id', ''));
+            $sort = trim((string) $request->query('sort', 'l_name'));
+            $direction = trim((string) $request->query('direction', 'asc'));
+            $perPage = (int) $request->query('per_page', 10);
+
+            $allowedSorts = ['f_name', 'l_name', 'embalming_status', 'completed_at', 'embalmer_id', 'arrived_at'];
+            if (! in_array($sort, $allowedSorts, true)) {
+                $sort = 'l_name';
+            }
+            $direction = in_array(strtolower($direction), ['asc', 'desc'], true) ? $direction : 'asc';
+
+            $query = DeceasedProfile::with(['embalmer', 'bodyRetrievals']);
+
+            if ($sort === 'arrived_at') {
+                $query->withMax('bodyRetrievals', 'arrived_at')
+                    ->orderBy('body_retrievals_max_arrived_at', $direction);
+            } elseif ($sort === 'embalmer_id') {
+                $query->join('employees', 'deceased_profiles.embalmer_id', '=', 'employees.id')
+                    ->select('deceased_profiles.*')
+                    ->orderBy('employees.f_name', $direction)
+                    ->orderBy('employees.l_name', $direction);
+            } else {
+                $query->orderBy($sort, $direction);
+            }
+
+            if ($search !== '') {
+                $term = '%'.strtolower($search).'%';
+                $query->where(function ($q) use ($term) {
+                    $q->whereRaw('LOWER(deceased_profiles.f_name) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(deceased_profiles.l_name) LIKE ?', [$term])
+                        ->orWhereRaw("LOWER(COALESCE(deceased_profiles.m_name, '')) LIKE ?", [$term]);
+                });
+            }
+
+            if ($status !== '' && in_array($status, ['pending', 'completed'])) {
+                $query->where('embalming_status', $status);
+            }
+
+            if ($embalmerId !== '') {
+                $query->where('embalmer_id', $embalmerId);
+            }
+
+            $profiles = $query->paginate($perPage);
+
+            $paginator = $profiles->toArray();
+            $paginator['data'] = DeceasedProfileResource::collection($profiles->items())->resolve();
+
+            return $this->ok(
+                'Deceased profiles for embalmer assignment fetched successfully.',
+                $paginator
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch deceased profiles: '.$e->getMessage());
         }
     }
 
@@ -311,6 +445,16 @@ class BodyRetrievalController extends ApiController
                     }
                 }
 
+                /* Assign the embalmer to the deceased profile when one was
+                 * selected. Embalming starts in `pending` status and can be
+                 * re-assigned until the embalmer marks it `completed`. */
+                if (! empty($data['embalmer_id'])) {
+                    $profile->update([
+                        'embalmer_id' => $data['embalmer_id'],
+                        'embalming_status' => 'pending',
+                    ]);
+                }
+
                 return $record;
             });
 
@@ -409,7 +553,7 @@ class BodyRetrievalController extends ApiController
 
             DB::transaction(function () use ($record, $data) {
                 /* ---------- Deceased profile ---------- */
-                $record->deceasedProfile->update([
+                $profileUpdate = [
                     'f_name' => $data['f_name'],
                     'l_name' => $data['l_name'],
                     'm_name' => $data['m_name'] ?? null,
@@ -425,7 +569,22 @@ class BodyRetrievalController extends ApiController
                     'informant_name' => $data['informant_name'] ?? null,
                     'relationship' => $data['relationship'] ?? null,
                     'phone_number' => $data['phone_number'] ?? null,
-                ]);
+                ];
+
+                // Embalmer assignment on update: blocked once embalming is completed.
+                if (array_key_exists('embalmer_id', $data)) {
+                    if ($record->deceasedProfile->embalming_status === 'completed') {
+                        throw new CustomValidationException(
+                            'embalmer_id',
+                            'Cannot re-assign embalmer: embalming for this deceased is already completed.'
+                        );
+                    }
+                    $profileUpdate['embalmer_id'] = $data['embalmer_id'];
+                    // (Re)starting embalming resets to pending when an embalmer is (re)assigned.
+                    $profileUpdate['embalming_status'] = 'pending';
+                }
+
+                $record->deceasedProfile->update($profileUpdate);
 
                 /* ---------- Retrieval details ---------- */
                 $received = (bool) ($data['death_certificate_received']
