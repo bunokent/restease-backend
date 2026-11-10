@@ -156,10 +156,14 @@ class PaymentPurchaseController extends ApiController
             return $this->notFound('Purchase order not found');
         }
 
+        // Pay-on-purchase is only payable once the order is completed.
+        if ($purchaseOrder->status !== 'completed') {
+            return $this->badRequest('Payments can only be recorded once the purchase order is completed.');
+        }
+
         // A completed order with nothing delivered (every line closed short)
         // has no payable goods.
-        if ($purchaseOrder->status === 'completed'
-            && (float) $purchaseOrder->purchaseItems->sum('number_of_deliveries') <= 0) {
+        if ((float) $purchaseOrder->purchaseItems->sum('number_of_deliveries') <= 0) {
             return $this->badRequest('This purchase order has no delivered items to pay for.');
         }
 
@@ -210,6 +214,9 @@ class PaymentPurchaseController extends ApiController
                 'payment_terms' => $purchaseOrder->payment_terms,
                 'total' => (float) $purchaseOrder->total,
                 'tax_amount' => (float) $purchaseOrder->tax_amount,
+                // The rate (not the flat amount) drives the tax on a payment,
+                // which covers only the delivered quantity.
+                'tax_percentage' => (float) $purchaseOrder->tax_percentage,
                 'shipping_charge' => (float) $purchaseOrder->shipping_charge,
                 'remaining_balance' => (float) $purchaseOrder->remaining_balance,
                 'available_balance' => $this->availableDisbursedBalance($purchaseOrder),
@@ -238,14 +245,16 @@ class PaymentPurchaseController extends ApiController
             return $this->notFound('Purchase order not found');
         }
 
-        if (! in_array($purchaseOrder->status, ['approved', 'completed'], true)) {
-            return $this->badRequest('Payments can only be recorded for approved purchase orders.');
+        // Pay-on-purchase is only payable once the order is completed — the
+        // delivered quantities (and therefore the amounts) are not final until
+        // every line is closed.
+        if ($purchaseOrder->status !== 'completed') {
+            return $this->badRequest('Payments can only be recorded once the purchase order is completed.');
         }
 
         // A completed order with nothing delivered (every line closed short)
         // has no payable goods.
-        if ($purchaseOrder->status === 'completed'
-            && (float) $purchaseOrder->purchaseItems->sum('number_of_deliveries') <= 0) {
+        if ((float) $purchaseOrder->purchaseItems->sum('number_of_deliveries') <= 0) {
             return $this->badRequest('This purchase order has no delivered items to pay for.');
         }
 
@@ -319,8 +328,11 @@ class PaymentPurchaseController extends ApiController
         $subtotal = collect($data['lines'])->sum(
             fn ($line) => (float) $line['quantity'] * (float) $line['unit_cost']
         );
-        // Tax and shipping are taken straight from the purchase order.
-        $taxAmount = (float) $purchaseOrder->tax_amount;
+        // Tax is derived from what is actually being paid for, not the order's
+        // flat amount: the delivered quantity may fall short of the ordered
+        // quantity (out of stock), so charging the full PO tax would overcharge.
+        // The order's tax *rate* still applies to the paid subtotal.
+        $taxAmount = round($subtotal * ((float) $purchaseOrder->tax_percentage / 100), 2);
         $shippingCost = (float) $purchaseOrder->shipping_charge;
         $amountPaid = round($subtotal + $taxAmount + $shippingCost, 2);
 
@@ -562,6 +574,8 @@ class PaymentPurchaseController extends ApiController
         $batch->load([
             'supplier',
             'invoices.delivery.purchaseOrder',
+            // Lets each invoice derive its "batched"/"payment_in_progress" status.
+            'invoices.paymentBatch',
             'paymentPurchases.recordedBy',
         ]);
 

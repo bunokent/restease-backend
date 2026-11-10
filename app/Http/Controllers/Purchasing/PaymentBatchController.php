@@ -94,6 +94,8 @@ class PaymentBatchController extends ApiController
             'supplier',
             'invoices' => fn ($query) => $query->orderByDesc('issued_at'),
             'invoices.delivery.purchaseOrder',
+            // Lets each invoice derive its "batched"/"payment_in_progress" status.
+            'invoices.paymentBatch',
             'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
             'paymentPurchases.recordedBy',
         ])
@@ -213,6 +215,8 @@ class PaymentBatchController extends ApiController
                 'supplier',
                 'invoices' => fn ($query) => $query->orderByDesc('issued_at'),
                 'invoices.delivery.purchaseOrder',
+                // Lets each invoice derive its "batched"/"payment_in_progress" status.
+                'invoices.paymentBatch',
             ]);
             $batch->loadCount('invoices');
 

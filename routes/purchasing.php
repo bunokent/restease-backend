@@ -135,7 +135,6 @@ Route::middleware(['auth:sanctum', 'role:'.RoleName::PropertyCustodian->value.',
     Route::get('/deliveries/{deliveryId}/invoice-form', [InvoiceController::class, 'form']);
     Route::post('/deliveries/{deliveryId}/invoice', [InvoiceController::class, 'store']);
     Route::get('/invoices/{id}', [InvoiceController::class, 'show']);
-    Route::patch('/invoices/{id}', [InvoiceController::class, 'update']);
 
     // Invoice payments with receipt number and file upload
     Route::post('/invoices/{invoiceId}/payments', [InvoicePaymentController::class, 'store']);

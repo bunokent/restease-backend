@@ -8,9 +8,10 @@ use Illuminate\Foundation\Http\FormRequest;
 
 /**
  * Records the invoice for a single net_15 delivery. The quantities and unit
- * costs are taken from the delivery itself — only the invoice number, tax,
- * shipping and the uploaded copy of the invoice are supplied here. The invoice
- * number must be unique for the delivery's supplier.
+ * costs are taken from the delivery itself, and the tax is computed from them at
+ * the purchase order's tax rate — only the invoice number, shipping and the
+ * uploaded copy of the invoice are supplied here. The invoice number must be
+ * unique for the delivery's supplier.
  */
 class RecordInvoiceRequest extends FormRequest
 {
@@ -23,7 +24,6 @@ class RecordInvoiceRequest extends FormRequest
     {
         return [
             'invoice_number' => ['required', 'string', 'max:255'],
-            'tax_amount' => ['nullable', 'numeric', 'min:0'],
             'shipping_cost' => ['nullable', 'numeric', 'min:0'],
             // The uploaded copy of the invoice is mandatory when recording.
             'invoice_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
@@ -70,8 +70,6 @@ class RecordInvoiceRequest extends FormRequest
             'invoice_number.required' => 'The invoice number is required.',
             'invoice_number.string' => 'The invoice number must be text.',
             'invoice_number.max' => 'The invoice number may not be longer than 255 characters.',
-            'tax_amount.numeric' => 'The tax amount must be a valid number.',
-            'tax_amount.min' => 'The tax amount cannot be negative.',
             'shipping_cost.numeric' => 'The shipping cost must be a valid number.',
             'shipping_cost.min' => 'The shipping cost cannot be negative.',
             'invoice_file.required' => 'An invoice copy upload is required.',

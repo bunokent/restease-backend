@@ -6,7 +6,6 @@ use App\Actions\RecomputePaymentBatchTotals;
 use App\Actions\RecomputePurchaseOrderNetTotals;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Purchasing\RecordInvoiceRequest;
-use App\Http\Requests\Purchasing\UpdateInvoiceRequest;
 use App\Models\Delivery;
 use App\Models\Invoice;
 use App\Models\InvoiceUpdate;
@@ -37,6 +36,8 @@ class InvoiceController extends ApiController
             'purchaseOrder.supplier',
             'deliveryItems.purchaseItem.itemDetail.item',
             'invoice',
+            // Lets the row derive a "batched"/"payment_in_progress" status.
+            'invoice.paymentBatch',
         ])
             ->where('type', 'inbound')
             ->whereHas('purchaseOrder', fn ($builder) => $builder->where('payment_terms', 'net_15'));
@@ -77,7 +78,7 @@ class InvoiceController extends ApiController
     /**
      * Everything the record-invoice dialog needs: the delivery lines with their
      * ordered quantity and unit price (read-only), so the client can compute the
-     * subtotal while the custodian only edits tax and shipping.
+     * subtotal and the automatic tax while the custodian only edits shipping.
      */
     public function form(string $deliveryId): JsonResponse
     {
@@ -177,7 +178,10 @@ class InvoiceController extends ApiController
             fn ($item) => (float) $item->quantity * (float) ($item->purchaseItem?->unit_price ?? 0)
         ), 2);
 
-        $taxAmount = round((float) ($data['tax_amount'] ?? 0), 2);
+        // Tax is automatic: the delivery's billed subtotal at the order's tax
+        // rate. The delivered quantity may be short of the ordered quantity, so
+        // the order's flat tax amount would not match what is invoiced.
+        $taxAmount = round($subTotal * ((float) ($purchaseOrder->tax_percentage ?? 0) / 100), 2);
         $shippingCost = round((float) ($data['shipping_cost'] ?? 0), 2);
         $total = round($subTotal + $taxAmount + $shippingCost, 2);
         $actor = Auth::user()?->employee;
@@ -288,173 +292,6 @@ class InvoiceController extends ApiController
     }
 
     /**
-     * Edit the invoice's tax, shipping cost or uploaded copy.
-     *
-     * The billed lines stay tied to the delivery, so the subtotal is recomputed
-     * from them. Any amount already paid is preserved and the remaining balance,
-     * payment status, batch and purchase-order totals are refreshed.
-     */
-    public function update(UpdateInvoiceRequest $request, string $id): JsonResponse
-    {
-        if (! Str::isUuid($id)) {
-            return $this->badRequest('Invalid invoice ID');
-        }
-
-        $invoice = Invoice::with([
-            'delivery.deliveryItems.purchaseItem',
-            'purchaseOrder',
-        ])->find($id);
-
-        if (! $invoice) {
-            return $this->notFound('Invoice not found');
-        }
-
-        if ($invoice->payment_status === 'paid') {
-            return $this->badRequest('Paid invoices can no longer be edited.');
-        }
-
-        $data = $request->validated();
-
-        $subTotal = round((float) $invoice->delivery->deliveryItems->sum(
-            fn ($item) => (float) $item->quantity * (float) ($item->purchaseItem?->unit_price ?? 0)
-        ), 2);
-
-        $taxAmount = round((float) ($data['tax_amount'] ?? $invoice->tax_amount), 2);
-        $shippingCost = round((float) ($data['shipping_cost'] ?? $invoice->shipping_cost), 2);
-        $total = round($subTotal + $taxAmount + $shippingCost, 2);
-
-        // Keep what has already been paid and push the difference into the
-        // remaining balance instead of resetting the invoice to unpaid.
-        $paidAmount = max(0, round((float) $invoice->total - (float) $invoice->remaining_balance, 2));
-        $remaining = max(0, round($total - $paidAmount, 2));
-        $paymentStatus = $remaining <= 0 && $paidAmount > 0
-            ? 'paid'
-            : ($paidAmount > 0 ? 'ongoing' : 'pending');
-
-        $actor = Auth::user()?->employee;
-
-        $removeFile = $request->boolean('remove_invoice_file');
-
-        $newFilePath = null;
-        $newFileUrl = null;
-        $newFileName = null;
-
-        if ($request->hasFile('invoice_file')) {
-            $file = $request->file('invoice_file');
-
-            // A re-upload only counts as a change when its bytes differ from the
-            // copy already on file. Comparing content (not just the file name)
-            // means re-saving the very same document — even renamed — is left
-            // alone rather than logged as an edit.
-            $oldPath = $invoice->invoice_file;
-            $oldHash = ($oldPath && Storage::disk('public')->exists($oldPath))
-                ? hash('sha256', Storage::disk('public')->get($oldPath))
-                : null;
-            $uploadedHash = hash_file('sha256', $file->getRealPath());
-
-            if ($oldHash === null || $oldHash !== $uploadedHash) {
-                $newFilePath = $file->store('invoices', 'public');
-                $newFileUrl = Storage::disk('public')->url($newFilePath);
-                $newFileName = $file->getClientOriginalName();
-            }
-        }
-
-        // Resolve the copy that should end up on the invoice: a genuinely
-        // changed upload wins, then an explicit removal clears it, otherwise the
-        // existing copy is left untouched.
-        $fileTouched = $newFilePath !== null || $removeFile;
-        $finalFilePath = $newFilePath ?? ($removeFile ? null : $invoice->invoice_file);
-        $finalFileUrl = $newFilePath ? $newFileUrl : ($removeFile ? null : $invoice->invoice_file_url);
-        $finalFileName = $newFilePath ? $newFileName : ($removeFile ? null : $invoice->invoice_file_name);
-
-        $changes = $this->invoiceUpdateChanges($invoice, [
-            'sub_total' => $subTotal,
-            'tax_amount' => $taxAmount,
-            'shipping_cost' => $shippingCost,
-            'total' => $total,
-            'remaining_balance' => $remaining,
-            'payment_status' => $paymentStatus,
-        ], $finalFileName, $fileTouched);
-
-        $oldFilePath = $invoice->invoice_file;
-
-        try {
-            DB::transaction(function () use (
-                $invoice,
-                $subTotal,
-                $taxAmount,
-                $shippingCost,
-                $total,
-                $remaining,
-                $paymentStatus,
-                $finalFilePath,
-                $finalFileUrl,
-                $finalFileName,
-                $changes,
-                $actor
-            ) {
-                $invoice->update([
-                    'sub_total' => $subTotal,
-                    'tax_amount' => $taxAmount,
-                    'shipping_cost' => $shippingCost,
-                    'total' => $total,
-                    'remaining_balance' => $remaining,
-                    'payment_status' => $paymentStatus,
-                    'paid_at' => $paymentStatus === 'paid'
-                        ? ($invoice->paid_at ?? now())
-                        : null,
-                    'invoice_file' => $finalFilePath,
-                    'invoice_file_url' => $finalFileUrl,
-                    'invoice_file_name' => $finalFileName,
-                ]);
-
-                if ($changes !== []) {
-                    InvoiceUpdate::record($invoice->refresh(), 'updated', $actor, $changes);
-                }
-
-                if ($invoice->payment_batch_id) {
-                    $batch = PaymentBatch::find($invoice->payment_batch_id);
-
-                    if ($batch) {
-                        app(RecomputePaymentBatchTotals::class)->execute($batch);
-                    }
-                }
-
-                if ($invoice->purchaseOrder) {
-                    app(RecomputePurchaseOrderNetTotals::class)->execute($invoice->purchaseOrder);
-                }
-            });
-        } catch (Throwable $e) {
-            if ($newFilePath) {
-                Storage::disk('public')->delete($newFilePath);
-            }
-
-            Log::error('Failed to update invoice', [
-                'invoice_id' => $id,
-                'message' => $e->getMessage(),
-            ]);
-
-            return $this->internalServerError('Failed to update the invoice.');
-        }
-
-        // Drop the previous copy once it has been replaced or explicitly removed.
-        if ($fileTouched && $oldFilePath && $oldFilePath !== $newFilePath) {
-            Storage::disk('public')->delete($oldFilePath);
-        }
-
-        $invoice->load([
-            'delivery.deliveryItems.purchaseItem.itemDetail.item',
-            'delivery.purchaseOrder.supplier',
-            'purchaseOrder.supplier',
-            'paymentBatch',
-            'recordedBy',
-            'updates.editedBy',
-        ]);
-
-        return $this->ok('Invoice updated successfully.', $invoice);
-    }
-
-    /**
      * The active (not-yet-paid) batch for a supplier whose window covers the
      * given moment.
      *
@@ -513,57 +350,6 @@ class InvoiceController extends ApiController
                 'label' => 'Invoice File',
                 'from' => null,
                 'to' => $invoice->invoice_file_name,
-            ];
-        }
-
-        return $changes;
-    }
-
-    /**
-     * Build the diff for an invoice edit.
-     *
-     * @param  array<string, mixed>  $incoming
-     * @return array<int, array{field: string, label: string, from: ?string, to: ?string}>
-     */
-    private function invoiceUpdateChanges(
-        Invoice $invoice,
-        array $incoming,
-        ?string $finalFileName,
-        bool $fileTouched = false
-    ): array {
-        $fields = [
-            'sub_total' => ['label' => 'Subtotal', 'format' => 'money'],
-            'tax_amount' => ['label' => 'Tax Amount', 'format' => 'money'],
-            'shipping_cost' => ['label' => 'Shipping Cost', 'format' => 'money'],
-            'total' => ['label' => 'Total', 'format' => 'money'],
-            'remaining_balance' => ['label' => 'Remaining Balance', 'format' => 'money'],
-            'payment_status' => ['label' => 'Payment Status', 'format' => 'status'],
-        ];
-
-        $changes = [];
-
-        foreach ($fields as $field => $meta) {
-            $from = $this->formatInvoiceValue($invoice->getAttribute($field), $meta['format']);
-            $to = $this->formatInvoiceValue($incoming[$field], $meta['format']);
-
-            if ($from === $to) {
-                continue;
-            }
-
-            $changes[] = [
-                'field' => $field,
-                'label' => $meta['label'],
-                'from' => $from,
-                'to' => $to,
-            ];
-        }
-
-        if ($fileTouched) {
-            $changes[] = [
-                'field' => 'invoice_file',
-                'label' => 'Invoice File',
-                'from' => $invoice->invoice_file_name ?: null,
-                'to' => $finalFileName,
             ];
         }
 
