@@ -35,10 +35,16 @@ class CasketController extends ApiController
     {
         $validated = $request->validated();
 
-        // ✅ Handle the image upload
-        if ($request->hasFile('image')) {
-            $validated['image_path'] = $request->file('image')->store('casket_images', 'public');
+        // ✅ Handle the image uploads (up to five images)
+        $imagePaths = $this->storeCasketImages($request);
+
+        if ($imagePaths !== []) {
+            $validated['image_paths'] = $imagePaths;
+            // Keep the legacy single-image column in sync with the first image
+            $validated['image_path'] = $imagePaths[0];
         }
+
+        unset($validated['image'], $validated['images']);
 
         $casket = Casket::create($validated);
 
@@ -54,15 +60,32 @@ class CasketController extends ApiController
     {
         $validated = $request->validated();
 
-        // ✅ Handle the new image upload
-        if ($request->hasFile('image')) {
-            // Delete the old image if it exists
-            if ($casket->image_path) {
-                Storage::disk('public')->delete($casket->image_path);
-            }
-            // Save the new one
-            $validated['image_path'] = $request->file('image')->store('casket_images', 'public');
+        // Start with current image paths (include legacy image_path for safety)
+        $currentPaths = $casket->image_paths ?? [];
+        if ($casket->image_path && !in_array($casket->image_path, $currentPaths)) {
+            $currentPaths[] = $casket->image_path;
         }
+
+        // ✅ Remove images marked for deletion by the user
+        $removeImages = $request->input('remove_images', []);
+        if (is_array($removeImages) && $removeImages !== []) {
+            foreach ($removeImages as $path) {
+                Storage::disk('public')->delete($path);
+                $currentPaths = array_values(array_filter($currentPaths, fn ($p) => $p !== $path));
+            }
+        }
+
+        // ✅ Add newly uploaded images (up to five total)
+        $newImagePaths = $this->storeCasketImages($request);
+        $currentPaths = array_merge($currentPaths, $newImagePaths);
+        $currentPaths = array_slice(array_unique($currentPaths), 0, 5);
+
+        if ($currentPaths !== []) {
+            $validated['image_paths'] = $currentPaths;
+            $validated['image_path'] = $currentPaths[0];
+        }
+
+        unset($validated['image'], $validated['images'], $validated['remove_images']);
 
         $casket->update($validated);
 
@@ -75,14 +98,48 @@ class CasketController extends ApiController
             return $this->badRequest('Cannot delete casket with existing production requests.');
         }
 
-        // ✅ Delete the image file from storage before deleting the record
-        if ($casket->image_path) {
-            Storage::disk('public')->delete($casket->image_path);
-        }
+        // ✅ Delete the image files from storage before deleting the record
+        $this->deleteCasketImages($casket);
 
         $casket->delete();
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * Store up to five uploaded casket images and return their paths.
+     *
+     * @return array<int, string>
+     */
+    private function storeCasketImages(StoreCasketRequest|UpdateCasketRequest $request): array
+    {
+        $files = [];
+
+        if ($request->hasFile('images')) {
+            $files = array_merge($files, $request->file('images'));
+        }
+
+        if ($request->hasFile('image')) {
+            $files[] = $request->file('image');
+        }
+
+        return array_map(
+            static fn ($file): string => $file->store('casket_images', 'public'),
+            array_slice($files, 0, 5)
+        );
+    }
+
+    private function deleteCasketImages(Casket $casket): void
+    {
+        $paths = $casket->image_paths ?? [];
+
+        if ($casket->image_path) {
+            $paths[] = $casket->image_path;
+        }
+
+        foreach (array_unique($paths) as $path) {
+            Storage::disk('public')->delete($path);
+        }
     }
 
     public function productionHistory(Casket $casket): JsonResponse

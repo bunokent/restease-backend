@@ -21,6 +21,7 @@ class CasketResource extends JsonResource
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
             'image_path' => $this->image_path,
+            'image_paths' => $this->image_paths ?? ($this->image_path ? [$this->image_path] : []),
         ];
     }
 }
