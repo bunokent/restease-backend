@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Carbon;
 
 class DeceasedProfileResource extends JsonResource
 {
@@ -17,6 +18,11 @@ class DeceasedProfileResource extends JsonResource
         return [
             'id' => $this->id,
             'client_id' => $this->client_id,
+            'embalmer_id' => $this->embalmer_id,
+            'embalming_status' => $this->embalming_status,
+            'completed_at' => $this->completed_at
+                ? Carbon::parse($this->completed_at)->toIso8601String()
+                : null,
             'f_name' => $this->f_name,
             'l_name' => $this->l_name,
             'm_name' => $this->m_name,
@@ -35,7 +41,15 @@ class DeceasedProfileResource extends JsonResource
                 ? phone($this->phone_number, 'PH')->formatNational()
                 : null,
 
-            // relationship
+            // relationships
+            'embalmer' => $this->whenLoaded('embalmer', fn () => [
+                'id' => $this->embalmer->id,
+                'f_name' => $this->embalmer->f_name,
+                'l_name' => $this->embalmer->l_name,
+                'contact_number' => $this->embalmer->contact_number,
+            ]),
+            'arrived_at' => $this->whenLoaded('bodyRetrievals', fn () => $this->body_retrievals_max_arrived_at ?? ($this->bodyRetrievals->sortByDesc('arrived_at')->first()?->arrived_at?->toIso8601String())
+            ),
             'client' => $this->whenLoaded('client', fn () => new ClientResource($this->client)),
         ];
     }

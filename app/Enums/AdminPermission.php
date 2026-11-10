@@ -23,4 +23,5 @@ enum AdminPermission: string
     case CAN_MANAGE_ANNOUNCEMENTS = 'can.manage.announcements';
     case CAN_MANAGE_PAY_RATES = 'can.manage.pay.rates';
     case CAN_MANAGE_PAYROLL = 'can.manage.payroll';
+    case CAN_MANAGE_ASSIGNMENT = 'can.manage.assignment';
 }

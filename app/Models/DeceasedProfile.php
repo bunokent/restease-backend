@@ -11,6 +11,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'client_id',
+    'embalmer_id',
+    'embalming_status',
+    'completed_at',
     'f_name',
     'l_name',
     'm_name',
@@ -37,6 +40,11 @@ class DeceasedProfile extends Model
         return $this->belongsTo(Client::class);
     }
 
+    public function embalmer(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'embalmer_id');
+    }
+
     public function bodyRetrievals(): HasMany
     {
         return $this->hasMany(BodyRetrievalRecord::class);
@@ -49,5 +57,37 @@ class DeceasedProfile extends Model
     public function funeralCases(): HasMany
     {
         return $this->hasMany(FuneralCase::class);
+    }
+
+    /**
+     * Profiles assigned to the given embalmer employee.
+     */
+    public function scopeAssignedTo($query, string $employeeId)
+    {
+        return $query->where('embalmer_id', $employeeId);
+    }
+
+    /**
+     * Profiles with no embalmer assigned yet.
+     */
+    public function scopeUnassigned($query)
+    {
+        return $query->whereNull('embalmer_id');
+    }
+
+    /**
+     * Profiles whose embalming is already completed (re-assignment blocked).
+     */
+    public function scopeCompleted($query)
+    {
+        return $query->where('embalming_status', 'completed');
+    }
+
+    /**
+     * Profiles whose embalming is still pending.
+     */
+    public function scopePending($query)
+    {
+        return $query->where('embalming_status', 'pending');
     }
 }

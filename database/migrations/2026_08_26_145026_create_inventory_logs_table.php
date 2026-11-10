@@ -39,15 +39,6 @@ return new class extends Migration
             $table->timestamp('created_at')->useCurrent();
         });
 
-        Schema::create('stock_allocations', function (Blueprint $table) {
-            $table->uuid('id')->primary();
-            $table->foreignUuid('item_detail_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('request_item_id')->constrained()->cascadeOnDelete();
-
-            $table->decimal('quantity')->default(0);
-            $table->string('status')->default('pending');
-        });
-
     }
 
     /**
@@ -55,7 +46,7 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('stock_allocations');
+
         Schema::dropIfExists('item_inventory_logs');
         Schema::dropIfExists('casket_inventory_logs');
     }

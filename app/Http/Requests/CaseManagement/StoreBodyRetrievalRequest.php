@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\CaseManagement;
 
+use App\Enums\RoleName;
+use App\Models\Employee;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreBodyRetrievalRequest extends FormRequest
@@ -19,6 +21,11 @@ class StoreBodyRetrievalRequest extends FormRequest
             // (one that already sits behind a funeral case) and the profile
             // fields below are not submitted.
             'deceased_profile_id' => ['nullable', 'uuid', 'exists:deceased_profiles,id'],
+            'embalmer_id' => [
+                'nullable',
+                'uuid',
+                'exists:employees,id',
+            ],
             'f_name' => ['required_without:deceased_profile_id', 'string', 'max:255'],
             'l_name' => ['required_without:deceased_profile_id', 'string', 'max:255'],
             'm_name' => ['nullable', 'string', 'max:255'],
@@ -71,5 +78,33 @@ class StoreBodyRetrievalRequest extends FormRequest
             'death_certificate.file' => 'The death certificate could not be uploaded. Please try again.',
             'phone_number.phone' => 'Enter a valid Philippine phone number.',
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            $embalmerId = $this->validated('embalmer_id') ?? null;
+
+            if ($embalmerId === null) {
+                return;
+            }
+
+            $employee = Employee::with('user.roles')->find($embalmerId);
+            if (! $employee) {
+                $validator->errors()->add(
+                    'embalmer_id',
+                    'The selected embalmer does not exist.'
+                );
+
+                return;
+            }
+
+            if (! $employee->user?->roles->contains('name', RoleName::Embalmer->value)) {
+                $validator->errors()->add(
+                    'embalmer_id',
+                    'The selected employee is not an embalmer.'
+                );
+            }
+        });
     }
 }
