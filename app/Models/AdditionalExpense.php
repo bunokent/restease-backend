@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'funeral_case_id',
     'name',
     'description',
+    'type',
     'amount',
     'status',
     'paid_at',

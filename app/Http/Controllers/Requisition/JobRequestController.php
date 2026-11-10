@@ -230,6 +230,12 @@ class JobRequestController extends ApiController
                 if ($fulfillmentData) {
                     $fulfillment = new JobFulfillment;
                     $fulfillment->fill($fulfillmentData);
+                    // One description: the fulfillment record shares the
+                    // request's description instead of carrying its own.
+                    $fulfillment->service_description = $validated['description'];
+                    // The agreed cost is the total cost — not a separate
+                    // input, so the two are always kept in sync.
+                    $fulfillment->estimated_cost = $fulfillmentData['total_cost'];
                     $fulfillment->quantity = $fulfillmentData['quantity'] ?? 1;
                     $fulfillment->job_request_id = $jobRequest->id;
                     $fulfillment->fulfillment_number = JobFulfillment::generateFulfillmentNumber();
@@ -303,7 +309,7 @@ class JobRequestController extends ApiController
     {
         try {
             $employee = $this->currentEmployee();
-            $jobRequest = JobRequest::with(['jobFulfillment'])->find($id);
+            $jobRequest = JobRequest::with(['jobFulfillment', 'funeralCase'])->find($id);
 
             if (! $jobRequest) {
                 return $this->notFound('Job request not found.');
@@ -322,6 +328,13 @@ class JobRequestController extends ApiController
 
                 if ($jobRequest->jobFulfillment && $jobRequest->jobFulfillment->isActive()) {
                     $jobRequest->jobFulfillment->update(['status' => 'cancelled']);
+                }
+
+                // A cancelled cremation request is no longer the case's
+                // operational record. Unlink it so the case can be selected
+                // again when a new cremation record is raised.
+                if ($jobRequest->funeralCase && $jobRequest->funeralCase->job_request_id === $jobRequest->id) {
+                    $jobRequest->funeralCase->update(['job_request_id' => null]);
                 }
             });
 
@@ -476,6 +489,10 @@ class JobRequestController extends ApiController
         }
 
         DB::transaction(function () use ($jobRequest, $employee) {
+            // Cremation-expense gate: completing a cremation request also
+            // completes its case, so the expense must be recorded first.
+            $jobRequest->funeralCase?->assertCremationExpenseSatisfied();
+
             $jobRequest->update([
                 'status' => 'completed',
                 'verified_by' => $employee?->id,

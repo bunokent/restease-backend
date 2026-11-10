@@ -20,6 +20,7 @@ class UpdateAdditionalExpenseRequest extends FormRequest
         return [
             'name' => ['sometimes', 'string', 'max:255'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'type' => ['sometimes', 'in:cremation,other'],
             'amount' => ['sometimes', 'numeric', 'min:0'],
             'status' => ['sometimes', 'in:unpaid,paid'],
         ];
@@ -33,6 +34,8 @@ class UpdateAdditionalExpenseRequest extends FormRequest
 
             'description.string' => 'The description must be a valid text.',
             'description.max' => 'The description must not exceed 2000 characters.',
+
+            'type.in' => 'The expense type must be either cremation or other.',
 
             'amount.numeric' => 'The amount must be a number.',
             'amount.min' => 'The amount must not be negative.',

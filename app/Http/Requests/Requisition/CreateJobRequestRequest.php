@@ -32,8 +32,9 @@ class CreateJobRequestRequest extends FormRequest
             ],
             // Admins record the fulfillment together with the request. The
             // request starts as in_progress and needs no separate approval.
+            // The fulfillment shares the request's description (one
+            // description), and its agreed cost is the total cost.
             'fulfillment' => ['nullable', 'array'],
-            'fulfillment.service_description' => ['required_with:fulfillment', 'string', 'max:500'],
             'fulfillment.provider_type' => [
                 'required_with:fulfillment',
                 Rule::in([JobFulfillment::PROVIDER_IN_HOUSE, JobFulfillment::PROVIDER_THIRD_PARTY]),
@@ -42,7 +43,6 @@ class CreateJobRequestRequest extends FormRequest
             'fulfillment.service_provider' => ['nullable', 'required_if:fulfillment.provider_type,'.JobFulfillment::PROVIDER_THIRD_PARTY, 'string', 'max:255'],
             'fulfillment.provider_contact' => ['nullable', 'string', 'max:255'],
             'fulfillment.service_date' => ['nullable', 'date'],
-            'fulfillment.estimated_cost' => ['nullable', 'numeric', 'min:0'],
             'fulfillment.total_cost' => ['required_with:fulfillment', 'numeric', 'min:0'],
             'fulfillment.remarks' => ['nullable', 'string', 'max:1000'],
         ];
@@ -62,11 +62,10 @@ class CreateJobRequestRequest extends FormRequest
             'needed_at.after_or_equal' => 'The needed date must be today or later.',
             'funeral_case_id.required' => 'Please select the case this cremation request is for.',
             'funeral_case_id.exists' => 'The selected case could not be found.',
-            'fulfillment.service_description.required_with' => 'The fulfillment service description is required.',
             'fulfillment.provider_type.required_with' => 'The service provider type is required.',
             'fulfillment.provider_employee_id.required_if' => 'Please select an in-house employee as the service provider.',
             'fulfillment.service_provider.required_if' => 'Please enter the third-party service provider name.',
-            'fulfillment.total_cost.required_with' => 'The final cost is required.',
+            'fulfillment.total_cost.required_with' => 'The agreed cost is required.',
         ];
     }
 }

@@ -357,6 +357,11 @@ class IntermentAssignmentController extends ApiController
             }
 
             DB::transaction(function () use ($assignment, $employee, $photoPath, $request) {
+                // Cremation-expense gate: a cremation case whose package does
+                // not include cremation must have a cremation additional
+                // expense recorded before it can be completed.
+                $assignment->funeralCase->assertCremationExpenseSatisfied();
+
                 $assignment->update([
                     'status' => IntermentAssignment::STATUS_COMPLETED,
                     'completed_at' => now(),

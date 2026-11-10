@@ -19,6 +19,7 @@ class AdditionalExpenseResource extends JsonResource
             'funeral_case_id' => $this->funeral_case_id,
             'name' => $this->name,
             'description' => $this->description,
+            'type' => $this->type,
             'amount' => (float) $this->amount,
             'status' => $this->status,
             'paid_at' => $this->paid_at,

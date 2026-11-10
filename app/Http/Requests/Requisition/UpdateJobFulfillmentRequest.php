@@ -17,15 +17,15 @@ class UpdateJobFulfillmentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'service_description' => ['sometimes', 'string', 'max:500'],
-            'provider_type' => ['sometimes', Rule::in([JobFulfillment::PROVIDER_INTERNAL, JobFulfillment::PROVIDER_EXTERNAL])],
-            'provider_employee_id' => ['nullable', 'required_if:provider_type,internal', 'uuid', 'exists:employees,id'],
-            'service_provider' => ['nullable', 'required_if:provider_type,external', 'string', 'max:255'],
+            // The description lives on the job request and the agreed cost
+            // follows the total cost, so neither is editable here.
+            'provider_type' => ['sometimes', Rule::in([JobFulfillment::PROVIDER_IN_HOUSE, JobFulfillment::PROVIDER_THIRD_PARTY])],
+            'provider_employee_id' => ['nullable', 'required_if:provider_type,'.JobFulfillment::PROVIDER_IN_HOUSE, 'uuid', 'exists:employees,id'],
+            'service_provider' => ['nullable', 'required_if:provider_type,'.JobFulfillment::PROVIDER_THIRD_PARTY, 'string', 'max:255'],
             'provider_contact' => ['nullable', 'string', 'max:255'],
             'service_date' => ['nullable', 'date'],
             'quantity' => ['sometimes', 'integer', 'min:1'],
             'unit_price' => ['sometimes', 'numeric', 'min:0'],
-            'estimated_cost' => ['nullable', 'numeric', 'min:0'],
             'total_cost' => ['sometimes', 'numeric', 'min:0'],
             'remarks' => ['nullable', 'string', 'max:1000'],
             'cost_adjustment_reason' => ['nullable', 'string', 'max:1000'],

@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Validation\ValidationException;
 
 #[Fillable([
     'deceased_profile_id',
@@ -89,5 +90,42 @@ class FuneralCase extends Model
     public function additionalExpenses(): HasMany
     {
         return $this->hasMany(AdditionalExpense::class);
+    }
+
+    /**
+     * Enforce the cremation-expense gate:
+     * when a cremation case's package does not include cremation, at least
+     * one cremation additional expense must be recorded before the case
+     * can be approved or completed.
+     *
+     * Never infers "cremation included" from casket_id being null — uses
+     * the explicit includes_cremation flag snapshotted on the client
+     * package (falling back to the service package).
+     */
+    public function assertCremationExpenseSatisfied(): void
+    {
+        if ($this->interment_type !== 'cremation') {
+            return;
+        }
+
+        $package = $this->clientPackage?->load('servicePackage');
+
+        $includesCremation = $package?->includes_cremation
+            ?? ($package?->servicePackage?->includes_cremation ?? false);
+
+        if ($includesCremation) {
+            return;
+        }
+
+        $hasCremationExpense = $this->additionalExpenses()
+            ->where('type', 'cremation')
+            ->exists();
+
+        if (! $hasCremationExpense) {
+            throw ValidationException::withMessages([
+                'additional_expense' => 'A cremation additional expense must be recorded before this cremation case can be '
+                    .'approved or completed. The selected package does not include cremation.',
+            ]);
+        }
     }
 }

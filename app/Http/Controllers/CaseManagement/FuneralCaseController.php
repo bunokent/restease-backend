@@ -651,6 +651,7 @@ class FuneralCaseController extends ApiController
         $clientPackage = ClientPackage::create([
             'client_id' => $client->id,
             'service_package_id' => $servicePackage->id,
+            'includes_cremation' => $servicePackage->includes_cremation,
             'quantity' => 1,
             'status' => 'subject_for_approval',
         ]);
@@ -939,6 +940,14 @@ class FuneralCaseController extends ApiController
 
         try {
             DB::transaction(function () use ($funeralCase, $data) {
+                /* ----------------------------------------------------------
+                 * 0. Cremation-expense gate — a cremation case whose
+                 *    package does not include cremation must have a
+                 *    cremation additional expense recorded before it can
+                 *    be approved.
+                 * ---------------------------------------------------------- */
+                $funeralCase->assertCremationExpenseSatisfied();
+
                 /* ----------------------------------------------------------
                  * 1. Approve the case
                  * ---------------------------------------------------------- */

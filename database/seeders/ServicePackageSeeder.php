@@ -72,6 +72,8 @@ class ServicePackageSeeder extends Seeder
                 'discount' => 0,
                 'available_payment_frequencies' => ['monthly', 'one_time_payment'],
                 'inclusions' => ['Cremation Urn', 'Cremation Service', 'Transportation', 'Memorial Service'],
+                // Cremation-only package: no casket, cremation is included.
+                'includes_cremation' => true,
             ],
             [
                 'name' => 'Eco-Friendly Package',
@@ -101,9 +103,15 @@ class ServicePackageSeeder extends Seeder
         ];
 
         foreach ($packages as $index => $packageData) {
+            // Cremation-only packages have no casket: nothing is deducted from
+            // casket stock and the base price is just the typed amount.
+            $includesCremation = (bool) ($packageData['includes_cremation'] ?? false);
+
             // Assign a casket ID (cycle through available caskets)
-            $casketId = $casketIds[$index % count($casketIds)];
-            $casketPrice = $casketPrices[$casketId] ?? 0;
+            $casketId = $includesCremation
+                ? null
+                : $casketIds[$index % count($casketIds)];
+            $casketPrice = $casketId !== null ? ($casketPrices[$casketId] ?? 0) : 0;
 
             // Get inclusion names for this package
             $packageInclusions = $packageData['inclusions'];
@@ -125,6 +133,7 @@ class ServicePackageSeeder extends Seeder
                 'price' => round($price, 2),
                 'base_price' => round($basePrice, 2),
                 'discount' => $packageData['discount'],
+                'includes_cremation' => $includesCremation,
                 'created_at' => now(),
             ]);
 

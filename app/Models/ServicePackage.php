@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'casket_id',
+    'includes_cremation',
     'name',
     'description',
     'status',
@@ -28,6 +29,7 @@ class ServicePackage extends Model
         'price' => 'float',
         'base_price' => 'float',
         'discount' => 'float',
+        'includes_cremation' => 'boolean',
     ];
 
     public function casket(): BelongsTo
