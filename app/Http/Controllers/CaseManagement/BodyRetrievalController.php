@@ -16,7 +16,6 @@ use App\Models\BodyRetrievalRecord;
 use App\Models\DeceasedProfile;
 use App\Models\Employee;
 use App\Models\Notification;
-use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -221,6 +220,85 @@ class BodyRetrievalController extends ApiController
     }
 
     /**
+     * Update an existing retrieval: edits both the deceased profile and the
+     * body retrieval details. Client linking is deliberately not supported
+     * here — link client logic has been removed from body retrieval.
+     */
+    public function update(UpdateBodyRetrievalRequest $request, string $id): JsonResponse
+    {
+        $data = $request->validated();
+
+        try {
+            $record = BodyRetrievalRecord::with('deceasedProfile')->find($id);
+
+            if (! $record || ! $record->deceasedProfile) {
+                return $this->notFound('Body retrieval record not found.');
+            }
+
+            DB::transaction(function () use ($record, $data) {
+                /* ---------- Deceased profile ---------- */
+                $profileUpdate = [
+                    'f_name' => $data['f_name'],
+                    'l_name' => $data['l_name'],
+                    'm_name' => $data['m_name'] ?? null,
+                    'sex' => $data['sex'],
+                    'dob' => $data['dob'] ?? null,
+                    'place_of_death' => $data['place_of_death'] ?? null,
+                    'civil_status' => $data['civil_status'] ?? null,
+                    'religion' => $data['religion'] ?? null,
+                    'nationality' => $data['nationality'] ?? null,
+                    'occupation' => $data['occupation'] ?? null,
+                    'name_of_father' => $data['name_of_father'] ?? null,
+                    'mother_maid_name' => $data['mother_maid_name'] ?? null,
+                    'informant_name' => $data['informant_name'] ?? null,
+                    'relationship' => $data['relationship'] ?? null,
+                    'phone_number' => $data['phone_number'] ?? null,
+                ];
+
+                // Embalmer assignment on update: blocked once embalming is completed.
+                if (array_key_exists('embalmer_id', $data)) {
+                    if ($record->deceasedProfile->embalming_status === 'completed') {
+                        throw new CustomValidationException(
+                            'embalmer_id',
+                            'Cannot re-assign embalmer: embalming for this deceased is already completed.'
+                        );
+                    }
+                    $profileUpdate['embalmer_id'] = $data['embalmer_id'];
+                    // (Re)starting embalming resets to pending when an embalmer is (re)assigned.
+                    $profileUpdate['embalming_status'] = 'pending';
+                }
+
+                $record->deceasedProfile->update($profileUpdate);
+
+                /* ---------- Retrieval details ---------- */
+                $received = (bool) ($data['death_certificate_received']
+                    ?? $record->death_certificate_received);
+
+                $record->update([
+                    'hospital_or_morgue' => $data['hospital_or_morgue'],
+                    'driver_id' => $data['driver_id'],
+                    'retrieved_at' => $data['retrieved_at'],
+                    'arrived_at' => $data['arrived_at'],
+                    'notes' => $data['notes'] ?? null,
+                    'death_certificate_received' => $received,
+                    'death_certificate_received_at' => $received
+                        ? ($record->death_certificate_received_at ?? now())
+                        : null,
+                ]);
+            });
+
+            $record->load(['deceasedProfile', 'driver', 'createdBy']);
+
+            return $this->ok(
+                'Body retrieval updated successfully.',
+                new BodyRetrievalResource($record)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to update body retrieval record: '.$e->getMessage());
+        }
+    }
+
+    /**
      * List all deceased profiles with their current embalmer assignment.
      * Used by the admin embalmer-assignment page so staff can assign or
      * re-assign an embalmer to any deceased profile.
@@ -409,249 +487,6 @@ class BodyRetrievalController extends ApiController
     }
 
     /**
-     * Record a retrieval.
-     *
-     * Two paths:
-     *  - a brand new deceased profile is created from the submitted details;
-     *  - when `deceased_profile_id` is given, the retrieval is linked to an
-     *    existing profile that already sits behind a funeral case; the
-     *    profile's latest case is pointed at the new retrieval record so the
-     *    link is recorded on both sides.
-     *
-     * No service-package processing happens here.
-     */
-    public function store(StoreBodyRetrievalRequest $request): JsonResponse
-    {
-        $data = $request->validated();
-
-        try {
-            $record = DB::transaction(function () use ($data, $request) {
-                $profile = $this->resolveDeceasedProfile($data);
-
-                $certificatePath = null;
-                if ($request->hasFile('death_certificate')) {
-                    $certificatePath = $request->file('death_certificate')
-                        ->store('death_certificates', 'local');
-                }
-
-                $received = (bool) ($data['death_certificate_received'] ?? false);
-
-                $record = BodyRetrievalRecord::create([
-                    'deceased_profile_id' => $profile->id,
-                    'hospital_or_morgue' => $data['hospital_or_morgue'] ?? null,
-                    'driver_id' => $data['driver_id'] ?? null,
-                    'retrieved_at' => $data['retrieved_at'] ?? null,
-                    'arrived_at' => $data['arrived_at'] ?? null,
-                    'death_certificate_path' => $certificatePath,
-                    'death_certificate_received' => $received,
-                    'death_certificate_received_at' => $received ? now() : null,
-                    'created_by' => Auth::user()?->employee?->id,
-                    'notes' => $data['notes'] ?? null,
-                ]);
-
-                $record->load(['deceasedProfile', 'driver', 'createdBy']);
-
-                /* When the retrieval is linked to an existing deceased profile
-                 * that already sits behind a funeral case, point that case at
-                 * the new retrieval record so the link is explicit on the case
-                 * side too (funeral_cases.body_retrieval_record_id). */
-                if (! empty($data['deceased_profile_id'])) {
-                    $case = $profile->funeralCases()->orderByDesc('created_at')->first();
-                    if ($case && $case->body_retrieval_record_id === null) {
-                        $case->update(['body_retrieval_record_id' => $record->id]);
-                    }
-                }
-
-                /* Assign the embalmer to the deceased profile when one was
-                 * selected. Embalming starts in `pending` status and can be
-                 * re-assigned until the embalmer marks it `completed`. */
-                if (! empty($data['embalmer_id'])) {
-                    $profile->update([
-                        'embalmer_id' => $data['embalmer_id'],
-                        'embalming_status' => 'pending',
-                    ]);
-                }
-
-                return $record;
-            });
-
-            /* Notify admin and frontdesk users after the transaction commits so the
-             * notification never breaks body retrieval creation. */
-            DB::afterCommit(function () use ($record) {
-                $deceased = $record->deceasedProfile;
-                $name = $deceased ? "{$deceased->f_name} {$deceased->l_name}" : 'a deceased profile';
-
-                $users = User::whereIn('active_role', ['admin', 'frontdesk'])->get();
-
-                foreach ($users as $user) {
-                    Notification::create([
-                        'user_id' => $user->id,
-                        'type' => 'retrieval_logged',
-                        'title' => 'New Body Retrieval Recorded',
-                        'message' => "A retrieval has been logged for {$name}.",
-                        'link' => '/frontdesk/body-retrievals',
-                        'is_read' => false,
-                    ]);
-                }
-            });
-
-            return $this->created(
-                'Body retrieval recorded successfully.',
-                new BodyRetrievalResource($record)
-            );
-        } catch (CustomValidationException $e) {
-            return $this->unprocessableEntity([
-                'errors' => [
-                    $e->getField() => [$e->getErrorMessage()],
-                ],
-            ]);
-        } catch (Throwable $e) {
-            return $this->dump($e->getMessage());
-        }
-    }
-
-    /**
-     * Resolve the deceased profile the retrieval points at.
-     *
-     * Without `deceased_profile_id` a new profile is created from the
-     * submitted details. With it, the existing profile is reused — it must
-     * already sit behind a funeral case and must not have a retrieval yet.
-     *
-     * @throws CustomValidationException
-     */
-    private function resolveDeceasedProfile(array $data): DeceasedProfile
-    {
-        $profileId = $data['deceased_profile_id'] ?? null;
-
-        if (empty($profileId)) {
-            return DeceasedProfile::create([
-                'f_name' => $data['f_name'],
-                'l_name' => $data['l_name'],
-                'm_name' => $data['m_name'] ?? null,
-                'sex' => $data['sex'],
-                'dob' => $data['dob'] ?? null,
-                'place_of_death' => $data['place_of_death'] ?? null,
-                'civil_status' => $data['civil_status'] ?? null,
-                'religion' => $data['religion'] ?? null,
-                'nationality' => $data['nationality'] ?? null,
-                'occupation' => $data['occupation'] ?? null,
-                'name_of_father' => $data['name_of_father'] ?? null,
-                'mother_maid_name' => $data['mother_maid_name'] ?? null,
-                'informant_name' => $data['informant_name'] ?? null,
-                'relationship' => $data['relationship'] ?? null,
-                'phone_number' => $data['phone_number'] ?? null,
-            ]);
-        }
-
-        /** @var DeceasedProfile|null $profile */
-        $profile = DeceasedProfile::with('funeralCases')
-            ->lockForUpdate()
-            ->find($profileId);
-
-        if (! $profile) {
-            throw new CustomValidationException(
-                'deceased_profile_id',
-                'The selected deceased profile no longer exists.'
-            );
-        }
-
-        if ($profile->funeralCases->isEmpty()) {
-            throw new CustomValidationException(
-                'deceased_profile_id',
-                'Only deceased profiles with a funeral case can be linked to a body retrieval.'
-            );
-        }
-
-        if ($profile->bodyRetrievals()->exists()) {
-            throw new CustomValidationException(
-                'deceased_profile_id',
-                'This deceased profile already has a body retrieval record.'
-            );
-        }
-
-        return $profile;
-    }
-
-    /**
-     * Update an existing retrieval: edits both the deceased profile and the
-     * body retrieval details. Client linking is deliberately not supported
-     * here — link client logic has been removed from body retrieval.
-     */
-    public function update(UpdateBodyRetrievalRequest $request, string $id): JsonResponse
-    {
-        $data = $request->validated();
-
-        try {
-            $record = BodyRetrievalRecord::with('deceasedProfile')->find($id);
-
-            if (! $record || ! $record->deceasedProfile) {
-                return $this->notFound('Body retrieval record not found.');
-            }
-
-            DB::transaction(function () use ($record, $data) {
-                /* ---------- Deceased profile ---------- */
-                $profileUpdate = [
-                    'f_name' => $data['f_name'],
-                    'l_name' => $data['l_name'],
-                    'm_name' => $data['m_name'] ?? null,
-                    'sex' => $data['sex'],
-                    'dob' => $data['dob'] ?? null,
-                    'place_of_death' => $data['place_of_death'] ?? null,
-                    'civil_status' => $data['civil_status'] ?? null,
-                    'religion' => $data['religion'] ?? null,
-                    'nationality' => $data['nationality'] ?? null,
-                    'occupation' => $data['occupation'] ?? null,
-                    'name_of_father' => $data['name_of_father'] ?? null,
-                    'mother_maid_name' => $data['mother_maid_name'] ?? null,
-                    'informant_name' => $data['informant_name'] ?? null,
-                    'relationship' => $data['relationship'] ?? null,
-                    'phone_number' => $data['phone_number'] ?? null,
-                ];
-
-                // Embalmer assignment on update: blocked once embalming is completed.
-                if (array_key_exists('embalmer_id', $data)) {
-                    if ($record->deceasedProfile->embalming_status === 'completed') {
-                        throw new CustomValidationException(
-                            'embalmer_id',
-                            'Cannot re-assign embalmer: embalming for this deceased is already completed.'
-                        );
-                    }
-                    $profileUpdate['embalmer_id'] = $data['embalmer_id'];
-                    // (Re)starting embalming resets to pending when an embalmer is (re)assigned.
-                    $profileUpdate['embalming_status'] = 'pending';
-                }
-
-                $record->deceasedProfile->update($profileUpdate);
-
-                /* ---------- Retrieval details ---------- */
-                $received = (bool) ($data['death_certificate_received']
-                    ?? $record->death_certificate_received);
-
-                $record->update([
-                    'hospital_or_morgue' => $data['hospital_or_morgue'],
-                    'driver_id' => $data['driver_id'],
-                    'retrieved_at' => $data['retrieved_at'],
-                    'arrived_at' => $data['arrived_at'],
-                    'notes' => $data['notes'] ?? null,
-                    'death_certificate_received' => $received,
-                    'death_certificate_received_at' => $received
-                        ? ($record->death_certificate_received_at ?? now())
-                        : null,
-                ]);
-            });
-
-            $record->load(['deceasedProfile', 'driver', 'createdBy']);
-
-            return $this->ok(
-                'Body retrieval updated successfully.',
-                new BodyRetrievalResource($record)
-            );
-        } catch (Throwable $e) {
-            return $this->dump('Failed to update body retrieval record: '.$e->getMessage());
-        }
-    }
-
-    /**
      * Stream the death certificate from the private disk.
      */
     public function downloadCertificate(string $id): BinaryFileResponse|JsonResponse
@@ -746,5 +581,149 @@ class BodyRetrievalController extends ApiController
         } catch (Throwable $e) {
             return $this->dump('Failed to upload death certificate: '.$e->getMessage());
         }
+    }
+
+    /**
+     * Record a retrieval.
+     *
+     * Two paths:
+     *  - a brand new deceased profile is created from the submitted details;
+     *  - when `deceased_profile_id` is given, the retrieval is linked to an
+     *    existing profile that already sits behind a funeral case; the
+     *    profile's latest case is pointed at the new retrieval record so the
+     *    link is recorded on both sides.
+     *
+     * No service-package processing happens here.
+     */
+    public function store(StoreBodyRetrievalRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        try {
+            $record = DB::transaction(function () use ($data, $request) {
+                $profile = $this->resolveDeceasedProfile($data);
+
+                $certificatePath = null;
+                if ($request->hasFile('death_certificate')) {
+                    $certificatePath = $request->file('death_certificate')
+                        ->store('death_certificates', 'local');
+                }
+
+                $received = (bool) ($data['death_certificate_received'] ?? false);
+
+                $record = BodyRetrievalRecord::create([
+                    'deceased_profile_id' => $profile->id,
+                    'hospital_or_morgue' => $data['hospital_or_morgue'] ?? null,
+                    'driver_id' => $data['driver_id'] ?? null,
+                    'retrieved_at' => $data['retrieved_at'] ?? null,
+                    'arrived_at' => $data['arrived_at'] ?? null,
+                    'death_certificate_path' => $certificatePath,
+                    'death_certificate_received' => $received,
+                    'death_certificate_received_at' => $received ? now() : null,
+                    'created_by' => Auth::user()?->employee?->id,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+
+                $record->load(['deceasedProfile', 'driver', 'createdBy']);
+
+                /* When the retrieval is linked to an existing deceased profile
+                 * that already sits behind a funeral case, point that case at
+                 * the new retrieval record so the link is explicit on the case
+                 * side too (funeral_cases.body_retrieval_record_id). */
+                if (! empty($data['deceased_profile_id'])) {
+                    $case = $profile->funeralCases()->orderByDesc('created_at')->first();
+                    if ($case && $case->body_retrieval_record_id === null) {
+                        $case->update(['body_retrieval_record_id' => $record->id]);
+                    }
+                }
+
+                /* Assign the embalmer to the deceased profile when one was
+                 * selected. Embalming starts in `pending` status and can be
+                 * re-assigned until the embalmer marks it `completed`. */
+                if (! empty($data['embalmer_id'])) {
+                    $profile->update([
+                        'embalmer_id' => $data['embalmer_id'],
+                        'embalming_status' => 'pending',
+                    ]);
+                }
+
+                return $record;
+            });
+
+            return $this->created(
+                'Body retrieval recorded successfully.',
+                new BodyRetrievalResource($record)
+            );
+        } catch (CustomValidationException $e) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $e->getField() => [$e->getErrorMessage()],
+                ],
+            ]);
+        } catch (Throwable $e) {
+            return $this->dump($e->getMessage());
+        }
+    }
+
+    /**
+     * Resolve the deceased profile the retrieval points at.
+     *
+     * Without `deceased_profile_id` a new profile is created from the
+     * submitted details. With it, the existing profile is reused — it must
+     * already sit behind a funeral case and must not have a retrieval yet.
+     *
+     * @throws CustomValidationException
+     */
+    private function resolveDeceasedProfile(array $data): DeceasedProfile
+    {
+        $profileId = $data['deceased_profile_id'] ?? null;
+
+        if (empty($profileId)) {
+            return DeceasedProfile::create([
+                'f_name' => $data['f_name'],
+                'l_name' => $data['l_name'],
+                'm_name' => $data['m_name'] ?? null,
+                'sex' => $data['sex'],
+                'dob' => $data['dob'] ?? null,
+                'place_of_death' => $data['place_of_death'] ?? null,
+                'civil_status' => $data['civil_status'] ?? null,
+                'religion' => $data['religion'] ?? null,
+                'nationality' => $data['nationality'] ?? null,
+                'occupation' => $data['occupation'] ?? null,
+                'name_of_father' => $data['name_of_father'] ?? null,
+                'mother_maid_name' => $data['mother_maid_name'] ?? null,
+                'informant_name' => $data['informant_name'] ?? null,
+                'relationship' => $data['relationship'] ?? null,
+                'phone_number' => $data['phone_number'] ?? null,
+            ]);
+        }
+
+        /** @var DeceasedProfile|null $profile */
+        $profile = DeceasedProfile::with('funeralCases')
+            ->lockForUpdate()
+            ->find($profileId);
+
+        if (! $profile) {
+            throw new CustomValidationException(
+                'deceased_profile_id',
+                'The selected deceased profile no longer exists.'
+            );
+        }
+
+        if ($profile->funeralCases->isEmpty()) {
+            throw new CustomValidationException(
+                'deceased_profile_id',
+                'Only deceased profiles with a funeral case can be linked to a body retrieval.'
+            );
+        }
+
+        if ($profile->bodyRetrievals()->exists()) {
+            throw new CustomValidationException(
+                'deceased_profile_id',
+                'This deceased profile already has a body retrieval record.'
+            );
+        }
+
+        return $profile;
     }
 }
