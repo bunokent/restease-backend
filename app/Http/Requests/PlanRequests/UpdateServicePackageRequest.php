@@ -14,7 +14,8 @@ class UpdateServicePackageRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'casket_id' => ['sometimes', 'integer', 'exists:caskets,id'],
+            'casket_id' => ['sometimes', 'nullable', 'integer', 'exists:caskets,id'],
+            'includes_cremation' => ['sometimes', 'boolean'],
             'name' => ['sometimes', 'string', 'max:255'],
             'description' => ['sometimes', 'string'],
             'status' => ['sometimes', 'in:active,inactive'],

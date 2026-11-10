@@ -18,6 +18,7 @@ class ServicePackageResource extends JsonResource
         return [
             'id' => $this->id,
             'casket_id' => $this->casket_id,
+            'includes_cremation' => (bool) $this->includes_cremation,
             'name' => ucwords($this->name),
             'description' => ucfirst($this->description),
             'status' => $this->status,

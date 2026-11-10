@@ -15,6 +15,7 @@ use Illuminate\Support\Str;
     'client_id',
     'service_package_id',
     'casket_id',
+    'includes_cremation',
     'quantity',
     'status',
     'transferred_to_package_id',
@@ -26,13 +27,19 @@ use Illuminate\Support\Str;
 class ClientPackage extends Model
 {
     /**
-     * Every package gets a readable reference on creation, e.g. PKG-2026-000001.
+     * Every package gets a readable reference on creation, e.g. PKG-2026-000001,
+     * and snapshots the service package's cremation flag so the sold package
+     * always records what was actually sold.
      */
     protected static function booted(): void
     {
         static::creating(function (ClientPackage $package) {
             if (empty($package->package_no)) {
                 $package->package_no = static::nextPackageNumber();
+            }
+
+            if ($package->includes_cremation === null) {
+                $package->includes_cremation = (bool) $package->servicePackage?->includes_cremation;
             }
         });
     }
@@ -65,6 +72,16 @@ class ClientPackage extends Model
     public function servicePackage(): BelongsTo
     {
         return $this->belongsTo(ServicePackage::class);
+    }
+
+    /**
+     * Whether this sold package includes cremation. Snapshotted from the
+     * service package at sale time so it is not affected by later catalog
+     * changes. Never inferred from casket_id being null.
+     */
+    public function includesCremation(): bool
+    {
+        return (bool) $this->includes_cremation;
     }
 
     /**

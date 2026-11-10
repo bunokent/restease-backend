@@ -43,6 +43,7 @@ class AdditionalExpenseController extends ApiController
     ): JsonResponse {
         $data = $request->validated();
         $status = $data['status'] ?? 'unpaid';
+        $data['type'] = $data['type'] ?? 'other';
 
         try {
             $expense = $funeralCase->additionalExpenses()->create([

@@ -160,9 +160,6 @@
                 </tbody>
             </table>
         @endif
-        @if ($fulfillment->estimated_cost !== null)
-            <div style="text-align: right; margin-top: 6px; font-size: 10px; color: #6b7280;">Estimated Cost: ₱{{ $fmt($fulfillment->estimated_cost) }}</div>
-        @endif
     </div>
     @if ($fulfillment->cost_adjustment_reason)
         <div class="section">

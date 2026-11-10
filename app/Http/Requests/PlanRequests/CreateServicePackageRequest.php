@@ -23,7 +23,8 @@ class CreateServicePackageRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'casket_id' => ['required', 'exists:caskets,id'],
+            'casket_id' => ['nullable', 'exists:caskets,id'],
+            'includes_cremation' => ['sometimes', 'boolean'],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['required', 'string'],
             'terms' => ['nullable', 'string'],

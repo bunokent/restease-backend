@@ -126,9 +126,15 @@ class JobFulfillmentController extends ApiController
             $fulfillment = DB::transaction(function () use ($data, $jobRequest, $employee) {
                 $fulfillment = new JobFulfillment;
                 $fulfillment->fill($data);
+                // One description: the fulfillment record shares the job
+                // request's description instead of carrying its own.
+                $fulfillment->service_description = $jobRequest->description;
                 // Quantity is optional now — the admin records the final cost
                 // directly, so default to a single unit when it's omitted.
                 $fulfillment->quantity = $data['quantity'] ?? 1;
+                // The agreed cost is the total cost — not a separate input,
+                // so the two are always kept in sync.
+                $fulfillment->estimated_cost = $data['total_cost'];
                 $fulfillment->fulfillment_number = JobFulfillment::generateFulfillmentNumber();
                 $fulfillment->applyProvider($data);
                 $fulfillment->status = JobFulfillment::STATUS_IN_PROGRESS;
@@ -181,6 +187,13 @@ class JobFulfillmentController extends ApiController
         }
 
         $fulfillment->fill($data)->save();
+
+        // The agreed cost is the total cost — keep them in sync so the two
+        // can never diverge.
+        if ($fulfillment->estimated_cost != $fulfillment->total_cost) {
+            $fulfillment->estimated_cost = $fulfillment->total_cost;
+            $fulfillment->save();
+        }
 
         return $this->ok(
             'Fulfillment record updated successfully',

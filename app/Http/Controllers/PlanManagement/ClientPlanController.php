@@ -217,17 +217,21 @@ class ClientPlanController extends ApiController
                     'status' => 'active',
                 ]);
 
-                // Create client package (quantity column is legacy and fixed at 1)
+                // Get service package details for pricing and cremation flag.
+                $servicePackage = ServicePackage::find($data['service_package_id']);
+
+                // Create client package (quantity column is legacy and fixed at 1).
+                // includes_cremation is snapshotted from the service package so the
+                // sold value is preserved even if the catalog package later changes.
                 $clientPackage = ClientPackage::create([
                     'package_no' => ClientPackage::nextPackageNumber(),
                     'client_id' => $client->id,
                     'service_package_id' => $data['service_package_id'],
+                    'includes_cremation' => $servicePackage->includes_cremation,
                     'quantity' => 1,
                     'status' => 'active',
                 ]);
 
-                // Get service package details for pricing
-                $servicePackage = ServicePackage::find($data['service_package_id']);
                 $totalAmount = $servicePackage->price;
 
                 $paymentAmount = $this->calculateAmountPerPayment(
@@ -491,17 +495,21 @@ class ClientPlanController extends ApiController
             }
 
             $clientPackage = DB::transaction(function () use ($data, $client) {
-                // Create client package (quantity column is legacy and fixed at 1)
+                // Get service package details for pricing and cremation flag.
+                $servicePackage = ServicePackage::find($data['service_package_id']);
+
+                // Create client package (quantity column is legacy and fixed at 1).
+                // includes_cremation is snapshotted from the service package so the
+                // sold value is preserved even if the catalog package later changes.
                 $clientPackage = ClientPackage::create([
                     'package_no' => ClientPackage::nextPackageNumber(),
                     'client_id' => $client->id,
                     'service_package_id' => $data['service_package_id'],
+                    'includes_cremation' => $servicePackage->includes_cremation,
                     'quantity' => 1,
                     'status' => 'active',
                 ]);
 
-                // Get service package details for pricing
-                $servicePackage = ServicePackage::find($data['service_package_id']);
                 $totalAmount = $servicePackage->price;
 
                 // Calculate amount per installment
@@ -1059,6 +1067,7 @@ class ClientPlanController extends ApiController
                 $newPackage = ClientPackage::create([
                     'client_id' => $newClient->id,
                     'service_package_id' => $clientPackage->service_package_id,
+                    'includes_cremation' => $clientPackage->includes_cremation,
                     'quantity' => $clientPackage->quantity,
                     'status' => 'active',
                     'transferred_from_package_id' => $clientPackage->id,
