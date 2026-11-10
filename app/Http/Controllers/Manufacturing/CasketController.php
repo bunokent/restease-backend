@@ -62,7 +62,7 @@ class CasketController extends ApiController
 
         // Start with current image paths (include legacy image_path for safety)
         $currentPaths = $casket->image_paths ?? [];
-        if ($casket->image_path && !in_array($casket->image_path, $currentPaths)) {
+        if ($casket->image_path && ! in_array($casket->image_path, $currentPaths)) {
             $currentPaths[] = $casket->image_path;
         }
 
