@@ -19,6 +19,7 @@ class Casket extends Model
         'price',
         'is_purchasable',
         'image_path',
+        'image_paths',
     ];
 
     // Only ONE casts method allowed
@@ -29,6 +30,7 @@ class Casket extends Model
             'rop' => 'float',
             'stock' => 'float',
             'is_purchasable' => 'boolean',
+            'image_paths' => 'array',
             'created_at' => 'datetime',
         ];
     }
