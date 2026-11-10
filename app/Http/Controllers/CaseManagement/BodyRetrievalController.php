@@ -15,6 +15,7 @@ use App\Http\Resources\DeceasedProfileResource;
 use App\Models\BodyRetrievalRecord;
 use App\Models\DeceasedProfile;
 use App\Models\Employee;
+use App\Models\Notification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -194,12 +195,106 @@ class BodyRetrievalController extends ApiController
 
             $profile->load('embalmer');
 
+            /* Notify the assigned embalmer via in-app notification. */
+            if ($data['embalmer_id']) {
+                $embalmer = Employee::with('user')->find($data['embalmer_id']);
+                if ($embalmer?->user) {
+                    Notification::create([
+                        'user_id' => $embalmer->user->id,
+                        'type' => 'embalmer_assigned',
+                        'title' => 'New Deceased Assigned',
+                        'message' => "You have been assigned to embalm {$profile->f_name} {$profile->l_name}.",
+                        'link' => '/embalmer/assigned-deceased',
+                        'is_read' => false,
+                    ]);
+                }
+            }
+
             return $this->ok(
                 'Embalmer assigned successfully.',
                 new DeceasedProfileResource($profile)
             );
         } catch (Throwable $e) {
             return $this->dump('Failed to assign embalmer: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Update an existing retrieval: edits both the deceased profile and the
+     * body retrieval details. Client linking is deliberately not supported
+     * here — link client logic has been removed from body retrieval.
+     */
+    public function update(UpdateBodyRetrievalRequest $request, string $id): JsonResponse
+    {
+        $data = $request->validated();
+
+        try {
+            $record = BodyRetrievalRecord::with('deceasedProfile')->find($id);
+
+            if (! $record || ! $record->deceasedProfile) {
+                return $this->notFound('Body retrieval record not found.');
+            }
+
+            DB::transaction(function () use ($record, $data) {
+                /* ---------- Deceased profile ---------- */
+                $profileUpdate = [
+                    'f_name' => $data['f_name'],
+                    'l_name' => $data['l_name'],
+                    'm_name' => $data['m_name'] ?? null,
+                    'sex' => $data['sex'],
+                    'dob' => $data['dob'] ?? null,
+                    'place_of_death' => $data['place_of_death'] ?? null,
+                    'civil_status' => $data['civil_status'] ?? null,
+                    'religion' => $data['religion'] ?? null,
+                    'nationality' => $data['nationality'] ?? null,
+                    'occupation' => $data['occupation'] ?? null,
+                    'name_of_father' => $data['name_of_father'] ?? null,
+                    'mother_maid_name' => $data['mother_maid_name'] ?? null,
+                    'informant_name' => $data['informant_name'] ?? null,
+                    'relationship' => $data['relationship'] ?? null,
+                    'phone_number' => $data['phone_number'] ?? null,
+                ];
+
+                // Embalmer assignment on update: blocked once embalming is completed.
+                if (array_key_exists('embalmer_id', $data)) {
+                    if ($record->deceasedProfile->embalming_status === 'completed') {
+                        throw new CustomValidationException(
+                            'embalmer_id',
+                            'Cannot re-assign embalmer: embalming for this deceased is already completed.'
+                        );
+                    }
+                    $profileUpdate['embalmer_id'] = $data['embalmer_id'];
+                    // (Re)starting embalming resets to pending when an embalmer is (re)assigned.
+                    $profileUpdate['embalming_status'] = 'pending';
+                }
+
+                $record->deceasedProfile->update($profileUpdate);
+
+                /* ---------- Retrieval details ---------- */
+                $received = (bool) ($data['death_certificate_received']
+                    ?? $record->death_certificate_received);
+
+                $record->update([
+                    'hospital_or_morgue' => $data['hospital_or_morgue'],
+                    'driver_id' => $data['driver_id'],
+                    'retrieved_at' => $data['retrieved_at'],
+                    'arrived_at' => $data['arrived_at'],
+                    'notes' => $data['notes'] ?? null,
+                    'death_certificate_received' => $received,
+                    'death_certificate_received_at' => $received
+                        ? ($record->death_certificate_received_at ?? now())
+                        : null,
+                ]);
+            });
+
+            $record->load(['deceasedProfile', 'driver', 'createdBy']);
+
+            return $this->ok(
+                'Body retrieval updated successfully.',
+                new BodyRetrievalResource($record)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to update body retrieval record: '.$e->getMessage());
         }
     }
 
@@ -392,6 +487,103 @@ class BodyRetrievalController extends ApiController
     }
 
     /**
+     * Stream the death certificate from the private disk.
+     */
+    public function downloadCertificate(string $id): BinaryFileResponse|JsonResponse
+    {
+        $record = BodyRetrievalRecord::find($id);
+
+        if (! $record) {
+            return $this->notFound('Body retrieval record not found.');
+        }
+
+        if (! $record->death_certificate_path || ! Storage::disk('local')->exists($record->death_certificate_path)) {
+            return $this->notFound('Death certificate not found.');
+        }
+
+        return response()->file(Storage::disk('local')->path($record->death_certificate_path));
+    }
+
+    /**
+     * Explicitly confirm the death certificate has been received.
+     */
+    public function markCertificateReceived(string $id): JsonResponse
+    {
+        try {
+            $record = BodyRetrievalRecord::find($id);
+
+            if (! $record) {
+                return $this->notFound('Body retrieval record not found.');
+            }
+
+            $record->update([
+                'death_certificate_received' => true,
+                'death_certificate_received_at' => now(),
+            ]);
+
+            $record->load(['deceasedProfile', 'driver', 'createdBy']);
+
+            return $this->ok(
+                'Death certificate marked as received.',
+                new BodyRetrievalResource($record)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to update certificate status: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Upload or replace the death certificate for an existing record.
+     * Lets staff attach the certificate later if it was not available at
+     * the time the retrieval was recorded.
+     */
+    public function uploadCertificate(Request $request, string $id): JsonResponse
+    {
+        $request->validate([
+            'death_certificate' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:2048'],
+        ], [
+            'death_certificate.required' => 'Please choose a death certificate file to upload.',
+            'death_certificate.mimes' => 'The death certificate must be a PDF, JPG, JPEG, or PNG file.',
+            'death_certificate.max' => 'The death certificate must not be larger than 2 MB.',
+            'death_certificate.file' => 'The death certificate could not be uploaded. Please try again.',
+        ]);
+
+        try {
+            $record = BodyRetrievalRecord::find($id);
+
+            if (! $record) {
+                return $this->notFound('Body retrieval record not found.');
+            }
+
+            $path = $request->file('death_certificate')
+                ->store('death_certificates', 'local');
+
+            // Remove the previously stored file, if any.
+            if (
+                $record->death_certificate_path
+                && Storage::disk('local')->exists($record->death_certificate_path)
+            ) {
+                Storage::disk('local')->delete($record->death_certificate_path);
+            }
+
+            $record->update([
+                'death_certificate_path' => $path,
+                'death_certificate_received' => true,
+                'death_certificate_received_at' => now(),
+            ]);
+
+            $record->load(['deceasedProfile', 'driver', 'createdBy']);
+
+            return $this->ok(
+                'Death certificate uploaded successfully.',
+                new BodyRetrievalResource($record)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to upload death certificate: '.$e->getMessage());
+        }
+    }
+
+    /**
      * Record a retrieval.
      *
      * Two paths:
@@ -533,181 +725,5 @@ class BodyRetrievalController extends ApiController
         }
 
         return $profile;
-    }
-
-    /**
-     * Update an existing retrieval: edits both the deceased profile and the
-     * body retrieval details. Client linking is deliberately not supported
-     * here — link client logic has been removed from body retrieval.
-     */
-    public function update(UpdateBodyRetrievalRequest $request, string $id): JsonResponse
-    {
-        $data = $request->validated();
-
-        try {
-            $record = BodyRetrievalRecord::with('deceasedProfile')->find($id);
-
-            if (! $record || ! $record->deceasedProfile) {
-                return $this->notFound('Body retrieval record not found.');
-            }
-
-            DB::transaction(function () use ($record, $data) {
-                /* ---------- Deceased profile ---------- */
-                $profileUpdate = [
-                    'f_name' => $data['f_name'],
-                    'l_name' => $data['l_name'],
-                    'm_name' => $data['m_name'] ?? null,
-                    'sex' => $data['sex'],
-                    'dob' => $data['dob'] ?? null,
-                    'place_of_death' => $data['place_of_death'] ?? null,
-                    'civil_status' => $data['civil_status'] ?? null,
-                    'religion' => $data['religion'] ?? null,
-                    'nationality' => $data['nationality'] ?? null,
-                    'occupation' => $data['occupation'] ?? null,
-                    'name_of_father' => $data['name_of_father'] ?? null,
-                    'mother_maid_name' => $data['mother_maid_name'] ?? null,
-                    'informant_name' => $data['informant_name'] ?? null,
-                    'relationship' => $data['relationship'] ?? null,
-                    'phone_number' => $data['phone_number'] ?? null,
-                ];
-
-                // Embalmer assignment on update: blocked once embalming is completed.
-                if (array_key_exists('embalmer_id', $data)) {
-                    if ($record->deceasedProfile->embalming_status === 'completed') {
-                        throw new CustomValidationException(
-                            'embalmer_id',
-                            'Cannot re-assign embalmer: embalming for this deceased is already completed.'
-                        );
-                    }
-                    $profileUpdate['embalmer_id'] = $data['embalmer_id'];
-                    // (Re)starting embalming resets to pending when an embalmer is (re)assigned.
-                    $profileUpdate['embalming_status'] = 'pending';
-                }
-
-                $record->deceasedProfile->update($profileUpdate);
-
-                /* ---------- Retrieval details ---------- */
-                $received = (bool) ($data['death_certificate_received']
-                    ?? $record->death_certificate_received);
-
-                $record->update([
-                    'hospital_or_morgue' => $data['hospital_or_morgue'],
-                    'driver_id' => $data['driver_id'],
-                    'retrieved_at' => $data['retrieved_at'],
-                    'arrived_at' => $data['arrived_at'],
-                    'notes' => $data['notes'] ?? null,
-                    'death_certificate_received' => $received,
-                    'death_certificate_received_at' => $received
-                        ? ($record->death_certificate_received_at ?? now())
-                        : null,
-                ]);
-            });
-
-            $record->load(['deceasedProfile', 'driver', 'createdBy']);
-
-            return $this->ok(
-                'Body retrieval updated successfully.',
-                new BodyRetrievalResource($record)
-            );
-        } catch (Throwable $e) {
-            return $this->dump('Failed to update body retrieval record: '.$e->getMessage());
-        }
-    }
-
-    /**
-     * Stream the death certificate from the private disk.
-     */
-    public function downloadCertificate(string $id): BinaryFileResponse|JsonResponse
-    {
-        $record = BodyRetrievalRecord::find($id);
-
-        if (! $record) {
-            return $this->notFound('Body retrieval record not found.');
-        }
-
-        if (! $record->death_certificate_path || ! Storage::disk('local')->exists($record->death_certificate_path)) {
-            return $this->notFound('Death certificate not found.');
-        }
-
-        return response()->file(Storage::disk('local')->path($record->death_certificate_path));
-    }
-
-    /**
-     * Explicitly confirm the death certificate has been received.
-     */
-    public function markCertificateReceived(string $id): JsonResponse
-    {
-        try {
-            $record = BodyRetrievalRecord::find($id);
-
-            if (! $record) {
-                return $this->notFound('Body retrieval record not found.');
-            }
-
-            $record->update([
-                'death_certificate_received' => true,
-                'death_certificate_received_at' => now(),
-            ]);
-
-            $record->load(['deceasedProfile', 'driver', 'createdBy']);
-
-            return $this->ok(
-                'Death certificate marked as received.',
-                new BodyRetrievalResource($record)
-            );
-        } catch (Throwable $e) {
-            return $this->dump('Failed to update certificate status: '.$e->getMessage());
-        }
-    }
-
-    /**
-     * Upload or replace the death certificate for an existing record.
-     * Lets staff attach the certificate later if it was not available at
-     * the time the retrieval was recorded.
-     */
-    public function uploadCertificate(Request $request, string $id): JsonResponse
-    {
-        $request->validate([
-            'death_certificate' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:2048'],
-        ], [
-            'death_certificate.required' => 'Please choose a death certificate file to upload.',
-            'death_certificate.mimes' => 'The death certificate must be a PDF, JPG, JPEG, or PNG file.',
-            'death_certificate.max' => 'The death certificate must not be larger than 2 MB.',
-            'death_certificate.file' => 'The death certificate could not be uploaded. Please try again.',
-        ]);
-
-        try {
-            $record = BodyRetrievalRecord::find($id);
-
-            if (! $record) {
-                return $this->notFound('Body retrieval record not found.');
-            }
-
-            $path = $request->file('death_certificate')
-                ->store('death_certificates', 'local');
-
-            // Remove the previously stored file, if any.
-            if (
-                $record->death_certificate_path
-                && Storage::disk('local')->exists($record->death_certificate_path)
-            ) {
-                Storage::disk('local')->delete($record->death_certificate_path);
-            }
-
-            $record->update([
-                'death_certificate_path' => $path,
-                'death_certificate_received' => true,
-                'death_certificate_received_at' => now(),
-            ]);
-
-            $record->load(['deceasedProfile', 'driver', 'createdBy']);
-
-            return $this->ok(
-                'Death certificate uploaded successfully.',
-                new BodyRetrievalResource($record)
-            );
-        } catch (Throwable $e) {
-            return $this->dump('Failed to upload death certificate: '.$e->getMessage());
-        }
     }
 }

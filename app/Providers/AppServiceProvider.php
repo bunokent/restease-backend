@@ -3,7 +3,6 @@
 namespace App\Providers;
 
 use App\Models\Announcement;
-use App\Models\BodyRetrievalRecord;
 use App\Models\CashDisbursementRequest;
 use App\Models\CashReimbursementRequest;
 use App\Models\Client;
@@ -319,18 +318,6 @@ class AppServiceProvider extends ServiceProvider
                     '/frontdesk/cases'
                 );
             }
-        });
-
-        // New Body Retrieval Logged
-        BodyRetrievalRecord::created(function ($record) use ($notifyFrontdeskAndAdmin) {
-            $deceased = $record->deceasedProfile;
-            $name = $deceased ? "{$deceased->f_name} {$deceased->l_name}" : 'a deceased profile';
-            $notifyFrontdeskAndAdmin(
-                'retrieval_logged',
-                'New Body Retrieval Recorded',
-                "A retrieval has been logged for {$name}.",
-                '/frontdesk/body-retrievals'
-            );
         });
 
         // ================================================================
