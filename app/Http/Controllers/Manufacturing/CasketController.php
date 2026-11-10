@@ -19,7 +19,15 @@ class CasketController extends ApiController
 {
     public function index(): JsonResponse
     {
-        $caskets = Casket::latest()->paginate(15);
+        $caskets = Casket::latest();
+
+        // Return all records when ?all=1 is passed (used by the dashboard for full stats/catalog).
+        if (request()->boolean('all')) {
+            $caskets = $caskets->get();
+            return CasketResource::collection($caskets)->response();
+        }
+
+        $caskets = $caskets->paginate(15);
 
         return CasketResource::collection($caskets)->response();
     }
