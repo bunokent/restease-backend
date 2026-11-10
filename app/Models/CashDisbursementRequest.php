@@ -30,8 +30,6 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
     'returned_at',
     'actual_disbursed_amount',
     'disbursed_at',
-    'actual_payment_method',
-    'reference_number',
     'form_generated_at',
     'form_generated_by',
     'completed_at',

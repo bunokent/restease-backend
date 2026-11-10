@@ -186,8 +186,6 @@
                 <div class="card-title">Disbursement Details</div>
                 <table class="row"><tr><td class="k">Actual amount</td><td class="v">₱{{ $fmt($disbursedAmount) }}</td></tr></table>
                 <table class="row"><tr><td class="k">Transaction date</td><td class="v">{{ optional($disbursement->disbursed_at)->format('F j, Y') }}</td></tr></table>
-                <table class="row"><tr><td class="k">Payment method</td><td class="v">{{ $methodLabel($disbursement->actual_payment_method) }}</td></tr></table>
-                <table class="row"><tr><td class="k">Reference no.</td><td class="v">{{ $disbursement->reference_number ?: '—' }}</td></tr></table>
             </div>
         </td>
     </tr>

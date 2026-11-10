@@ -18,8 +18,6 @@ class ReleaseCashDisbursementRequest extends FormRequest
         return [
             'actual_disbursed_amount' => ['required', 'numeric', 'min:0.01', 'max:9999999999999.99'],
             'disbursed_at' => ['required', 'date'],
-            // Disbursements are always paid in cash — no input needed.
-            'reference_number' => ['nullable', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ];
     }

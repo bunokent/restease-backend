@@ -253,9 +253,6 @@ class CashDisbursementRequestController extends CashRequestController
                     'status' => 'completed',
                     'actual_disbursed_amount' => $data['actual_disbursed_amount'],
                     'disbursed_at' => $data['disbursed_at'],
-                    // Disbursements are always paid in cash.
-                    'actual_payment_method' => 'cash',
-                    'reference_number' => $data['reference_number'] ?? null,
                     'form_generated_at' => now(),
                     'form_generated_by' => $this->currentEmployee()?->id,
                     'completed_at' => now(),

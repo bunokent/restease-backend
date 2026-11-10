@@ -213,9 +213,6 @@ class CashReimbursementRequestController extends CashRequestController
                     'status' => 'completed',
                     'actual_reimbursed_amount' => $data['actual_reimbursed_amount'],
                     'paid_at' => $data['paid_at'],
-                    // Reimbursements are always paid in cash.
-                    'actual_payment_method' => 'cash',
-                    'payment_reference_number' => $data['payment_reference_number'] ?? null,
                     'form_generated_at' => now(),
                     'form_generated_by' => $this->currentEmployee()?->id,
                     'completed_at' => now(),

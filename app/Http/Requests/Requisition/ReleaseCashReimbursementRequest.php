@@ -18,8 +18,6 @@ class ReleaseCashReimbursementRequest extends FormRequest
         return [
             'actual_reimbursed_amount' => ['required', 'numeric', 'min:0.01', 'max:9999999999999.99'],
             'paid_at' => ['required', 'date'],
-            // Reimbursements are always paid in cash — no input needed.
-            'payment_reference_number' => ['nullable', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ];
     }

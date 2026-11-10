@@ -187,8 +187,6 @@
                 <div class="card-title">Payment Details</div>
                 <table class="row"><tr><td class="k">Amount reimbursed</td><td class="v">₱{{ $fmt($reimbursedAmount) }}</td></tr></table>
                 <table class="row"><tr><td class="k">Paid on</td><td class="v">{{ optional($reimbursement->paid_at)->format('F j, Y') }}</td></tr></table>
-                <table class="row"><tr><td class="k">Payment method</td><td class="v">{{ $methodLabel($reimbursement->actual_payment_method ?? $reimbursement->payment_method) }}</td></tr></table>
-                <table class="row"><tr><td class="k">Reference no.</td><td class="v">{{ $reimbursement->payment_reference_number ?: '—' }}</td></tr></table>
             </div>
         </td>
     </tr>
