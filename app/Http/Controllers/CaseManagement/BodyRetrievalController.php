@@ -15,6 +15,8 @@ use App\Http\Resources\DeceasedProfileResource;
 use App\Models\BodyRetrievalRecord;
 use App\Models\DeceasedProfile;
 use App\Models\Employee;
+use App\Models\Notification;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -193,6 +195,21 @@ class BodyRetrievalController extends ApiController
             ]);
 
             $profile->load('embalmer');
+
+            /* Notify the assigned embalmer via in-app notification. */
+            if ($data['embalmer_id']) {
+                $embalmer = Employee::with('user')->find($data['embalmer_id']);
+                if ($embalmer?->user) {
+                    Notification::create([
+                        'user_id' => $embalmer->user->id,
+                        'type' => 'embalmer_assigned',
+                        'title' => 'New Deceased Assigned',
+                        'message' => "You have been assigned to embalm {$profile->f_name} {$profile->l_name}.",
+                        'link' => '/embalmer/assigned-deceased',
+                        'is_read' => false,
+                    ]);
+                }
+            }
 
             return $this->ok(
                 'Embalmer assigned successfully.',
@@ -456,6 +473,26 @@ class BodyRetrievalController extends ApiController
                 }
 
                 return $record;
+            });
+
+            /* Notify admin and frontdesk users after the transaction commits so the
+             * notification never breaks body retrieval creation. */
+            DB::afterCommit(function () use ($record) {
+                $deceased = $record->deceasedProfile;
+                $name = $deceased ? "{$deceased->f_name} {$deceased->l_name}" : 'a deceased profile';
+
+                $users = User::whereIn('active_role', ['admin', 'frontdesk'])->get();
+
+                foreach ($users as $user) {
+                    Notification::create([
+                        'user_id' => $user->id,
+                        'type' => 'retrieval_logged',
+                        'title' => 'New Body Retrieval Recorded',
+                        'message' => "A retrieval has been logged for {$name}.",
+                        'link' => '/frontdesk/body-retrievals',
+                        'is_read' => false,
+                    ]);
+                }
             });
 
             return $this->created(
