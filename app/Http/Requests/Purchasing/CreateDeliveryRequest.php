@@ -29,6 +29,10 @@ class CreateDeliveryRequest extends FormRequest
      */
     public function rules(): array
     {
+        // Deliveries may only be recorded from yesterday onwards — the earliest
+        // selectable moment is the start of the previous day.
+        $earliestDeliveredAt = now()->subDay()->startOfDay()->toDateTimeString();
+
         return [
             'purchase_order_id' => ['required', 'uuid', 'exists:purchase_orders,id'],
             'type' => ['sometimes', 'in:inbound,return'],
@@ -42,7 +46,12 @@ class CreateDeliveryRequest extends FormRequest
                 'unique:deliveries,delivery_number',
             ],
             'employee_id' => ['required_if:delivery_source,in_house', 'nullable', 'uuid', 'exists:employees,id'],
-            'delivered_at' => ['required', 'date', 'before_or_equal:now'],
+            'delivered_at' => [
+                'required',
+                'date',
+                'after_or_equal:'.$earliestDeliveredAt,
+                'before_or_equal:now',
+            ],
 
             // ── Delivery items ──────────────────────────────────────────
             'delivery_items' => ['required', 'array', 'min:1'],
@@ -72,6 +81,7 @@ class CreateDeliveryRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'delivered_at.after_or_equal' => 'The delivered at date cannot be earlier than yesterday.',
             'delivery_items.required' => 'At least one delivery item is required.',
             'delivery_items.min' => 'At least one delivery item is required.',
         ];
