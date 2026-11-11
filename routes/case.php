@@ -68,7 +68,7 @@ Route::middleware([
     // Editing case data from the wake schedule view is an admin-only action;
     // frontdesk and property custodian work the board view-only.
     Route::put('/{funeralCase}/deceased-profile', [FuneralCaseController::class, 'updateDeceasedProfile']);
-    Route::put('/{funeralCase}/internment', [FuneralCaseController::class, 'updateInternment']);
+    Route::put('/{funeralCase}/interment', [FuneralCaseController::class, 'updateInterment']);
 });
 
 /*
