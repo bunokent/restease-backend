@@ -16,13 +16,13 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->string('company_name');
             $table->string('logo_path')->nullable();
-            $table->string('main_color');
-            $table->string('accent_color');
-            $table->string('vision');
-            $table->string('mission');
+            $table->text('vision');
+            $table->text('mission');
             $table->string('address');
             $table->string('phone_number');
             $table->string('email')->unique();
+            $table->string('office_hours')->nullable();
+            $table->string('emergency_support_number')->nullable();
             $table->timestamps();
         });
 
