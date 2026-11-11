@@ -30,6 +30,7 @@ Route::prefix('plan/inclusion')->group(function () {
 
 Route::prefix('plan/service-package')->group(function () {
     Route::get('/', [ServicePackageController::class, 'index']);
+    Route::get('/caskets', [ServicePackageController::class, 'getCaskets']);
     Route::get('/{id}', [ServicePackageController::class, 'getServicePackageById']);
     Route::post('/create', [ServicePackageController::class, 'createServicePackage']);
     Route::patch('/{id}/update', [ServicePackageController::class, 'updateServicePackage']);

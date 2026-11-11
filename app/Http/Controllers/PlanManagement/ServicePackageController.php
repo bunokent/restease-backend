@@ -5,7 +5,9 @@ namespace App\Http\Controllers\PlanManagement;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\PlanRequests\CreateServicePackageRequest;
 use App\Http\Requests\PlanRequests\UpdateServicePackageRequest;
+use App\Http\Resources\Manufacturing\CasketResource;
 use App\Http\Resources\ServicePackageResource;
+use App\Models\Casket;
 use App\Models\ServicePackage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +16,17 @@ use Throwable;
 
 class ServicePackageController extends ApiController
 {
+    public function getCaskets(): JsonResponse
+    {
+        try {
+            $caskets = Casket::orderBy('type')->get();
+
+            return $this->ok('Caskets fetched successfully', CasketResource::collection($caskets));
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch caskets: '.$e->getMessage());
+        }
+    }
+
     public function index(): JsonResponse
     {
         try {
