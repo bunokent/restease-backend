@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Storage;
  *
  * The board intentionally reads from `funeral_cases` (the single source of
  * truth for scheduling) and flattens the board columns:
- * Date (wake start date) | Name | Address | Internment | Contact person.
+ * Date (wake start date) | Name | Address | Interment | Contact person.
  */
 class WakeScheduleResource extends JsonResource
 {

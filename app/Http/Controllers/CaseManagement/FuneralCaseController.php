@@ -14,7 +14,7 @@ use App\Http\Controllers\ResourceManagement\ChapelController;
 use App\Http\Requests\CaseManagement\ApproveCasePaymentRequest;
 use App\Http\Requests\CaseManagement\CreateFuneralCaseRequest;
 use App\Http\Requests\CaseManagement\UpdateDeceasedProfileRequest;
-use App\Http\Requests\CaseManagement\UpdateInternmentRequest;
+use App\Http\Requests\CaseManagement\UpdateIntermentRequest;
 use App\Http\Resources\FuneralCaseResource;
 use App\Http\Resources\WakeScheduleResource;
 use App\Models\Beneficiary;
@@ -135,34 +135,6 @@ class FuneralCaseController extends ApiController
         }
     }
 
-    public function get(string $caseId): JsonResponse
-    {
-        $case = FuneralCase::findOrFail($caseId);
-
-        return $this->ok('Funeral case fetched successfully.', $this->caseResource($case));
-    }
-
-    /**
-     * The full case payload behind the wake schedule detail view.
-     */
-    private function caseResource(FuneralCase $funeralCase): FuneralCaseResource
-    {
-        $funeralCase->load([
-            'deceasedProfile.client',
-            ...self::BODY_RETRIEVAL_RELATIONS,
-            'chapel',
-            'clientPackage.servicePackage.inclusions',
-            'clientPackage.servicePackage.casket',
-            'clientPackage.casket',
-            'clientPackage.clientPackageDetails.beneficiary',
-            'clientPackage.clientPackageDetails.paymentInvoices',
-            'intermentAssignment.driver',
-            'intermentAssignment.vehicle',
-        ]);
-
-        return new FuneralCaseResource($funeralCase);
-    }
-
     /**
      * Admin-only edit of the deceased profile (including the informant block)
      * behind a case, reachable from the wake schedule detail view.
@@ -187,11 +159,32 @@ class FuneralCaseController extends ApiController
     }
 
     /**
-     * Admin-only edit of a case's wake start date and internment details,
+     * The full case payload behind the wake schedule detail view.
+     */
+    private function caseResource(FuneralCase $funeralCase): FuneralCaseResource
+    {
+        $funeralCase->load([
+            'deceasedProfile.client',
+            ...self::BODY_RETRIEVAL_RELATIONS,
+            'chapel',
+            'clientPackage.servicePackage.inclusions',
+            'clientPackage.servicePackage.casket',
+            'clientPackage.casket',
+            'clientPackage.clientPackageDetails.beneficiary',
+            'clientPackage.clientPackageDetails.paymentInvoices',
+            'intermentAssignment.driver',
+            'intermentAssignment.vehicle',
+        ]);
+
+        return new FuneralCaseResource($funeralCase);
+    }
+
+    /**
+     * Admin-only edit of a case's wake start date and Interment details,
      * reachable from the wake schedule detail view.
      */
-    public function updateInternment(
-        UpdateInternmentRequest $request,
+    public function updateInterment(
+        UpdateIntermentRequest $request,
         FuneralCase $funeralCase,
     ): JsonResponse {
         try {
@@ -266,13 +259,13 @@ class FuneralCaseController extends ApiController
             $funeralCase->update($data);
 
             return $this->ok(
-                'Internment details updated successfully.',
+                'Interment details updated successfully.',
                 $this->caseResource($funeralCase->refresh())
             );
         } catch (ValidationException $e) {
             throw $e;
         } catch (Throwable $e) {
-            return $this->internalServerError('Failed to update internment details: '.$e->getMessage());
+            return $this->internalServerError('Failed to update Interment details: '.$e->getMessage());
         }
     }
 
@@ -569,14 +562,6 @@ class FuneralCaseController extends ApiController
         return [$record, $record->deceasedProfile];
     }
 
-    /* ================================================================
-     * Helper — upgrade the casket carried by an existing package.
-     *
-     * The service package price already includes its casket, so the
-     * upgraded casket replaces that value: the old casket's price comes
-     * off each detail total and the new casket's price goes on.
-     * ================================================================ */
-
     private function createInlineClient(array $newClient, bool $isPlanHolder = false): Client
     {
         $user = null;
@@ -632,10 +617,11 @@ class FuneralCaseController extends ApiController
     }
 
     /* ================================================================
-     * Helper — resolve the body retrieval record behind the case
+     * Helper — upgrade the casket carried by an existing package.
      *
-     * The record is optional. Without one there is no deceased profile
-     * yet — it is built from the request instead.
+     * The service package price already includes its casket, so the
+     * upgraded casket replaces that value: the old casket's price comes
+     * off each detail total and the new casket's price goes on.
      * ================================================================ */
 
     private function parseFullName(string $name): array
@@ -656,8 +642,10 @@ class FuneralCaseController extends ApiController
     }
 
     /* ================================================================
-     * Helper — link the deceased profile to the client and apply the
-     * corrections made while filing the case.
+     * Helper — resolve the body retrieval record behind the case
+     *
+     * The record is optional. Without one there is no deceased profile
+     * yet — it is built from the request instead.
      * ================================================================ */
 
     private function createInlinePackage(Client $client, array $newPackage): ClientPackage
@@ -692,8 +680,8 @@ class FuneralCaseController extends ApiController
     }
 
     /* ================================================================
-     * Helper — build the deceased profile for a case that was filed
-     * without a body retrieval record.
+     * Helper — link the deceased profile to the client and apply the
+     * corrections made while filing the case.
      * ================================================================ */
 
     private function applyCasketUpgrade(ClientPackage $clientPackage, int $casketId): void
@@ -729,8 +717,8 @@ class FuneralCaseController extends ApiController
     }
 
     /* ================================================================
-     * Helper — the informant and the contact number fall back to the
-     * client when they are not known.
+     * Helper — build the deceased profile for a case that was filed
+     * without a body retrieval record.
      * ================================================================ */
 
     private function assertDeceasedMatchesLinkedPerson(
@@ -763,7 +751,7 @@ class FuneralCaseController extends ApiController
         }
 
         // The client is only the deceased when they are marked as the plan
-        // holder. Otherwise the client merely owns the package and may be
+        // holder. Otherwise, the client merely owns the package and may be
         // somebody else — filing a case for their beneficiary is normal.
         if ($isPlanHolder) {
             $matches = $this->isSamePerson($deceased, [
@@ -781,14 +769,8 @@ class FuneralCaseController extends ApiController
     }
 
     /* ================================================================
-     * Helper — the deceased on the retrieval record has to be the person
-     * the case is linked to.
-     *
-     * A case may be linked to a beneficiary of the package or to the client
-     * as the plan holder. Whoever is linked has to be the deceased on the
-     * record — otherwise the death would be filed against the wrong person.
-     * A client that is neither is just the owner of the package, so it may
-     * be somebody else entirely.
+     * Helper — the informant and the contact number fall back to the
+     * client when they are not known.
      * ================================================================ */
 
     private function isSamePerson(array $a, array $b): bool
@@ -812,11 +794,14 @@ class FuneralCaseController extends ApiController
     }
 
     /* ================================================================
-     * Helper — are both identities the same person?
+     * Helper — the deceased on the retrieval record has to be the person
+     * the case is linked to.
      *
-     * The first and last names have to line up. When both sides carry a
-     * date of birth it has to line up as well. The middle name is not
-     * compared — it is regularly missing on one of the two sides.
+     * A case may be linked to a beneficiary of the package or to the client
+     * as the plan holder. Whoever is linked has to be the deceased on the
+     * record — otherwise the death would be filed against the wrong person.
+     * A client that is neither is just the owner of the package, so it may
+     * be somebody else entirely.
      * ================================================================ */
 
     private function sameName(?string $a, ?string $b): bool
@@ -826,6 +811,14 @@ class FuneralCaseController extends ApiController
 
         return $a !== '' && $a === $b;
     }
+
+    /* ================================================================
+     * Helper — are both identities the same person?
+     *
+     * The first and last names have to line up. When both sides carry a
+     * date of birth it has to line up as well. The middle name is not
+     * compared — it is regularly missing on one of the two sides.
+     * ================================================================ */
 
     private function normalizeName(?string $value): string
     {
@@ -903,10 +896,6 @@ class FuneralCaseController extends ApiController
         }
     }
 
-    /* ================================================================
-     * Helper — create a one-time-payment package inline
-     * ================================================================ */
-
     private function createDeceasedProfile(array $data, Client $client): DeceasedProfile
     {
         $profile = DeceasedProfile::create([
@@ -936,7 +925,7 @@ class FuneralCaseController extends ApiController
     }
 
     /* ================================================================
-     * Helper — create a client inline from the new_client payload
+     * Helper — create a one-time-payment package inline
      * ================================================================ */
 
     public function storeWithNewClient(CreateFuneralCaseRequest $request): JsonResponse
@@ -945,7 +934,7 @@ class FuneralCaseController extends ApiController
     }
 
     /* ================================================================
-     * Helper — parse "l_name, f_name, m_name" into separate parts
+     * Helper — create a client inline from the new_client payload
      * ================================================================ */
 
     public function approve(ApproveCasePaymentRequest $request, FuneralCase $funeralCase): JsonResponse
@@ -1115,5 +1104,16 @@ class FuneralCaseController extends ApiController
         } catch (Throwable $e) {
             return $this->dump('Failed to approve case: '.$e->getMessage());
         }
+    }
+
+    /* ================================================================
+     * Helper — parse "l_name, f_name, m_name" into separate parts
+     * ================================================================ */
+
+    public function get(string $caseId): JsonResponse
+    {
+        $case = FuneralCase::findOrFail($caseId);
+
+        return $this->ok('Funeral case fetched successfully.', $this->caseResource($case));
     }
 }

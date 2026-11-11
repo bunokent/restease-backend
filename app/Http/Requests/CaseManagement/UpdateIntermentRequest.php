@@ -4,7 +4,7 @@ namespace App\Http\Requests\CaseManagement;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-class UpdateInternmentRequest extends FormRequest
+class UpdateIntermentRequest extends FormRequest
 {
     public function authorize(): bool
     {
@@ -12,7 +12,7 @@ class UpdateInternmentRequest extends FormRequest
     }
 
     /**
-     * Admin-only edit of a case's internment details. The date may be in the
+     * Admin-only edit of a case's interment details. The date may be in the
      * past — an ongoing wake often needs its already-happened schedule
      * corrected — so unlike case creation there is no `after_or_equal:today`.
      */
@@ -32,7 +32,7 @@ class UpdateInternmentRequest extends FormRequest
             // chapel must be available and free over the wake span.
             'chapel_id' => ['nullable', 'uuid', 'exists:chapels,id'],
 
-            // Sent by the "Edit Internment Details" dialog. A null would
+            // Sent by the "Edit Interment Details" dialog. A null would
             // violate the NOT NULL column, so treat it as "leave unchanged".
             'address' => ['nullable', 'string', 'max:255'],
         ];
