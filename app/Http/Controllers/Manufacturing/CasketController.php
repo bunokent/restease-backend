@@ -24,6 +24,7 @@ class CasketController extends ApiController
         // Return all records when ?all=1 is passed (used by the dashboard for full stats/catalog).
         if (request()->boolean('all')) {
             $caskets = $caskets->get();
+
             return CasketResource::collection($caskets)->response();
         }
 
