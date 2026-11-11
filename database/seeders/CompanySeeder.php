@@ -15,13 +15,13 @@ class CompanySeeder extends Seeder
         Company::create([
             'company_name' => 'Restease Funeral Services',
             'logo_path' => null,
-            'main_color' => '#1e293b',
-            'accent_color' => '#2563eb',
             'vision' => 'To be the most trusted funeral service provider in the region.',
             'mission' => 'Providing dignified and compassionate funeral services to families in their time of need.',
             'address' => 'Osmena Avenue, Poblacion Dalaguete, Cebu',
             'phone_number' => '(032) 420-8689',
+            'emergency_support_number' => '+63 917 123 4567',
             'email' => 'info@stwilliamfunerals.com',
+            'office_hours' => 'Mon-Fri: 9:00 AM - 5:00 PM',
         ]);
     }
 }

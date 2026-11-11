@@ -17,3 +17,4 @@ require __DIR__.'/job_fulfillment.php';
 require __DIR__.'/body-retrieval.php';
 require __DIR__.'/notification.php';
 require __DIR__.'/contact.php';
+require __DIR__.'/company.php';

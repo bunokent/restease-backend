@@ -9,13 +9,13 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable([
     'company_name',
     'logo_path',
-    'main_color',
-    'accent_color',
     'vision',
     'mission',
     'address',
     'phone_number',
     'email',
+    'office_hours',
+    'emergency_support_number',
 ])]
 class Company extends Model
 {
