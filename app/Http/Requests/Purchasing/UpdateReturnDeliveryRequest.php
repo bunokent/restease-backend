@@ -33,6 +33,9 @@ class UpdateReturnDeliveryRequest extends FormRequest
         $deliveryId = $this->route('id');
         $returnSlipId = Delivery::whereKey($deliveryId)->value('return_origin_id');
 
+        // Replacement deliveries may only be dated from yesterday onwards.
+        $earliestDeliveredAt = now()->subDay()->startOfDay()->toDateTimeString();
+
         return [
             'delivery_source' => ['required', 'in:supplier,in_house'],
             'delivery_person' => ['required_if:delivery_source,supplier', 'nullable', 'string', 'max:255'],
@@ -44,7 +47,12 @@ class UpdateReturnDeliveryRequest extends FormRequest
                 Rule::unique('deliveries', 'delivery_number')->ignore($deliveryId),
             ],
             'employee_id' => ['required_if:delivery_source,in_house', 'nullable', 'uuid', 'exists:employees,id'],
-            'delivered_at' => ['required', 'date', 'before_or_equal:now'],
+            'delivered_at' => [
+                'required',
+                'date',
+                'after_or_equal:'.$earliestDeliveredAt,
+                'before_or_equal:now',
+            ],
 
             // ── Replacement items ────────────────────────────────────────
             'delivery_items' => ['required', 'array', 'min:1'],
@@ -66,6 +74,7 @@ class UpdateReturnDeliveryRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'delivered_at.after_or_equal' => 'The delivered at date cannot be earlier than yesterday.',
             'delivery_items.required' => 'At least one replacement item is required.',
             'delivery_items.min' => 'At least one replacement item is required.',
             'delivery_items.*.return_item_id.required' => 'Each delivery item must reference a return item.',

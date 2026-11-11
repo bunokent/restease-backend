@@ -472,7 +472,10 @@ class ReturnSlipController extends ApiController
                 'receipt_file' => $receipt['path'] ?? $returnItem->receipt_file,
                 'receipt_url' => $receipt['url'] ?? $returnItem->receipt_url,
                 'receipt_file_name' => $receipt['name'] ?? $returnItem->receipt_file_name,
-                'refunded_at' => $isUpdate ? $returnItem->refunded_at : now(),
+                // The chosen refund date (if any) is stored on `refunded_at`; it
+                // otherwise stays the existing value on edit or defaults to now.
+                'refunded_at' => $data['refunded_at']
+                    ?? ($isUpdate ? $returnItem->refunded_at : now()),
                 'resolution_status' => 'resolved',
             ]);
         }
