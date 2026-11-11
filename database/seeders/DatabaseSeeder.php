@@ -31,6 +31,7 @@ class DatabaseSeeder extends Seeder
         $this->call(ManufacturingSeeder::class);
         $this->call(BodyRetrievalRecordSeeder::class);
         $this->call(ChapelSeeder::class);
+        $this->call(VehicleSeeder::class);
         // Runs after PayRateSeeder so the task-based roles can be priced.
         $this->call(PayRateSeeder::class);
         // Two fully settled weekly payroll periods (Oct 4–10, Oct 11–17) with

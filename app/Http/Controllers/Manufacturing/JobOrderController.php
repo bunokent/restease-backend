@@ -178,6 +178,7 @@ class JobOrderController extends ApiController
         // Return all records when ?all=1 is passed (used by the dashboard for full stats/job-order table).
         if (request()->boolean('all')) {
             $jobOrders = $jobOrders->get();
+
             return JobOrderResource::collection($jobOrders)->response();
         }
 
