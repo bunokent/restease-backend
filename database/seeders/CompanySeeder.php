@@ -13,7 +13,7 @@ class CompanySeeder extends Seeder
     public function run(): void
     {
         Company::create([
-            'company_name' => 'Restease Funeral Services',
+            'company_name' => 'St. William',
             'logo_path' => null,
             'vision' => 'To be the most trusted funeral service provider in the region.',
             'mission' => 'Providing dignified and compassionate funeral services to families in their time of need.',
