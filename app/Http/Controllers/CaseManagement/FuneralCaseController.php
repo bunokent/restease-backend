@@ -197,6 +197,24 @@ class FuneralCaseController extends ApiController
         try {
             $data = $request->validated();
 
+            // When the wake start date or interment date changes, an existing
+            // chapel booking may no longer fit the new span — clear it, just
+            // like the interment assignment is cleared below.
+            $datesChanged = (
+                array_key_exists('wake_start_date', $data)
+                && $data['wake_start_date'] !== $funeralCase->wake_start_date
+            ) || (
+                array_key_exists('interment_date', $data)
+                && $data['interment_date'] !== $funeralCase->interment_date
+            );
+
+            if ($datesChanged && $funeralCase->chapel_id
+                && empty($data['chapel_id'] ?? null)) {
+                $data['chapel_id'] = null;
+                // Drop the chapel-derived address so it doesn't stick around stale.
+                unset($data['address']);
+            }
+
             // The dialog marks the address optional; a blanked address means
             // "leave the stored value alone" — clearing the field should not
             // wipe the wake location a previous booking stored.
