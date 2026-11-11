@@ -33,7 +33,6 @@ class PaymentPurchaseController extends ApiController
 
     public function index(HttpRequest $request): JsonResponse
     {
-        $status = $request->query('status', 'all');
         $search = $request->query('search', '');
         $year = $request->query('year', 'all');
         $month = $request->query('month', 'all');
@@ -52,15 +51,6 @@ class PaymentPurchaseController extends ApiController
         // Approved (and fully received) orders are payable — the amount that
         // may actually be paid is still driven by the recorded deliveries.
         $query->whereIn('status', ['approved', 'completed']);
-
-        if ($status === 'paid') {
-            $query->where('remaining_balance', '<=', 0);
-        } elseif ($status === 'ongoing') {
-            $query->where('remaining_balance', '>', 0)
-                ->whereHas('paymentPurchases');
-        } elseif ($status === 'pending') {
-            $query->whereDoesntHave('paymentPurchases');
-        }
 
         if ($paymentTerms !== 'all' && ! empty($paymentTerms)) {
             $query->where('payment_terms', $paymentTerms);

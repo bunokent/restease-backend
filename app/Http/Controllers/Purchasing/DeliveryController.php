@@ -10,6 +10,7 @@ use App\Enums\ReturnResolution;
 use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
+use App\Http\Controllers\Concerns\FiltersByYearMonth;
 use App\Http\Requests\Purchasing\CreateDeliveryRequest;
 use App\Http\Requests\Purchasing\CreateReturnDeliveryRequest;
 use App\Http\Requests\Purchasing\UpdateDeliveryRequest;
@@ -30,6 +31,8 @@ use Throwable;
 
 class DeliveryController extends ApiController
 {
+    use FiltersByYearMonth;
+
     public function index(Request $request): JsonResponse
     {
         $search = $request->query('dn-search');
@@ -47,6 +50,8 @@ class DeliveryController extends ApiController
         if (! empty($search)) {
             $query->whereRaw('LOWER(delivery_number) LIKE ?', [strtolower(trim($search)).'%']);
         }
+
+        $this->applyYearMonthFilter($query, $request, 'delivered_at');
 
         $deliveries = $query->orderByDesc('delivered_at')->paginate(8);
 

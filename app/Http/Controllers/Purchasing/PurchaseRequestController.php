@@ -6,6 +6,7 @@ use App\Actions\CreatePurchaseOrderDisbursement;
 use App\Actions\UpdateRequestStatus;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
+use App\Http\Controllers\Concerns\FiltersByYearMonth;
 use App\Http\Requests\Purchasing\ConvertToPORequest;
 use App\Http\Resources\RequestResource;
 use App\Models\PurchaseItem;
@@ -23,6 +24,8 @@ use Throwable;
 
 class PurchaseRequestController extends ApiController
 {
+    use FiltersByYearMonth;
+
     public function index(HttpRequest $request): JsonResponse
     {
         $status = $request->query('status', 'pending');
@@ -51,6 +54,8 @@ class PurchaseRequestController extends ApiController
         if (! empty($search)) {
             $query->whereRaw('LOWER(request_number) LIKE ?', [strtolower($search).'%']);
         }
+
+        $this->applyYearMonthFilter($query, $request, 'created_at');
 
         $requests = $query->orderBy('earliest_needed_at')->paginate(8);
         $activeRole = Auth::user()->active_role;

@@ -9,6 +9,7 @@ use App\Enums\ItemInventoryLogType;
 use App\Enums\ReturnResolution;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
+use App\Http\Controllers\Concerns\FiltersByYearMonth;
 use App\Http\Requests\Purchasing\CreateRefundRequest;
 use App\Http\Requests\Purchasing\CreateReturnSlipRequest;
 use App\Http\Requests\Purchasing\UpdateRefundRequest;
@@ -28,6 +29,8 @@ use Throwable;
 
 class ReturnSlipController extends ApiController
 {
+    use FiltersByYearMonth;
+
     public function index(Request $request): JsonResponse
     {
         $search = trim((string) $request->query('search', ''));
@@ -39,6 +42,8 @@ class ReturnSlipController extends ApiController
         if ($search !== '') {
             $query->where('return_number', 'like', $search.'%');
         }
+
+        $this->applyYearMonthFilter($query, $request, 'returned_at');
 
         $slips = $query->latest('returned_at')->paginate(8);
         $start = now()->startOfMonth();

@@ -10,6 +10,7 @@ use App\Enums\ItemInventoryLogType;
 use App\Enums\ItemType;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
+use App\Http\Controllers\Concerns\FiltersByYearMonth;
 use App\Http\Requests\Purchasing\ApprovePORequest;
 use App\Http\Requests\Purchasing\CancelRemainingRequest;
 use App\Http\Requests\Purchasing\CreatePurchaseOrderDisbursementRequest;
@@ -42,6 +43,8 @@ use Throwable;
 
 class PurchaseOrderController extends ApiController
 {
+    use FiltersByYearMonth;
+
     public function index(HttpRequest $request): JsonResponse
     {
         $status = $request->query('status', 'draft');
@@ -67,6 +70,8 @@ class PurchaseOrderController extends ApiController
         if (! empty($search)) {
             $query->whereRaw('LOWER(po_number) LIKE ?', [strtolower($search).'%']);
         }
+
+        $this->applyYearMonthFilter($query, $request, 'created_at');
 
         $purchaseOrders = $query->paginate(5);
 

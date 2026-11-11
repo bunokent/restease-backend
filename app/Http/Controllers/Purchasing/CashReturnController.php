@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Purchasing;
 
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
+use App\Http\Controllers\Concerns\FiltersByYearMonth;
 use App\Http\Requests\Requisition\CreateCashReturnRequest;
 use App\Models\CashDisbursementRequest;
 use App\Models\CashReturn;
@@ -28,6 +29,8 @@ use Throwable;
  */
 class CashReturnController extends ApiController
 {
+    use FiltersByYearMonth;
+
     public function index(Request $request): JsonResponse
     {
         $employee = Auth::user()?->employee;
@@ -59,6 +62,8 @@ class CashReturnController extends ApiController
                         ->whereRaw('LOWER(request_number) LIKE ?', [$like]));
             });
         }
+
+        $this->applyYearMonthFilter($query, $request, 'returned_at');
 
         $perPage = max(1, min((int) $request->query('per_page', 10), 100));
         $paginator = $query->latest('returned_at')->paginate($perPage)->withQueryString();
