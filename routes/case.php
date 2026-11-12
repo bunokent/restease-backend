@@ -97,4 +97,6 @@ Route::middleware([
     Route::post('/interment-assignments/{intermentAssignment}/start-transit', [IntermentAssignmentController::class, 'startTransit']);
     Route::post('/interment-assignments/{intermentAssignment}/complete', [IntermentAssignmentController::class, 'complete']);
     Route::post('/interment-assignments/{intermentAssignment}/fail', [IntermentAssignmentController::class, 'fail']);
+    Route::post('/interment-assignments/{intermentAssignment}/refuse', [IntermentAssignmentController::class, 'refuse']);
+    Route::post('/interment-assignments/{intermentAssignment}/reassign', [IntermentAssignmentController::class, 'reassign']);
 });

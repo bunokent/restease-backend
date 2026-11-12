@@ -10,6 +10,8 @@ use App\Http\Resources\IntermentAssignmentResource;
 use App\Models\Employee;
 use App\Models\FuneralCase;
 use App\Models\IntermentAssignment;
+use App\Models\Notification;
+use App\Models\User;
 use App\Models\Vehicle;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -435,6 +437,145 @@ class IntermentAssignmentController extends ApiController
         } catch (Throwable $e) {
             return $this->internalServerError(
                 'Failed to mark interment as failed: '.$e->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Driver refuses an interment assignment.
+     * assigned → refused. Vehicle is released back to available.
+     * Notifies admin and frontdesk.
+     */
+    public function refuse(Request $request, string $id): JsonResponse
+    {
+        try {
+            $assignment = IntermentAssignment::find($id);
+
+            if (! $assignment) {
+                return $this->notFound('Interment assignment not found.');
+            }
+
+            if ($assignment->status !== IntermentAssignment::STATUS_ASSIGNED) {
+                return $this->forbidden(
+                    "Cannot refuse an interment with status '{$assignment->status}'. Expected 'assigned'."
+                );
+            }
+
+            $user = $request->user();
+            $employee = Employee::where('user_id', $user->id)->first();
+
+            if (! $employee || $employee->id !== $assignment->driver_id) {
+                return $this->forbidden('Only the assigned driver can refuse this assignment.');
+            }
+
+            $request->validate([
+                'refusal_reason' => ['required', 'string', 'max:500'],
+            ]);
+
+            DB::transaction(function () use ($assignment, $request) {
+                $assignment->update([
+                    'status' => IntermentAssignment::STATUS_REFUSED,
+                    'failure_reason' => $request->input('refusal_reason'),
+                ]);
+
+                // Release the vehicle back to available.
+                if ($assignment->vehicle) {
+                    $assignment->vehicle->update(['status' => Vehicle::STATUS_AVAILABLE]);
+                }
+            });
+
+            $assignment->load(['driver', 'vehicle', 'funeralCase']);
+
+            // Notify admin and frontdesk users.
+            $this->notifyAdminAndFrontdesk(
+                'interment_refused',
+                'Interment Assignment Refused',
+                "Driver {$assignment->driver->name} has refused interment assignment #{$assignment->id} for case {$assignment->funeralCase->case_number}. Reason: {$request->input('refusal_reason')}",
+                '/admin/wake-schedule/'.$assignment->funeralCase->id
+            );
+
+            return $this->ok(
+                'Interment assignment refused.',
+                new IntermentAssignmentResource($assignment)
+            );
+        } catch (Throwable $e) {
+            return $this->internalServerError(
+                'Failed to refuse interment assignment: '.$e->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Create a notification for all admin and frontdesk users.
+     */
+    private function notifyAdminAndFrontdesk(
+        string $type,
+        string $title,
+        string $message,
+        string $link
+    ): void {
+        $users = User::whereHas('roles', function ($query) {
+            $query->whereIn('name', [RoleName::Admin->value, RoleName::Frontdesk->value]);
+        })->get();
+
+        foreach ($users as $user) {
+            Notification::create([
+                'user_id' => $user->id,
+                'type' => $type,
+                'title' => $title,
+                'message' => $message,
+                'link' => $link,
+                'is_read' => false,
+            ]);
+        }
+    }
+
+    /**
+     * Driver requests re-assignment of their interment assignment.
+     * Notifies admin and frontdesk to re-assign to another driver.
+     */
+    public function reassign(Request $request, string $id): JsonResponse
+    {
+        try {
+            $assignment = IntermentAssignment::find($id);
+
+            if (! $assignment) {
+                return $this->notFound('Interment assignment not found.');
+            }
+
+            if ($assignment->status !== IntermentAssignment::STATUS_ASSIGNED) {
+                return $this->forbidden(
+                    "Cannot request re-assignment of an interment with status '{$assignment->status}'. Expected 'assigned'."
+                );
+            }
+
+            $user = $request->user();
+            $employee = Employee::where('user_id', $user->id)->first();
+
+            if (! $employee || $employee->id !== $assignment->driver_id) {
+                return $this->forbidden('Only the assigned driver can request re-assignment.');
+            }
+
+            $request->validate([
+                'reassign_reason' => ['nullable', 'string', 'max:500'],
+            ]);
+
+            // Notify admin and frontdesk users.
+            $this->notifyAdminAndFrontdesk(
+                'interment_reassignment_requested',
+                'Interment Re-assignment Requested',
+                "Driver {$assignment->driver->name} has requested re-assignment of interment assignment #{$assignment->id} for case {$assignment->funeralCase->case_number}.".
+                ($request->input('reassign_reason') ? " Reason: {$request->input('reassign_reason')}" : ''),
+                '/admin/wake-schedule/'.$assignment->funeralCase->id
+            );
+
+            return $this->ok(
+                'Re-assignment requested. Admin and frontdesk have been notified.',
+                new IntermentAssignmentResource($assignment)
+            );
+        } catch (Throwable $e) {
+            return $this->internalServerError(
+                'Failed to request re-assignment: '.$e->getMessage()
             );
         }
     }
