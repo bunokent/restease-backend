@@ -10,6 +10,7 @@ use App\Enums\ReturnResolution;
 use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
+use App\Http\Controllers\Concerns\FiltersByYearMonth;
 use App\Http\Requests\Purchasing\CreateDeliveryRequest;
 use App\Http\Requests\Purchasing\CreateReturnDeliveryRequest;
 use App\Http\Requests\Purchasing\UpdateDeliveryRequest;
@@ -30,6 +31,8 @@ use Throwable;
 
 class DeliveryController extends ApiController
 {
+    use FiltersByYearMonth;
+
     public function index(Request $request): JsonResponse
     {
         $search = $request->query('dn-search');
@@ -39,11 +42,16 @@ class DeliveryController extends ApiController
             'originReturnSlip',
             'returnSlips',
             'rider',
+            // Lets the list tell whether a net_15 delivery is already invoiced
+            // (and therefore locked for editing).
+            'invoice',
         ]);
 
         if (! empty($search)) {
             $query->whereRaw('LOWER(delivery_number) LIKE ?', [strtolower(trim($search)).'%']);
         }
+
+        $this->applyYearMonthFilter($query, $request, 'delivered_at');
 
         $deliveries = $query->orderByDesc('delivered_at')->paginate(8);
 
@@ -88,6 +96,7 @@ class DeliveryController extends ApiController
             'deliveryItems.returnItems',
             'deliveryItems.replacementReturns',
             'rider',
+            'invoice',
             'purchaseOrder.supplier',
             'purchaseOrder.purchaseItems.itemDetail.item',
             'originReturnSlip.preparedBy',
@@ -359,6 +368,10 @@ class DeliveryController extends ApiController
             return $this->badRequest('This is not a purchase order delivery.');
         }
 
+        if ($locked = $this->deliveryEditBlocker($delivery)) {
+            return $locked;
+        }
+
         $delivery->purchaseOrder?->purchaseItems->each(function ($purchaseItem) use ($delivery) {
             // Net contributed by OTHER deliveries (this one will be fully reverted on update)
             $netOther = $purchaseItem->deliveryItems
@@ -424,6 +437,10 @@ class DeliveryController extends ApiController
 
         if ($delivery->type === 'return' || $delivery->return_origin_id !== null) {
             return $this->badRequest('Only purchase order deliveries can be updated.');
+        }
+
+        if ($locked = $this->deliveryEditBlocker($delivery)) {
+            return $locked;
         }
 
         $data = $request->validated();
@@ -774,6 +791,36 @@ class DeliveryController extends ApiController
                 'Something went wrong while updating the replacement delivery.'
             );
         }
+    }
+
+    /**
+     * A delivery may only be edited while its order is still open. A net_15
+     * delivery locks as soon as its invoice has been recorded (the invoice
+     * would no longer match the delivered quantities), and a pay-on-purchase
+     * delivery locks once its order has been completed.
+     */
+    private function deliveryEditBlocker(Delivery $delivery): ?JsonResponse
+    {
+        $purchaseOrder = $delivery->purchaseOrder
+            ?? PurchaseOrder::find($delivery->purchase_order_id);
+
+        if ($purchaseOrder === null) {
+            return null;
+        }
+
+        if ($purchaseOrder->payment_terms === 'net_15' && $delivery->invoice()->exists()) {
+            return $this->badRequest(
+                'This delivery can no longer be edited because an invoice has already been recorded for it.'
+            );
+        }
+
+        if ($purchaseOrder->payment_terms === 'on_purchase' && $purchaseOrder->status === 'completed') {
+            return $this->badRequest(
+                'This delivery can no longer be edited because its pay-on-purchase order is already completed.'
+            );
+        }
+
+        return null;
     }
 
     /**

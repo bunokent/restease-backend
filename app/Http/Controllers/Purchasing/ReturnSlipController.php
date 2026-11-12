@@ -9,6 +9,7 @@ use App\Enums\ItemInventoryLogType;
 use App\Enums\ReturnResolution;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
+use App\Http\Controllers\Concerns\FiltersByYearMonth;
 use App\Http\Requests\Purchasing\CreateRefundRequest;
 use App\Http\Requests\Purchasing\CreateReturnSlipRequest;
 use App\Http\Requests\Purchasing\UpdateRefundRequest;
@@ -28,6 +29,8 @@ use Throwable;
 
 class ReturnSlipController extends ApiController
 {
+    use FiltersByYearMonth;
+
     public function index(Request $request): JsonResponse
     {
         $search = trim((string) $request->query('search', ''));
@@ -39,6 +42,8 @@ class ReturnSlipController extends ApiController
         if ($search !== '') {
             $query->where('return_number', 'like', $search.'%');
         }
+
+        $this->applyYearMonthFilter($query, $request, 'returned_at');
 
         $slips = $query->latest('returned_at')->paginate(8);
         $start = now()->startOfMonth();
@@ -472,7 +477,10 @@ class ReturnSlipController extends ApiController
                 'receipt_file' => $receipt['path'] ?? $returnItem->receipt_file,
                 'receipt_url' => $receipt['url'] ?? $returnItem->receipt_url,
                 'receipt_file_name' => $receipt['name'] ?? $returnItem->receipt_file_name,
-                'refunded_at' => $isUpdate ? $returnItem->refunded_at : now(),
+                // The chosen refund date (if any) is stored on `refunded_at`; it
+                // otherwise stays the existing value on edit or defaults to now.
+                'refunded_at' => $data['refunded_at']
+                    ?? ($isUpdate ? $returnItem->refunded_at : now()),
                 'resolution_status' => 'resolved',
             ]);
         }
