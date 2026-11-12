@@ -12,6 +12,7 @@ use App\Http\Requests\CasketRequests\UpdateJobOrderRequest;
 use App\Http\Resources\Manufacturing\JobOrderResource;
 use App\Models\Casket;
 use App\Models\CasketRequest;
+use App\Models\Employee;
 use App\Models\ManufacturedCasket;
 use App\Models\PayRate;
 use App\Models\Role;
@@ -300,5 +301,33 @@ class JobOrderController extends ApiController
         }
 
         return response()->json(['message' => "{$deleted} job order(s) deleted.", 'deleted' => $deleted, 'blocked' => $blocked], 200);
+    }
+
+    /**
+     * Get workers (employees) by role for the production request dropdown.
+     * Returns WorkerOption[] with value (employee id) and label (full name).
+     */
+    public function getWorkers(Request $request): JsonResponse
+    {
+        $role = $request->query('role');
+
+        $allowedRoles = ['carpenter', 'painter', 'designer'];
+        if (! $role || ! in_array($role, $allowedRoles, true)) {
+            return $this->badRequest('Invalid or missing role parameter.');
+        }
+
+        $workers = Employee::query()
+            ->whereHas('user.roles', function ($query) use ($role) {
+                $query->where('name', $role);
+            })
+            ->orderBy('f_name')
+            ->orderBy('l_name')
+            ->get(['id', 'f_name', 'l_name'])
+            ->map(fn ($employee) => [
+                'value' => (string) $employee->id,
+                'label' => trim($employee->f_name.' '.$employee->l_name),
+            ]);
+
+        return $this->ok("{$role} workers fetched successfully.", $workers);
     }
 }
