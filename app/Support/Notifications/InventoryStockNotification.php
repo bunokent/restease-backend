@@ -40,6 +40,8 @@ class InventoryStockNotification
         $message = "Items — low stock: {$itemsLow}, out of stock: {$itemsOut}. "
             ."Caskets — low stock: {$casketsLow}, out of stock: {$casketsOut}.";
 
+        // Property Custodians only — never admins or any other role. This is the
+        // single source of recipients for the inventory stock alert.
         $custodians = User::whereHas('roles', function ($query) {
             $query->where('name', RoleName::PropertyCustodian->value);
         })->get();
