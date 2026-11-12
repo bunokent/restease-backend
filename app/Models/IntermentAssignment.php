@@ -33,6 +33,8 @@ class IntermentAssignment extends Model
 
     public const STATUS_FAILED = 'failed';
 
+    public const STATUS_REFUSED = 'refused';
+
     public const ACTIVE_STATUSES = [
         self::STATUS_ASSIGNED,
         self::STATUS_PICKED_UP,

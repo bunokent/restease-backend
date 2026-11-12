@@ -107,11 +107,16 @@ class AnnouncementController extends ApiController
             $announcements = $query
                 ->orderBy('is_pinned', 'desc')
                 ->orderBy($sortBy, $sortOrder)
-                ->limit((int) ($request->query('limit') ?: 100))
-                ->get();
+                ->paginate((int) ($request->query('limit') ?: 10));
 
             return $this->ok('Announcements retrieved successfully', [
                 'announcements' => AnnouncementResource::collection($announcements),
+                'meta' => [
+                    'current_page' => $announcements->currentPage(),
+                    'last_page' => $announcements->lastPage(),
+                    'per_page' => $announcements->perPage(),
+                    'total' => $announcements->total(),
+                ],
             ]);
         } catch (Throwable $error) {
             report($error);
@@ -242,11 +247,17 @@ class AnnouncementController extends ApiController
                     }
                 })
                 ->orderBy('is_pinned', 'desc')
-                ->orderBy('publish_date', 'desc')
-                ->get();
+                ->orderBy('created_at', 'desc')
+                ->paginate((int) $request->query('limit', 10));
 
             return $this->ok('Active announcements retrieved successfully', [
                 'announcements' => AnnouncementResource::collection($announcements),
+                'meta' => [
+                    'current_page' => $announcements->currentPage(),
+                    'last_page' => $announcements->lastPage(),
+                    'per_page' => $announcements->perPage(),
+                    'total' => $announcements->total(),
+                ],
             ]);
         } catch (Throwable $error) {
             report($error);

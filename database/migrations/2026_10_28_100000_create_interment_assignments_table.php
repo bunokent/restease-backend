@@ -37,6 +37,7 @@ return new class extends Migration
                 'in_transit',   // driver departed for the interment place
                 'completed',    // driver confirmed the interment is done
                 'failed',       // trip could not be completed
+                'refused',      // driver refused the assignment
             ])->default('assigned');
 
             // Timeline — picked_up_at starts the payable time frame.

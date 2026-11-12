@@ -174,6 +174,8 @@ class FuneralCaseController extends ApiController
             'clientPackage.clientPackageDetails.paymentInvoices',
             'intermentAssignment.driver',
             'intermentAssignment.vehicle',
+            'intermentAssignments.driver',
+            'intermentAssignments.vehicle',
         ]);
 
         return new FuneralCaseResource($funeralCase);
