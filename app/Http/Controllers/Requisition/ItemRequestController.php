@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Requisition;
 
 use App\Actions\GenerateItemNumber;
+use App\Enums\ItemType;
 use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\Requisition\CreateItemRequestRequest;
@@ -181,12 +182,15 @@ class ItemRequestController extends ApiController
                     }
 
                     if ($item_detail_id === null) {
-                        // Case 1: Creating both new item and detail
-                        if (isset($item['item_name']) && isset($item['item_type']) && isset($item['item_unit'])) {
+                        // Case 1: Creating both new item and detail.
+                        // Requesters only ever create standard, non-wake
+                        // items; inventory manages those flags afterwards.
+                        if (isset($item['item_name'], $item['item_unit'], $item['item_detail_description'])) {
                             $newItem = Item::create([
                                 'name' => $item['item_name'],
-                                'type' => $item['item_type'],
+                                'type' => ItemType::Standard->value,
                                 'unit' => $item['item_unit'],
+                                'is_wake_item' => false,
                             ]);
 
                             $item_detail = ItemDetail::create([
@@ -526,14 +530,16 @@ class ItemRequestController extends ApiController
             return (string) $item_detail_id;
         }
 
-        // Case 1: new item + new detail
+        // Case 1: new item + new detail. Requesters always create standard,
+        // non-wake items; inventory manages those flags afterwards.
         if (
-            isset($item['item_name'], $item['item_type'], $item['item_unit'], $item['item_detail_description'])
+            isset($item['item_name'], $item['item_unit'], $item['item_detail_description'])
         ) {
             $newItem = Item::create([
                 'name' => $item['item_name'],
-                'type' => $item['item_type'],
+                'type' => ItemType::Standard->value,
                 'unit' => $item['item_unit'],
+                'is_wake_item' => false,
             ]);
 
             $itemDetail = ItemDetail::create([

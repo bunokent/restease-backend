@@ -41,8 +41,10 @@ class CreateItemRequestRequest extends FormRequest
                 'max:255',
             ],
 
+            // Item type is no longer chosen by requesters: items created
+            // through a request are always "standard" (see ItemRequestController).
             'items.*.item_type' => [
-                'required_if:items.*.is_new_item,true',
+                'nullable',
                 'string',
                 'max:50',
             ],
@@ -104,7 +106,7 @@ class CreateItemRequestRequest extends FormRequest
             'items.*.item_id.required_if' => 'Select at least one item.',
 
             'items.*.item_name.required_if' => 'Item name is required when creating a new item.',
-            'items.*.item_type.required_if' => 'Item type is required when creating a new item.',
+            'items.*.item_type.string' => 'Item type must be a string.',
             'items.*.item_unit.required_if' => 'Item unit is required when creating a new item.',
             'items.*.item_detail_description.required_without' => 'Item description is required when creating a new detail.',
 
