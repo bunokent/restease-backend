@@ -19,6 +19,9 @@ class ItemResource extends JsonResource
             'name' => $this->name,
             'type' => $this->type,
             'unit' => $this->unit,
+            // Wake items are dispatched through wake equipment, so requesters
+            // use this flag to keep them out of item-request dropdowns.
+            'is_wake_item' => (bool) $this->is_wake_item,
             'created_at' => $this->created_at->toDateString(),
 
             // relationship
