@@ -78,7 +78,6 @@ class IntermentAssignmentController extends ApiController
                     IntermentAssignment::STATUS_PICKED_UP,
                     IntermentAssignment::STATUS_IN_TRANSIT,
                     IntermentAssignment::STATUS_COMPLETED,
-                    IntermentAssignment::STATUS_FAILED,
                 ], true)) {
                     return $this->forbidden(
                         'Cannot re-assign driver and vehicle. The interment trip has already started or been completed.'
@@ -97,13 +96,12 @@ class IntermentAssignmentController extends ApiController
                 $assigningEmployee,
                 $previousAssignment
             ) {
-                if ($previousAssignment) {
-                    // Re-activate a previous (failed / completed) assignment.
+                if ($previousAssignment && $previousAssignment->status === IntermentAssignment::STATUS_ASSIGNED) {
+                    // Update active assignment in place.
                     $previousAssignment->update([
                         'driver_id' => $driver->id,
                         'vehicle_id' => $vehicle->id,
                         'assigned_by' => $assigningEmployee?->id,
-                        'status' => IntermentAssignment::STATUS_ASSIGNED,
                         'assigned_at' => now(),
                         'picked_up_at' => null,
                         'in_transit_at' => null,
@@ -116,6 +114,8 @@ class IntermentAssignmentController extends ApiController
                     $previousAssignment->load(['driver', 'vehicle']);
                     $assignment = $previousAssignment;
                 } else {
+                    // refused or failed — create a new assignment record to
+                    // preserve history.
                     $assignment = IntermentAssignment::create([
                         'funeral_case_id' => $funeralCase->id,
                         'driver_id' => $driver->id,
@@ -209,7 +209,7 @@ class IntermentAssignmentController extends ApiController
             $scope = $request->query('scope', 'active');
 
             $statuses = $scope === 'history'
-                ? [IntermentAssignment::STATUS_COMPLETED, IntermentAssignment::STATUS_FAILED]
+                ? [IntermentAssignment::STATUS_COMPLETED, IntermentAssignment::STATUS_FAILED, IntermentAssignment::STATUS_REFUSED]
                 : [
                     IntermentAssignment::STATUS_ASSIGNED,
                     IntermentAssignment::STATUS_PICKED_UP,
@@ -418,6 +418,10 @@ class IntermentAssignmentController extends ApiController
                 'failure_reason' => ['required', 'string', 'max:500'],
             ]);
 
+            // Capture case info before detaching the assignment from the case.
+            $caseNumber = $assignment->funeralCase->case_number;
+            $caseId = $assignment->funeralCase->id;
+
             DB::transaction(function () use ($assignment, $request) {
                 $assignment->update([
                     'status' => IntermentAssignment::STATUS_FAILED,
@@ -472,6 +476,10 @@ class IntermentAssignmentController extends ApiController
                 'refusal_reason' => ['required', 'string', 'max:500'],
             ]);
 
+            // Capture case info before detaching the assignment from the case.
+            $caseNumber = $assignment->funeralCase->case_number;
+            $caseId = $assignment->funeralCase->id;
+
             DB::transaction(function () use ($assignment, $request) {
                 $assignment->update([
                     'status' => IntermentAssignment::STATUS_REFUSED,
@@ -484,14 +492,14 @@ class IntermentAssignmentController extends ApiController
                 }
             });
 
-            $assignment->load(['driver', 'vehicle', 'funeralCase']);
+            $assignment->load(['driver', 'vehicle']);
 
             // Notify admin and frontdesk users.
             $this->notifyAdminAndFrontdesk(
                 'interment_refused',
                 'Interment Assignment Refused',
-                "Driver {$assignment->driver->name} has refused interment assignment #{$assignment->id} for case {$assignment->funeralCase->case_number}. Reason: {$request->input('refusal_reason')}",
-                '/admin/wake-schedule/'.$assignment->funeralCase->id
+                "Driver {$assignment->driver->name} has refused interment assignment #{$assignment->id} for case {$caseNumber}. Reason: {$request->input('refusal_reason')}",
+                '/admin/wake-schedule/'.$caseId
             );
 
             return $this->ok(

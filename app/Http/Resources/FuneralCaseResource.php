@@ -53,6 +53,9 @@ class FuneralCaseResource extends JsonResource
             'interment_assignment' => $this->whenLoaded('intermentAssignment', function () {
                 return new IntermentAssignmentResource($this->intermentAssignment);
             }),
+            'interment_assignments' => $this->whenLoaded('intermentAssignments', function () {
+                return IntermentAssignmentResource::collection($this->intermentAssignments);
+            }),
         ];
     }
 }
