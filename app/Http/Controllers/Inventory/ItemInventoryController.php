@@ -30,6 +30,10 @@ class ItemInventoryController extends ApiController
     public function index(Request $request): JsonResponse
     {
         $search = $request->query('search', '');
+        $wake = $request->query('wake', 'all');
+        $sort = $request->query('sort', '');
+        $dir = strtolower((string) $request->query('dir', 'asc')) === 'desc' ? 'desc' : 'asc';
+
         $query = ItemDetail::with('item')
             ->join('items', 'item_details.item_id', '=', 'items.id')
             ->select('item_details.*')
@@ -43,7 +47,21 @@ class ItemInventoryController extends ApiController
             });
         }
 
-        $query->orderByDesc('item_details.stock')->orderBy('items.name');
+        // Wake / non-wake filter.
+        if ($wake === 'wake') {
+            $query->where('items.is_wake_item', true);
+        } elseif ($wake === 'non_wake') {
+            $query->where('items.is_wake_item', false);
+        }
+
+        // Sortable columns (item name / description / stock); the default is the
+        // stock-first ordering used by the inventory list.
+        match ($sort) {
+            'name' => $query->orderBy('items.name', $dir),
+            'description' => $query->orderBy('item_details.description', $dir),
+            'stock' => $query->orderBy('item_details.stock', $dir),
+            default => $query->orderByDesc('item_details.stock')->orderBy('items.name'),
+        };
 
         $items = $query->paginate(8);
 

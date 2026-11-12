@@ -23,6 +23,9 @@ class CasketInventoryController extends ApiController
     public function index(Request $request): JsonResponse
     {
         $search = $request->query('search', '');
+        $kind = $request->query('kind', 'all');
+        $sort = $request->query('sort', '');
+        $dir = strtolower((string) $request->query('dir', 'asc')) === 'desc' ? 'desc' : 'asc';
 
         $query = Casket::with(['casketInventoryLogs', 'itemDetail']);
 
@@ -30,7 +33,21 @@ class CasketInventoryController extends ApiController
             $query->whereRaw('LOWER(caskets.type) LIKE ?', [strtolower(trim($search)).'%']);
         }
 
-        $caskets = $query->orderBy('type')->paginate(8);
+        // Purchased vs manufactured filter (manufactured = is_purchasable false).
+        if ($kind === 'purchasable') {
+            $query->where('is_purchasable', true);
+        } elseif ($kind === 'manufactured') {
+            $query->where('is_purchasable', false);
+        }
+
+        // Sortable columns (type / stock); the default is type ascending.
+        match ($sort) {
+            'type' => $query->orderBy('type', $dir),
+            'stock' => $query->orderBy('stock', $dir),
+            default => $query->orderBy('type'),
+        };
+
+        $caskets = $query->paginate(8);
 
         $activeRole = Auth::user()->employee->user->active_role;
         $role = $activeRole == RoleName::PropertyCustodian->value ? 'pc' : 'admin';
