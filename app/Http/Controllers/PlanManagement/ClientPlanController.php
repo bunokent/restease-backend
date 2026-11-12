@@ -761,7 +761,7 @@ class ClientPlanController extends ApiController
             'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
         ];
 
-        // If an 'id' was supplied and it matches the existing one, update in place.
+        // If an 'id' was supplied it matches the existing one, update in place.
         // IDs can arrive as either ints or numeric strings, so compare loosely.
         if (
             ! empty($beneficiaryData['id']) &&
@@ -835,12 +835,24 @@ class ClientPlanController extends ApiController
                     ->lockForUpdate()
                     ->get();
 
-                $totalOutstanding = 0.0;
+                // Amount currently due = unpaid invoices that are overdue or
+                // fall due in the current month. Future installments are not
+                // part of the reinstatement requirement.
+                $totalDue = 0.0;
+                $endOfMonth = now()->endOfMonth()->startOfDay();
                 foreach ($invoices as $inv) {
-                    $totalOutstanding += (float) $inv->amount_due - (float) $inv->amount_paid;
+                    $stillDue = (float) $inv->amount_due - (float) $inv->amount_paid;
+                    if ($stillDue <= 0) {
+                        continue;
+                    }
+
+                    $dueDate = $this->calculateInvoiceDueDate($inv, $detail)->startOfDay();
+                    if ($dueDate->lte($endOfMonth)) {
+                        $totalDue += $stillDue;
+                    }
                 }
 
-                // --- Inactive packages: require full outstanding balance for reinstatement ---
+                // --- Inactive packages: require the total amount due for reinstatement ---
                 $isReinstatement = strtolower($package->status) === 'inactive';
                 if ($isReinstatement) {
                     if ((bool) ($detail->reinstatement_used ?? false)) {
@@ -849,10 +861,10 @@ class ClientPlanController extends ApiController
                         );
                     }
 
-                    if ($amountRemaining < $totalOutstanding - 0.009) {
+                    if ($amountRemaining < $totalDue - 0.009) {
                         throw new \DomainException(
-                            'To reinstate this inactive package, you must pay the full outstanding balance of '.
-                            number_format($totalOutstanding, 2).'.'
+                            'To reinstate this inactive package, you must pay the total amount due of '.
+                            number_format($totalDue, 2).'.'
                         );
                     }
                 }
@@ -935,6 +947,27 @@ class ClientPlanController extends ApiController
         } catch (Throwable $e) {
             return $this->dump('Failed to process payment: '.$e->getMessage());
         }
+    }
+
+    /**
+     * Calculate an invoice's due date from the detail's payment schedule.
+     * Mirrors PaymentInvoiceResource::calculateDueDate() so the reinstatement
+     * requirement matches the amount shown in the payment modal.
+     */
+    private function calculateInvoiceDueDate(
+        PaymentInvoice $invoice,
+        ClientPackageDetail $detail
+    ): Carbon {
+        $startDate = Carbon::parse($detail->payment_start_date);
+        $installmentNumber = (int) $invoice->installment_number;
+
+        return match ($detail->payment_frequency) {
+            'monthly' => $startDate->copy()->addMonths($installmentNumber),
+            'quarterly' => $startDate->copy()->addMonths($installmentNumber * 3),
+            'annually' => $startDate->copy()->addYears($installmentNumber),
+            'one_time_payment' => $startDate->copy(),
+            default => $startDate->copy(),
+        };
     }
 
     /**
