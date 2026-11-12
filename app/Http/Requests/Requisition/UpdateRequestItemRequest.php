@@ -37,8 +37,10 @@ class UpdateRequestItemRequest extends FormRequest
                 'max:255',
             ],
 
+            // Item type is no longer chosen by requesters: items created
+            // through a request are always "standard" (see ItemRequestController).
             'item_type' => [
-                'required_if:is_new_item,true',
+                'nullable',
                 'string',
                 'max:50',
             ],
@@ -95,9 +97,8 @@ class UpdateRequestItemRequest extends FormRequest
             'item_name.required_if' => 'Item name is required when creating a new item.',
             'item_name.max' => 'Item name may not be greater than 255 characters.',
 
-            'item_type.required_if' => 'Item type is required when creating a new item.',
+            'item_type.string' => 'Item type must be a string.',
             'item_type.max' => 'Item type may not be greater than 50 characters.',
-
             'item_unit.required_if' => 'Item unit is required when creating a new item.',
             'item_unit.max' => 'Item unit may not be greater than 50 characters.',
 

@@ -116,8 +116,16 @@ class ClientSeeder extends Seeder
         $paymentFrequency = fake()->randomElement([
             'monthly', 'one_time_payment',
         ]);
-        $installmentTerm = fake()->numberBetween(1, 3);
-        $paymentStartDate = fake()->dateTimeBetween('-1 year', 'now')->format('Y-m-d');
+
+        if ($paymentFrequency === 'one_time_payment') {
+            // A one-time payment is settled on the creation date and has no
+            // installment term, so the payment window starts and ends today.
+            $installmentTerm = null;
+            $paymentStartDate = now()->toDateString();
+        } else {
+            $installmentTerm = fake()->numberBetween(1, 3);
+            $paymentStartDate = fake()->dateTimeBetween('-1 year', 'now')->format('Y-m-d');
+        }
 
         [$amountPerPayment, $paymentEndDate] = $this->calculatePaymentDetails(
             $totalAmount,
@@ -144,6 +152,12 @@ class ClientSeeder extends Seeder
         // 10. Generate the full payment schedule for this package
         //     (mirrors the controller's createClient behaviour)
         $this->generateInvoicesForDetail($clientPackageDetail);
+
+        // One-time payments are settled upfront, so the seeded package should
+        // already be fully paid instead of showing a pending balance.
+        if ($paymentFrequency === 'one_time_payment') {
+            $clientPackageDetail->update(['payment_status' => 'fully_paid']);
+        }
 
         // 11. Create a single beneficiary
         Beneficiary::create([
@@ -197,16 +211,17 @@ class ClientSeeder extends Seeder
         $term = (int) ($detail->installment_term ?? 1);
         $startDate = \Carbon\Carbon::parse($detail->payment_start_date);
 
-        // One-time payment → single invoice
+        // One-time payment → single invoice, already settled
         if ($frequency === 'one_time_payment') {
             PaymentInvoice::create([
                 'client_package_detail_id' => $detail->id,
                 'inv_number' => $this->nextInvoiceNumber(),
                 'installment_number' => 1,
                 'amount_due' => $total,
-                'amount_paid' => 0,
-                'status' => 'pending',
+                'amount_paid' => $total,
+                'status' => 'paid',
                 'payment_method' => 'cash',
+                'paid_at' => now(),
                 'notes' => 'Full payment — one-time.',
             ]);
 

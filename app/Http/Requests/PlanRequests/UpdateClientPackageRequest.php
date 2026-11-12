@@ -96,6 +96,13 @@ class UpdateClientPackageRequest extends FormRequest
             ? $effectiveServicePackage?->casket
             : ($package->casket ?? $effectiveServicePackage?->casket);
 
+        // Keeping the casket the package already carries is a no-op, not an
+        // upgrade. The edit form always echoes the current casket back, so
+        // without this guard every save of an upgraded package would fail.
+        if ($currentCasket && (int) $newCasket->id === (int) $currentCasket->id) {
+            return;
+        }
+
         if ($currentCasket && (float) $newCasket->price <= (float) $currentCasket->price) {
             $v->errors()->add(
                 'casket_id',
