@@ -13,6 +13,7 @@ use App\Http\Controllers\PlanManagement\ClientPlanController;
 use App\Http\Controllers\ResourceManagement\ChapelController;
 use App\Http\Requests\CaseManagement\ApproveCasePaymentRequest;
 use App\Http\Requests\CaseManagement\CreateFuneralCaseRequest;
+use App\Http\Requests\CaseManagement\UpdateCaseCasketRequest;
 use App\Http\Requests\CaseManagement\UpdateDeceasedProfileRequest;
 use App\Http\Requests\CaseManagement\UpdateIntermentRequest;
 use App\Http\Resources\FuneralCaseResource;
@@ -1103,6 +1104,37 @@ class FuneralCaseController extends ApiController
             return $this->unprocessableEntity($e->errors());
         } catch (Throwable $e) {
             return $this->dump('Failed to approve case: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Admin-only replacement of the casket linked to a pending case.
+     *
+     * Only reachable while the linked casket is out of stock — approving
+     * the case deducts one piece, so it is blocked until the casket can
+     * actually be delivered. The package keeps its price: this is a stock
+     * fix, not a paid casket upgrade.
+     */
+    public function updateCasket(
+        UpdateCaseCasketRequest $request,
+        FuneralCase $funeralCase
+    ): JsonResponse {
+        $data = $request->validated();
+
+        try {
+            DB::transaction(function () use ($funeralCase, $data) {
+                $clientPackage = $funeralCase->clientPackage()->lockForUpdate()->firstOrFail();
+                $clientPackage->update(['casket_id' => $data['casket_id']]);
+            });
+
+            return $this->ok(
+                'Case casket updated successfully.',
+                $this->caseResource($funeralCase->refresh())
+            );
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            return $this->internalServerError('Failed to update case casket: '.$e->getMessage());
         }
     }
 

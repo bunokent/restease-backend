@@ -69,6 +69,10 @@ Route::middleware([
     // frontdesk and property custodian work the board view-only.
     Route::put('/{funeralCase}/deceased-profile', [FuneralCaseController::class, 'updateDeceasedProfile']);
     Route::put('/{funeralCase}/interment', [FuneralCaseController::class, 'updateInterment']);
+
+    // Re-point a pending case at an in-stock casket when its linked casket
+    // ran out of stock, so the case can be approved.
+    Route::put('/{funeralCase}/casket', [FuneralCaseController::class, 'updateCasket']);
 });
 
 /*
