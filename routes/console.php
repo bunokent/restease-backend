@@ -16,3 +16,6 @@ Schedule::command('batches:accrue-late-interest')->daily();
 // (inactivate after 3 consecutive months, lapse after 6 consecutive months
 // or re-lapse after reinstatement). Runs on the first day of each month.
 Schedule::command('packages:monitor-overdue')->monthly();
+
+// Drop a daily low / out-of-stock summary in every Property Custodian's bell.
+Schedule::command('inventory:stock-alert')->daily();
