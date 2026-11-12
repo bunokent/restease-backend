@@ -47,7 +47,11 @@ class TransportController extends ApiController
                 $search = $httpRequest->search;
                 $query->where(function ($q) use ($search) {
                     $q->where('transport_number', 'like', "%{$search}%")
-                        ->orWhere('recipient_name', 'like', "%{$search}%");
+                        ->orWhere('recipient_name', 'like', "%{$search}%")
+                        ->orWhereHas('rider', function ($riderQuery) use ($search) {
+                            $riderQuery->where('f_name', 'like', "%{$search}%")
+                                ->orWhere('l_name', 'like', "%{$search}%");
+                        });
                 });
             }
 
