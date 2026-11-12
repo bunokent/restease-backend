@@ -24,6 +24,7 @@ use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\ClientPackageDetail;
 use App\Models\PaymentInvoice;
+use App\Models\ReinstatementHistory;
 use App\Models\Role;
 use App\Models\ServicePackage;
 use App\Models\User;
@@ -304,8 +305,15 @@ class ClientPlanController extends ApiController
         }
     }
 
-    private function calculateAmountPerPayment(float $totalAmount, string $modeOfPayment, ?int $installmentTerm): ?float
+    /**
+     * Money columns come back from the database as numeric strings (and may be
+     * plain ints/floats in memory), so accept all of them and normalise here
+     * instead of forcing every caller to cast under strict_types.
+     */
+    private function calculateAmountPerPayment(float|int|string $totalAmount, string $modeOfPayment, ?int $installmentTerm): ?float
     {
+        $totalAmount = (float) $totalAmount;
+
         // If one_time_payment, returns $totalAmount
         if ($modeOfPayment === 'one_time_payment') {
             return $totalAmount;
@@ -753,11 +761,12 @@ class ClientPlanController extends ApiController
             'beneficiary_relationship' => $beneficiaryData['beneficiary_relationship'],
         ];
 
-        // If an 'id' was supplied and it matches the existing one, update in place
+        // If an 'id' was supplied and it matches the existing one, update in place.
+        // IDs can arrive as either ints or numeric strings, so compare loosely.
         if (
             ! empty($beneficiaryData['id']) &&
             $existingBeneficiary &&
-            $existingBeneficiary->id === $beneficiaryData['id']
+            (int) $existingBeneficiary->id === (int) $beneficiaryData['id']
         ) {
             $existingBeneficiary->update($payload);
 
