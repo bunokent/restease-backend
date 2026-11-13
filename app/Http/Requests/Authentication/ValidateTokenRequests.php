@@ -26,7 +26,7 @@ class ValidateTokenRequests extends FormRequest
     {
         return [
             'token' => ['required', 'string'],
-            'token_type' => ['required', Rule::enum(TokenType::class)]
+            'token_type' => ['required', Rule::enum(TokenType::class)],
         ];
     }
 }
