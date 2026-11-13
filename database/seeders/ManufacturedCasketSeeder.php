@@ -19,15 +19,16 @@ use Throwable;
  * so every task-based payroll role has work to be paid for.
  *
  * Every seeded casket is carpented; a subset is also painted and/or designed, so
- * the three roles end up with different task counts. The completion timestamps
- * are spread over the last few weeks so several payroll weeks can be generated.
+ * the three roles end up with different task counts. The tasks are dated across
+ * a fixed window — November 1 to November 15, 2026 — so the manufacturing roles
+ * have work available for that period.
  */
 class ManufacturedCasketSeeder extends Seeder
 {
-    /**
-     * How many days back the finished caskets are spread over.
-     */
-    private int $days = 21;
+    /** The fixed window the finished tasks are spread across (inclusive). */
+    private string $startDate = '2026-11-01';
+
+    private string $endDate = '2026-11-15';
 
     /**
      * @throws Throwable
@@ -59,22 +60,27 @@ class ManufacturedCasketSeeder extends Seeder
             return;
         }
 
+        $start = Carbon::parse($this->startDate)->startOfDay();
+        $end = Carbon::parse($this->endDate)->startOfDay();
+        $totalDays = (int) $start->diffInDays($end);
+
         $created = 0;
 
-        DB::transaction(function () use ($caskets, $carpenters, $painters, $designers, &$created) {
-            for ($i = 0; $i < $this->days; $i++) {
+        DB::transaction(function () use ($caskets, $carpenters, $painters, $designers, $start, $totalDays, &$created) {
+            for ($day = 0; $day <= $totalDays; $day++) {
                 $carpenter = $carpenters->random();
                 $painter = $painters->isNotEmpty() ? $painters->random() : null;
                 $designer = $designers->isNotEmpty() ? $designers->random() : null;
 
                 // Carpenter work always happened; painting and designing only on
                 // some caskets so each role's task count differs.
-                $isPainted = $painter !== null && $i % 3 !== 0;
-                $isDesigned = $designer !== null && $i % 2 === 0;
+                $isPainted = $painter !== null && $day % 3 !== 0;
+                $isDesigned = $designer !== null && $day % 2 === 0;
 
-                $carpentedAt = $this->moment($i, 9);
-                $paintedAt = $isPainted ? $this->clamp($carpentedAt->copy()->addHours(3)) : null;
-                $designedAt = $isDesigned ? $this->clamp($carpentedAt->copy()->addHours(7)) : null;
+                $dayMoment = $start->copy()->addDays($day);
+                $carpentedAt = $dayMoment->copy()->setTime(9, 0);
+                $paintedAt = $isPainted ? $dayMoment->copy()->setTime(13, 0) : null;
+                $designedAt = $isDesigned ? $dayMoment->copy()->setTime(16, 0) : null;
 
                 $status = match (true) {
                     $isDesigned => ManufacturedCasket::STATUS_DONE,
@@ -86,7 +92,7 @@ class ManufacturedCasketSeeder extends Seeder
 
                 $casketRequest = CasketRequest::create([
                     'casket_id' => $casket->id,
-                    'deadline' => now()->addDays(rand(5, 30))->toDateString(),
+                    'deadline' => $start->copy()->addDays(30)->toDateString(),
                 ]);
 
                 ManufacturedCasket::create([
@@ -94,14 +100,14 @@ class ManufacturedCasketSeeder extends Seeder
                     'painted_by' => $isPainted ? $painter->id : null,
                     'designed_by' => $isDesigned ? $designer->id : null,
                     'casket_request_id' => $casketRequest->id,
-                    'serial_num' => 'MC-'.now()->format('ymd').'-'.strtoupper(Str::random(5)),
+                    'serial_num' => 'MC-'.$dayMoment->format('ymd').'-'.Str::upper(Str::random(5)),
                     'status' => $status,
                     'carpented' => $carpentedAt,
                     'painted' => $paintedAt,
                     'designed' => $designedAt,
-                    'carpenter_accepted_at' => $this->clamp($carpentedAt->copy()->subHours(2)),
-                    'painter_accepted_at' => $paintedAt ? $this->clamp($paintedAt->copy()->subHours(2)) : null,
-                    'designer_accepted_at' => $designedAt ? $this->clamp($designedAt->copy()->subHours(2)) : null,
+                    'carpenter_accepted_at' => $carpentedAt->copy()->subHours(2),
+                    'painter_accepted_at' => $paintedAt?->copy()->subHours(2),
+                    'designer_accepted_at' => $designedAt?->copy()->subHours(2),
                     ...$this->ratesFor($casket),
                 ]);
 
@@ -109,7 +115,7 @@ class ManufacturedCasketSeeder extends Seeder
             }
         });
 
-        $this->command->info("Seeded {$created} manufactured caskets across the last {$this->days} days.");
+        $this->command->info("Seeded {$created} manufactured caskets from {$this->startDate} to {$this->endDate}.");
     }
 
     /**
@@ -127,22 +133,6 @@ class ManufacturedCasketSeeder extends Seeder
         $userIds = DB::table('user_roles')->where('role_id', $role->id)->pluck('user_id');
 
         return Employee::whereIn('user_id', $userIds)->get();
-    }
-
-    /**
-     * A moment a few weeks ago, never in the future.
-     */
-    private function moment(int $daysAgo, int $hour): Carbon
-    {
-        return $this->clamp(now()->startOfDay()->subDays($daysAgo)->setTime($hour, 0));
-    }
-
-    /**
-     * Keep derived timestamps (accepted / painted / designed) in the past.
-     */
-    private function clamp(Carbon $moment): Carbon
-    {
-        return $moment->lessThan(now()) ? $moment : now()->subMinutes(30);
     }
 
     /**

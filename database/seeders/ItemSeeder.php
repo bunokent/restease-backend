@@ -92,6 +92,117 @@ class ItemSeeder extends Seeder
                 'is_wake_item' => false,
                 'description' => 'Sanitation and cleaning supplies for facilities',
             ],
+
+            // ─── Carpenter items ───────────────────────────────────────────
+            [
+                'name' => 'Lumber Plank',
+                'type' => ItemType::Standard->value,
+                'unit' => 'piece',
+                'is_wake_item' => false,
+                'description' => 'Kiln-dried lumber plank for casket framing',
+            ],
+            [
+                'name' => 'Plywood Board',
+                'type' => ItemType::Standard->value,
+                'unit' => 'piece',
+                'is_wake_item' => false,
+                'description' => 'Marine plywood sheet for casket panels',
+            ],
+            [
+                'name' => 'Wood Screw',
+                'type' => ItemType::Standard->value,
+                'unit' => 'box',
+                'is_wake_item' => false,
+                'description' => 'Assorted wood screws for casket assembly',
+            ],
+            [
+                'name' => 'Wood Glue',
+                'type' => ItemType::Standard->value,
+                'unit' => 'bottle',
+                'is_wake_item' => false,
+                'description' => 'Waterproof wood glue for joinery',
+            ],
+            [
+                'name' => 'Sandpaper',
+                'type' => ItemType::Standard->value,
+                'unit' => 'pack',
+                'is_wake_item' => false,
+                'description' => 'Assorted grit sandpaper for surface finishing',
+            ],
+
+            // ─── Painter items ─────────────────────────────────────────────
+            [
+                'name' => 'Enamel Paint',
+                'type' => ItemType::Standard->value,
+                'unit' => 'gallon',
+                'is_wake_item' => false,
+                'description' => 'Quick-dry enamel paint for casket finishing',
+            ],
+            [
+                'name' => 'Paint Brush',
+                'type' => ItemType::Standard->value,
+                'unit' => 'piece',
+                'is_wake_item' => false,
+                'description' => 'Fine-bristle paint brush for detailed work',
+            ],
+            [
+                'name' => 'Paint Roller',
+                'type' => ItemType::Standard->value,
+                'unit' => 'piece',
+                'is_wake_item' => false,
+                'description' => 'Foam paint roller for broad surface coats',
+            ],
+            [
+                'name' => 'Paint Thinner',
+                'type' => ItemType::Standard->value,
+                'unit' => 'gallon',
+                'is_wake_item' => false,
+                'description' => 'Solvent thinner for enamel and lacquer',
+            ],
+            [
+                'name' => 'Primer',
+                'type' => ItemType::Standard->value,
+                'unit' => 'gallon',
+                'is_wake_item' => false,
+                'description' => 'Wood primer for sealing bare surfaces',
+            ],
+
+            // ─── Designer items ────────────────────────────────────────────
+            [
+                'name' => 'Upholstery Fabric',
+                'type' => ItemType::Standard->value,
+                'unit' => 'yard',
+                'is_wake_item' => false,
+                'description' => 'Premium upholstery fabric for casket lining',
+            ],
+            [
+                'name' => 'Decorative Trim',
+                'type' => ItemType::Standard->value,
+                'unit' => 'piece',
+                'is_wake_item' => false,
+                'description' => 'Carved decorative trim for casket detailing',
+            ],
+            [
+                'name' => 'Brass Handle',
+                'type' => ItemType::Standard->value,
+                'unit' => 'piece',
+                'is_wake_item' => false,
+                'description' => 'Polished brass handle for casket hardware',
+            ],
+            [
+                'name' => 'Foam Padding',
+                'type' => ItemType::Standard->value,
+                'unit' => 'piece',
+                'is_wake_item' => false,
+                'description' => 'Soft foam padding for interior cushioning',
+            ],
+            [
+                'name' => 'Satin Lining',
+                'type' => ItemType::Standard->value,
+                'unit' => 'yard',
+                'is_wake_item' => false,
+                'description' => 'Satin lining cloth for interior finish',
+            ],
         ];
 
         foreach ($items as $itemData) {

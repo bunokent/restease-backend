@@ -23,7 +23,8 @@ use Illuminate\Support\Str;
  * custodian and approved by an administrator.
  *
  * Each order is fully delivered through a run of inbound deliveries spread
- * across October 1–31, and every delivery raises its matching invoice.
+ * across October 21 – November 10, and every delivery raises its matching
+ * invoice. Each purchase order itself is dated inside that same window.
  * The invoices are left unbatched so they can be grouped into a payment batch
  * by hand, and their quantities are split unevenly so each invoice carries a
  * different amount.
@@ -60,13 +61,15 @@ class PurchaseOrderSeeder extends Seeder
             return;
         }
 
-        $october = Carbon::create(now()->year, 10, 1)->startOfMonth();
+        // The fixed window every order, delivery and invoice is dated inside.
+        $windowStart = Carbon::create(2026, 10, 21)->startOfDay();
+        $windowEnd = Carbon::create(2026, 11, 10)->startOfDay();
 
-        DB::transaction(function () use ($suppliers, $custodian, $admin, $october) {
+        DB::transaction(function () use ($suppliers, $custodian, $admin, $windowStart, $windowEnd) {
             foreach (range(0, self::ORDERS - 1) as $index) {
                 $supplier = $suppliers[$index % $suppliers->count()];
 
-                $this->seedOrder($supplier, $custodian, $admin, $october);
+                $this->seedOrder($supplier, $custodian, $admin, $windowStart, $windowEnd);
             }
         });
     }
@@ -78,7 +81,8 @@ class PurchaseOrderSeeder extends Seeder
         Supplier $supplier,
         Employee $custodian,
         Employee $admin,
-        Carbon $october
+        Carbon $windowStart,
+        Carbon $windowEnd
     ): void {
         $deliveryCount = self::DELIVERIES_PER_ORDER;
 
@@ -97,7 +101,7 @@ class PurchaseOrderSeeder extends Seeder
             'supplier_id' => $supplier->id,
             'approved_by' => $admin->id,
             'prepared_by' => $custodian->id,
-            'po_number' => $this->generatePoNumber($october),
+            'po_number' => $this->generatePoNumber($windowStart),
             'sub_total' => 0,
             'total' => 0,
             'tax_percentage' => self::TAX_PERCENTAGE,
@@ -107,11 +111,11 @@ class PurchaseOrderSeeder extends Seeder
             'payment_terms' => 'net_15',
             'remaining_balance' => 0,
             'status' => 'completed',
-            'approved_at' => $october->copy()->subDays(3),
-            'completed_at' => $october->copy()->endOfMonth(),
-            'needed_at' => $october->copy()->addDays(2)->toDateString(),
+            'approved_at' => $windowStart->copy()->addDay(),
+            'completed_at' => $windowEnd->copy(),
+            'needed_at' => $windowStart->copy()->addDays(3)->toDateString(),
             'remarks' => 'Seeded completed net_15 purchase order.',
-            'created_at' => $october->copy()->subDays(5),
+            'created_at' => $windowStart->copy(),
         ]);
 
         // One fully-delivered purchase line per chosen item.
@@ -146,10 +150,12 @@ class PurchaseOrderSeeder extends Seeder
 
         $invoices = 0;
 
+        // The deliveries span the whole window (Oct 21 – Nov 10 inclusive).
+        $spanDays = (int) $windowStart->diffInDays($windowEnd);
+
         foreach (range(0, $deliveryCount - 1) as $d) {
-            // Evenly spread the deliveries across Oct 1–31.
-            $day = 1 + (int) round($d * 30 / ($deliveryCount - 1));
-            $deliveredAt = $october->copy()->day($day)->setTime(9, 0);
+            $offset = (int) round($d * $spanDays / ($deliveryCount - 1));
+            $deliveredAt = $windowStart->copy()->addDays($offset)->setTime(9, 0);
 
             $delivery = Delivery::create([
                 'received_by' => $custodian->id,
@@ -157,7 +163,7 @@ class PurchaseOrderSeeder extends Seeder
                 'type' => 'inbound',
                 'delivery_source' => 'supplier',
                 'delivery_person' => 'Supplier Delivery',
-                'delivery_number' => $this->generateDeliveryNumber($october),
+                'delivery_number' => $this->generateDeliveryNumber($windowStart),
                 'delivered_at' => $deliveredAt,
             ]);
 
@@ -197,7 +203,7 @@ class PurchaseOrderSeeder extends Seeder
             $tax = round($subTotal * self::TAX_PERCENTAGE / 100, 2);
 
             Invoice::create([
-                'invoice_number' => $this->generateInvoiceNumber($october),
+                'invoice_number' => $this->generateInvoiceNumber($windowStart),
                 'supplier_id' => $purchaseOrder->supplier_id,
                 'delivery_id' => $delivery->id,
                 'purchase_order_id' => $purchaseOrder->id,
@@ -290,28 +296,28 @@ class PurchaseOrderSeeder extends Seeder
         return Employee::whereHas('roles', fn ($query) => $query->where('name', $role))->first();
     }
 
-    private function generatePoNumber(Carbon $october): string
+    private function generatePoNumber(Carbon $date): string
     {
         do {
-            $number = 'PO-'.$october->year.'-'.Str::upper(Str::random(6));
+            $number = 'PO-'.$date->year.'-'.Str::upper(Str::random(6));
         } while (PurchaseOrder::where('po_number', $number)->exists());
 
         return $number;
     }
 
-    private function generateDeliveryNumber(Carbon $october): string
+    private function generateDeliveryNumber(Carbon $date): string
     {
         do {
-            $number = 'DEL-'.$october->year.'-'.Str::upper(Str::random(8));
+            $number = 'DEL-'.$date->year.'-'.Str::upper(Str::random(8));
         } while (Delivery::where('delivery_number', $number)->exists());
 
         return $number;
     }
 
-    private function generateInvoiceNumber(Carbon $october): string
+    private function generateInvoiceNumber(Carbon $date): string
     {
         do {
-            $number = 'INV-'.$october->year.'-'.Str::upper(Str::random(6));
+            $number = 'INV-'.$date->year.'-'.Str::upper(Str::random(6));
         } while (Invoice::where('invoice_number', $number)->exists());
 
         return $number;
