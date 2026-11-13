@@ -18,9 +18,9 @@ use Throwable;
  * work to be paid for.
  *
  * Each retrieval needs a deceased profile. The finish times are spread across a
- * fixed window — October 24 to November 7 — and alternate between day and night
- * shifts so both driver pay rates can be exercised. Retrieval durations vary,
- * so driver pay — which is hourly (retrieved_at → arrived_at) — produces a
+ * fixed window — November 1 to November 15, 2026 — and alternate between day and
+ * night shifts so both driver pay rates can be exercised. Retrieval durations
+ * vary, so driver pay — which is hourly (retrieved_at → arrived_at) — produces a
  * different total per trip.
  *
  * Roughly one third of the deceased profiles are left unlinked (no client_id)
@@ -31,9 +31,9 @@ class BodyRetrievalRecordSeeder extends Seeder
     /**
      * The fixed window the retrievals are spread across (inclusive).
      */
-    private string $startDate = '2026-10-24';
+    private string $startDate = '2026-11-01';
 
-    private string $endDate = '2026-11-07';
+    private string $endDate = '2026-11-15';
 
     /**
      * @throws Throwable
@@ -92,9 +92,11 @@ class BodyRetrievalRecordSeeder extends Seeder
 
                 // Trips last between 45 minutes and 4.5 hours, so the hourly
                 // driver pay (retrieved_at → arrived_at) varies per retrieval.
+                // The window intentionally runs into the future (Nov 13–15),
+                // so the derived times are not clamped to "now".
                 $retrievedAt = $spansBoundary
                     ? $start->copy()->addDays($day)->setTime(16, 30)
-                    : $this->clamp($arrivedAt->copy()->subMinutes(rand(45, 270)));
+                    : $arrivedAt->copy()->subMinutes(rand(45, 270));
 
                 BodyRetrievalRecord::create([
                     'deceased_profile_id' => $profile->id,
@@ -130,13 +132,5 @@ class BodyRetrievalRecordSeeder extends Seeder
         $userIds = DB::table('user_roles')->where('role_id', $role->id)->pluck('user_id');
 
         return Employee::whereIn('user_id', $userIds)->get();
-    }
-
-    /**
-     * Keep derived timestamps (retrieved / certificate) in the past.
-     */
-    private function clamp(Carbon $moment): Carbon
-    {
-        return $moment->lessThan(now()) ? $moment : now()->subMinutes(30);
     }
 }
