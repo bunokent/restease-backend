@@ -29,13 +29,17 @@ return new class extends Migration
             $table->string('payment_terms')->nullable();
             $table->decimal('remaining_balance', 15, 2)->default(0);
             // Order lifecycle: pending -> approved -> completed (declined when
-            // rejected). An approved order is payable; the amount payable is
+            // rejected, cancelled when voided by the custodian before any
+            // delivery). An approved order is payable; the amount payable is
             // driven by what has actually been delivered, not by the status.
             $table->string('status')->default('pending');
             $table->timestamp('approved_at')->nullable();
             $table->timestamp('completed_at')->nullable();
             $table->text('remarks')->nullable();
             $table->text('declined_reason')->nullable();
+            // Why the custodian cancelled the order. Only meaningful when the
+            // status is 'cancelled'.
+            $table->text('cancel_reason')->nullable();
 
             $table->date('needed_at')->nullable();
             $table->timestamp('created_at')->useCurrent();
