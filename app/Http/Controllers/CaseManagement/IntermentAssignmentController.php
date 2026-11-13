@@ -499,7 +499,7 @@ class IntermentAssignmentController extends ApiController
                 'interment_refused',
                 'Interment Assignment Refused',
                 "Driver {$assignment->driver->name} has refused interment assignment #{$assignment->id} for case {$caseNumber}. Reason: {$request->input('refusal_reason')}",
-                '/admin/wake-schedule/'.$caseId
+                '/wake-schedule/'.$caseId
             );
 
             return $this->ok(
@@ -520,19 +520,25 @@ class IntermentAssignmentController extends ApiController
         string $type,
         string $title,
         string $message,
-        string $link
+        string $resourcePath
     ): void {
         $users = User::whereHas('roles', function ($query) {
             $query->whereIn('name', [RoleName::Admin->value, RoleName::Frontdesk->value]);
-        })->get();
+        })->with('roles')->get();
 
         foreach ($users as $user) {
+            $role = strtolower((string) $user->active_role);
+
+            if (! in_array($role, ['admin', 'frontdesk'], true)) {
+                $role = $user->roles->contains('name', RoleName::Admin->value) ? 'admin' : 'frontdesk';
+            }
+
             Notification::create([
                 'user_id' => $user->id,
                 'type' => $type,
                 'title' => $title,
                 'message' => $message,
-                'link' => $link,
+                'link' => "/{$role}{$resourcePath}",
                 'is_read' => false,
             ]);
         }
@@ -574,7 +580,7 @@ class IntermentAssignmentController extends ApiController
                 'Interment Re-assignment Requested',
                 "Driver {$assignment->driver->name} has requested re-assignment of interment assignment #{$assignment->id} for case {$assignment->funeralCase->case_number}.".
                 ($request->input('reassign_reason') ? " Reason: {$request->input('reassign_reason')}" : ''),
-                '/admin/wake-schedule/'.$assignment->funeralCase->id
+                '/wake-schedule/'.$assignment->funeralCase->id
             );
 
             return $this->ok(

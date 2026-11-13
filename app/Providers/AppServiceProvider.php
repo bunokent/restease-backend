@@ -270,19 +270,27 @@ class AppServiceProvider extends ServiceProvider
         // 8. FRONTDESK MODULE NOTIFICATIONS
         // ================================================================
 
-        // Helper to notify Frontdesk and Admin
-        $notifyFrontdeskAndAdmin = function ($type, $title, $message, $link) {
+        // Helper to notify Frontdesk and Admin. Case and client pages exist
+        // under both role prefixes, so each recipient gets a link their active
+        // role can actually open (/admin/... or /frontdesk/...).
+        $notifyFrontdeskAndAdmin = function ($type, $title, $message, $resourcePath) {
             $users = User::whereHas('roles', function ($q) {
                 $q->whereIn('name', ['admin', 'frontdesk']);
-            })->get();
+            })->with('roles')->get();
 
             foreach ($users as $user) {
+                $role = strtolower((string) $user->active_role);
+
+                if (! in_array($role, ['admin', 'frontdesk'], true)) {
+                    $role = $user->roles->contains('name', 'admin') ? 'admin' : 'frontdesk';
+                }
+
                 Notification::create([
                     'user_id' => $user->id,
                     'type' => $type,
                     'title' => $title,
                     'message' => $message,
-                    'link' => $link,
+                    'link' => "/{$role}{$resourcePath}",
                     'is_read' => false,
                 ]);
             }
@@ -294,7 +302,7 @@ class AppServiceProvider extends ServiceProvider
                 'client_added',
                 'New Client Registered',
                 "{$client->f_name} {$client->l_name} has been registered as a new client.",
-                '/frontdesk/clients'
+                '/clients'
             );
         });
 
@@ -304,7 +312,7 @@ class AppServiceProvider extends ServiceProvider
                 'case_filed',
                 'New Funeral Case Filed',
                 "Funeral case {$funeralCase->case_number} has been filed.",
-                '/frontdesk/cases'
+                '/cases'
             );
         });
 
@@ -315,7 +323,7 @@ class AppServiceProvider extends ServiceProvider
                     'case_status_updated',
                     'Funeral Case Status Updated',
                     "Case {$funeralCase->case_number} is now marked as {$funeralCase->status}.",
-                    '/frontdesk/cases'
+                    '/cases'
                 );
             }
         });
