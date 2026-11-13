@@ -14,6 +14,10 @@ enum PropertyCustodianPermission: string
     case CAN_MANAGE_RETURNS = 'can.manage.returns';
     case CAN_MANAGE_PURCHASE_PAYMENTS = 'can.manage.purchase.payments';
     case CAN_MANAGE_CASH_RETURNS = 'can.manage.cash.returns';
+    case CAN_REQUEST_JOB = 'can.request.job';
+    case CAN_REQUEST_DISBURSEMENT = 'can.request.disbursement';
+    case CAN_REQUEST_REIMBURSEMENT = 'can.request.reimbursement';
+    case CAN_REQUEST_CASH_ADVANCE = 'can.request.cash.advance';
     case CAN_VIEW_WAKE_SCHEDULE = 'can.view.wake.schedule';
     case CAN_VIEW_ANNOUNCEMENTS = 'can.view.announcements';
 }
