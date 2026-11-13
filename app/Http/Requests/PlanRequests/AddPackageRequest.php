@@ -27,9 +27,15 @@ class AddPackageRequest extends FormRequest
             'service_package_id' => ['required', 'exists:service_packages,id'],
             'payment_frequency' => ['required', Rule::in(['monthly', 'one_time_payment'])],
             'installment_term' => ['nullable', 'integer'],
-            'payment_start_date' => ['required', 'date'],
             'service_start_date' => ['nullable', 'date'],
             'service_end_date' => ['nullable', 'date', 'after_or_equal:service_start_date'],
+
+            // First payment is collected when the package is added. The
+            // payment start date is set to today automatically.
+            'initial_payment' => ['required', 'array'],
+            'initial_payment.payment_method' => ['required', Rule::in(['gcash', 'credit_card', 'cash', 'bank_transfer'])],
+            'initial_payment.reference_number' => ['nullable', 'string', 'max:255'],
+            'initial_payment.notes' => ['nullable', 'string', 'max:500'],
 
             'beneficiary' => ['nullable', 'array'],
             'beneficiary.name' => ['required_with:beneficiary', 'string', 'max:255'],
@@ -59,10 +65,13 @@ class AddPackageRequest extends FormRequest
             'installment_term.max' => 'Installment term cannot exceed 10 years.',
             'installment_term.required_if' => 'Please select an installment term.',
 
-            // Payment start date
-            'payment_start_date.required' => 'Please select a payment start date.',
-            'payment_start_date.date' => 'Payment start date must be a valid date.',
-            'payment_start_date.after_or_equal' => 'Payment start date cannot be in the past.',
+            // Initial payment (set to today / first installment on enrollment)
+            'initial_payment.required' => 'Please provide the initial payment details.',
+            'initial_payment.array' => 'Initial payment details are invalid.',
+            'initial_payment.payment_method.required' => 'Please select a payment method.',
+            'initial_payment.payment_method.in' => 'The selected payment method is not supported.',
+            'initial_payment.reference_number.max' => 'Reference number cannot exceed 255 characters.',
+            'initial_payment.notes.max' => 'Payment notes cannot exceed 500 characters.',
 
             // Service period
             'service_start_date.date' => 'Service start date must be a valid date.',

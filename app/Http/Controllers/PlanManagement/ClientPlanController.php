@@ -235,6 +235,10 @@ class ClientPlanController extends ApiController
 
                 $totalAmount = $servicePackage->price;
 
+                // The payment schedule always starts today: the first
+                // installment/full payment is collected at enrollment.
+                $paymentStartDate = now()->toDateString();
+
                 $paymentAmount = $this->calculateAmountPerPayment(
                     $totalAmount,
                     $data['payment_frequency'],
@@ -242,7 +246,7 @@ class ClientPlanController extends ApiController
                 );
 
                 $paymentEndDate = $this->calculatePaymentEndDate(
-                    $data['payment_start_date'],
+                    $paymentStartDate,
                     $data['payment_frequency'],
                     $data['installment_term'] ?? null
                 );
@@ -258,7 +262,7 @@ class ClientPlanController extends ApiController
                     'service_status' => 'pending',
                     'service_start_date' => $data['service_start_date'] ?? null,
                     'service_end_date' => $data['service_end_date'] ?? null,
-                    'payment_start_date' => $data['payment_start_date'],
+                    'payment_start_date' => $paymentStartDate,
                     'payment_end_date' => $paymentEndDate,
                 ]);
 
@@ -274,6 +278,10 @@ class ClientPlanController extends ApiController
 
                 // Generate the full payment schedule for this package
                 $this->generateInvoicesForDetail($clientPackageDetail);
+
+                // Collect the mandatory first payment (one month for monthly,
+                // full amount for one-time) at enrollment.
+                $this->applyInitialPayment($clientPackageDetail, $data['initial_payment']);
 
                 return $client;
             });
@@ -520,6 +528,10 @@ class ClientPlanController extends ApiController
 
                 $totalAmount = $servicePackage->price;
 
+                // The payment schedule always starts today: the first
+                // installment/full payment is collected at enrollment.
+                $paymentStartDate = now()->toDateString();
+
                 // Calculate amount per installment
                 $amountPerPayment = $this->calculateAmountPerPayment(
                     $totalAmount,
@@ -529,7 +541,7 @@ class ClientPlanController extends ApiController
 
                 // Calculate payment_end_date automatically
                 $paymentEndDate = $this->calculatePaymentEndDate(
-                    $data['payment_start_date'],
+                    $paymentStartDate,
                     $data['payment_frequency'],
                     $data['installment_term'] ?? null
                 );
@@ -545,7 +557,7 @@ class ClientPlanController extends ApiController
                     'service_status' => 'pending',
                     'service_start_date' => $data['service_start_date'] ?? null,
                     'service_end_date' => $data['service_end_date'] ?? null,
-                    'payment_start_date' => $data['payment_start_date'],
+                    'payment_start_date' => $paymentStartDate,
                     'payment_end_date' => $paymentEndDate,
                 ]);
 
@@ -561,6 +573,10 @@ class ClientPlanController extends ApiController
 
                 // Generate the full payment schedule for this package
                 $this->generateInvoicesForDetail($clientPackageDetail);
+
+                // Collect the mandatory first payment (one month for monthly,
+                // full amount for one-time) when the package is added.
+                $this->applyInitialPayment($clientPackageDetail, $data['initial_payment']);
 
                 return $clientPackage;
             });
@@ -869,34 +885,9 @@ class ClientPlanController extends ApiController
                     }
                 }
 
-                $applied = []; // for response
-
-                foreach ($invoices as $inv) {
-                    if ($amountRemaining <= 0) {
-                        break;
-                    }
-
-                    $stillDue = (float) $inv->amount_due - (float) $inv->amount_paid;
-                    if ($stillDue <= 0) {
-                        continue;
-                    }
-
-                    $apply = min($amountRemaining, $stillDue);
-
-                    $inv->amount_paid = (float) $inv->amount_paid + $apply;
-                    $inv->payment_method = $data['payment_method'];
-                    $inv->reference_number = $data['reference_number'] ?? null;
-                    $inv->notes = $data['notes'] ?? $inv->notes;
-
-                    if ($inv->amount_paid >= $inv->amount_due) {
-                        $inv->status = 'paid';
-                        $inv->paid_at = now();
-                    }
-
-                    $inv->save();
-                    $applied[] = $inv;
-                    $amountRemaining -= $apply;
-                }
+                $appliedResult = $this->applyPaymentToInvoices($detail, $amountRemaining, $data);
+                $applied = $appliedResult['invoices'];
+                $amountRemaining = $appliedResult['remaining'];
 
                 // Overpayment handling
                 if ($amountRemaining > 0.009) {
@@ -947,6 +938,86 @@ class ClientPlanController extends ApiController
         } catch (Throwable $e) {
             return $this->dump('Failed to process payment: '.$e->getMessage());
         }
+    }
+
+    /**
+     * Apply a payment across a detail's outstanding invoices in schedule order.
+     *
+     * @return array{invoices: array<int, PaymentInvoice>, remaining: float}
+     */
+    private function applyPaymentToInvoices(
+        ClientPackageDetail $detail,
+        float $amount,
+        array $payment
+    ): array {
+        $invoices = PaymentInvoice::where('client_package_detail_id', $detail->id)
+            ->whereIn('status', ['pending', 'overdue'])
+            ->orderBy('installment_number')
+            ->lockForUpdate()
+            ->get();
+
+        $remaining = $amount;
+        $applied = [];
+
+        foreach ($invoices as $inv) {
+            if ($remaining <= 0) {
+                break;
+            }
+
+            $stillDue = (float) $inv->amount_due - (float) $inv->amount_paid;
+            if ($stillDue <= 0) {
+                continue;
+            }
+
+            $apply = min($remaining, $stillDue);
+
+            $inv->amount_paid = (float) $inv->amount_paid + $apply;
+            $inv->payment_method = $payment['payment_method'];
+            $inv->reference_number = $payment['reference_number'] ?? null;
+            $inv->notes = $payment['notes'] ?? $inv->notes;
+
+            if ($inv->amount_paid >= $inv->amount_due) {
+                $inv->status = 'paid';
+                $inv->paid_at = now();
+            }
+
+            $inv->save();
+            $applied[] = $inv;
+            $remaining -= $apply;
+        }
+
+        return [
+            'invoices' => $applied,
+            'remaining' => round($remaining, 2),
+        ];
+    }
+
+    /**
+     * Amount due at enrollment: the full price for one-time payment, or one
+     * month's installment for monthly plans (there is no downpayment).
+     */
+    private function initialPaymentAmount(ClientPackageDetail $detail): float
+    {
+        if ($detail->payment_frequency === 'one_time_payment') {
+            return round((float) $detail->total_amount, 2);
+        }
+
+        return round((float) ($detail->payment_amount ?? $detail->total_amount), 2);
+    }
+
+    /**
+     * Record the mandatory first payment right after the schedule is generated.
+     */
+    private function applyInitialPayment(ClientPackageDetail $detail, array $payment): void
+    {
+        $amount = $this->initialPaymentAmount($detail);
+
+        if ($amount <= 0) {
+            return;
+        }
+
+        $this->applyPaymentToInvoices($detail, $amount, $payment);
+        $this->updatePaymentStatus($detail);
     }
 
     /**

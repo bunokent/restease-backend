@@ -18,6 +18,7 @@ class CasketOptionResource extends JsonResource
             'color' => $this->color,
             'size' => $this->size,
             'price' => (float) $this->price,
+            'stock' => (float) $this->stock,
         ];
     }
 }

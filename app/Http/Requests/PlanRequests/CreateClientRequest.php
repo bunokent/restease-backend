@@ -42,9 +42,15 @@ class CreateClientRequest extends FormRequest
                 'required',
                 Rule::in(['monthly', 'one_time_payment']),
             ],
-            'payment_start_date' => ['required', 'date'],
             'service_start_date' => ['nullable', 'date'],
             'service_end_date' => ['nullable', 'date', 'after:service_start_date'],
+
+            // First payment is collected as part of enrollment. The payment
+            // start date is set to today automatically.
+            'initial_payment' => ['required', 'array'],
+            'initial_payment.payment_method' => ['required', Rule::in(['gcash', 'credit_card', 'cash', 'bank_transfer'])],
+            'initial_payment.reference_number' => ['nullable', 'string', 'max:255'],
+            'initial_payment.notes' => ['nullable', 'string', 'max:500'],
 
             // Beneficiaries
             'beneficiary' => ['nullable', 'array'],

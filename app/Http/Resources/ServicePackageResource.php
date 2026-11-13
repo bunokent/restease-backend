@@ -24,8 +24,8 @@ class ServicePackageResource extends JsonResource
             'status' => $this->status,
             'available_payment_frequencies' => $this->available_payment_frequencies,
             //            'available_payment_frequencies' => json_decode($this->available_payment_frequencies, true), try ra dward
-            'price' => number_format($this->price, 2),
-            'base_price' => number_format($this->base_price, 2),
+            'price' => (float) $this->price,
+            'base_price' => (float) $this->base_price,
             'created_at' => $this->created_at ? Carbon::parse($this->created_at)->format('F j, Y h:i A') : null,
 
             // Relationships
