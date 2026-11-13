@@ -486,13 +486,8 @@ class PaymentPurchaseController extends ApiController
             return $this->badRequest('This payment batch is already fully paid.');
         }
 
-        // The billing terms must be agreed before any money is recorded, since
-        // the outstanding balance is what late interest is charged against.
-        if (! $batch->interest_start_date || $batch->late_rate_percent === null) {
-            return $this->badRequest(
-                'Set the batch interest start date and late interest rate before recording a payment.'
-            );
-        }
+        // Late interest is optional, so a batch without billing terms can still
+        // be paid — there is simply nothing to accrue against it.
 
         // The payment settles the period, so it cannot predate the period's
         // last day.

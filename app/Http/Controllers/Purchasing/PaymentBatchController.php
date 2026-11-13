@@ -126,11 +126,17 @@ class PaymentBatchController extends ApiController
                     'total' => 0,
                     'remaining_balance' => 0,
                     'status' => 'pending',
-                    // Billing terms captured at creation. The accrual cursor
-                    // stays empty until the first monthly charge, which lands on
-                    // the interest start date.
-                    'interest_start_date' => Carbon::parse($data['interest_start_date'])->toDateString(),
-                    'late_rate_percent' => round((float) $data['late_rate_percent'], 2),
+                    // Billing terms captured at creation. Late interest is
+                    // optional, so the terms stay null when the custodian did
+                    // not opt in. The accrual cursor stays empty until the
+                    // first monthly charge, which lands on the interest start
+                    // date.
+                    'interest_start_date' => isset($data['interest_start_date'])
+                        ? Carbon::parse($data['interest_start_date'])->toDateString()
+                        : null,
+                    'late_rate_percent' => isset($data['late_rate_percent'])
+                        ? round((float) $data['late_rate_percent'], 2)
+                        : null,
                     'late_interest_date' => null,
                     'late_interest_amount' => 0,
                     'created_at' => now(),

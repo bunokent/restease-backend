@@ -27,9 +27,10 @@ class CreatePaymentBatchRequest extends FormRequest
             'supplier_id' => ['required', 'uuid', 'exists:suppliers,id'],
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
-            // Billing terms captured when the period is created.
-            'interest_start_date' => ['required', 'date', 'after_or_equal:end_date'],
-            'late_rate_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+            // Late-interest terms are optional. When the custodian opts into
+            // charging interest, both fields become required as a pair.
+            'interest_start_date' => ['nullable', 'required_with:late_rate_percent', 'date', 'after_or_equal:end_date'],
+            'late_rate_percent' => ['nullable', 'required_with:interest_start_date', 'numeric', 'min:0', 'max:100'],
         ];
     }
 
@@ -71,10 +72,10 @@ class CreatePaymentBatchRequest extends FormRequest
             'end_date.required' => 'The end date is required.',
             'end_date.date' => 'The end date must be a valid date.',
             'end_date.after_or_equal' => 'The end date must not be before the start date.',
-            'interest_start_date.required' => 'The interest start date is required.',
+            'interest_start_date.required_with' => 'The interest start date is required when a late interest rate is set.',
             'interest_start_date.date' => 'The interest start date must be a valid date.',
             'interest_start_date.after_or_equal' => 'The interest start date must not be before the cutoff date.',
-            'late_rate_percent.required' => 'The late interest rate is required.',
+            'late_rate_percent.required_with' => 'The late interest rate is required when an interest start date is set.',
             'late_rate_percent.numeric' => 'The late interest rate must be a valid number.',
             'late_rate_percent.min' => 'The late interest rate cannot be negative.',
             'late_rate_percent.max' => 'The late interest rate cannot exceed 100%.',
