@@ -302,7 +302,7 @@ class AppServiceProvider extends ServiceProvider
                 'client_added',
                 'New Client Registered',
                 "{$client->f_name} {$client->l_name} has been registered as a new client.",
-                '/clients'
+                '/clients/'.$client->id
             );
         });
 
@@ -312,7 +312,7 @@ class AppServiceProvider extends ServiceProvider
                 'case_filed',
                 'New Funeral Case Filed',
                 "Funeral case {$funeralCase->case_number} has been filed.",
-                '/cases'
+                '/cases/'.$funeralCase->id
             );
         });
 
@@ -323,7 +323,7 @@ class AppServiceProvider extends ServiceProvider
                     'case_status_updated',
                     'Funeral Case Status Updated',
                     "Case {$funeralCase->case_number} is now marked as {$funeralCase->status}.",
-                    '/cases'
+                    '/cases/'.$funeralCase->id
                 );
             }
         });
