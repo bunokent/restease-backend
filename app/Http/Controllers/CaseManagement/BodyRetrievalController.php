@@ -616,7 +616,8 @@ class BodyRetrievalController extends ApiController
                         ->store('death_certificates', 'local');
                 }
 
-                $received = (bool) ($data['death_certificate_received'] ?? false);
+                $received = $certificatePath !== null
+                    || (bool) ($data['death_certificate_received'] ?? false);
 
                 $record = BodyRetrievalRecord::create([
                     'deceased_profile_id' => $profile->id,
