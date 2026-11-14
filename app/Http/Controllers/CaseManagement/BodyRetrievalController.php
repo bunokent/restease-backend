@@ -78,7 +78,12 @@ class BodyRetrievalController extends ApiController
      * Retrieval records that are still free to file a funeral case from.
      *
      * A retrieval record backs at most one case, so the records already
-     * used by a case are left out of this list.
+     * used by a case are left out of this list. The check is made against
+     * the deceased profile's `client_id` rather than only the case link:
+     * once a profile belongs to a client its package has already been used
+     * to file a case, and older cases may not carry
+     * `funeral_cases.body_retrieval_record_id` yet. Offering such a record
+     * again would reuse a client package that is already taken.
      */
     public function available(Request $request): JsonResponse
     {
@@ -88,7 +93,9 @@ class BodyRetrievalController extends ApiController
             $query = BodyRetrievalRecord::with([
                 'deceasedProfile',
                 'driver',
-            ])->whereDoesntHave('funeralCase');
+            ])
+                ->whereHas('deceasedProfile', fn ($profile) => $profile->whereNull('client_id'))
+                ->whereDoesntHave('funeralCase');
 
             if ($search !== '') {
                 $term = strtolower($search).'%';
