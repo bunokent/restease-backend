@@ -278,21 +278,6 @@ class CashDisbursementRequestController extends CashRequestController
     }
 
     /**
-     * Total amount actually disbursed across all completed disbursement requests.
-     * Used by the admin dashboard financial distribution chart.
-     */
-    public function totalDisbursed(): JsonResponse
-    {
-        $total = CashDisbursementRequest::where('status', 'completed')
-            ->sum('actual_disbursed_amount');
-
-        return $this->ok(
-            'Total disbursed amount fetched successfully.',
-            ['total_amount' => (float) $total]
-        );
-    }
-
-    /**
      * Owner or admin: download the generated cash disbursement form as PDF.
      */
     public function downloadForm(string $id): Response

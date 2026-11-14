@@ -189,7 +189,6 @@ class PayrollController extends ApiController
             'total' => PayrollPeriod::count(),
             'open' => PayrollPeriod::where('status', PayrollPeriodStatus::Open->value)->count(),
             'closed' => PayrollPeriod::where('status', PayrollPeriodStatus::Closed->value)->count(),
-            'total_amount' => (float) Payslip::sum('net_amount'),
         ];
 
         return $this->ok('Payroll periods fetched successfully.', [
