@@ -104,7 +104,10 @@ class FuneralCaseController extends ApiController
 
             $query->orderByDesc('created_at');
 
-            $cases = $query->paginate(10);
+            // Honor ?per_page so analytics (e.g. case volume trend) can fetch
+            // every case instead of being capped at the default page size.
+            $perPage = (int) $request->query('per_page', 10);
+            $cases = $query->paginate($perPage > 100 ? 100 : $perPage);
 
             $activeRole = Auth::user()->employee->user->active_role;
             $role = $activeRole == RoleName::Admin->value ? 'admin' : 'frontdesk';

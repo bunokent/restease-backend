@@ -74,7 +74,10 @@ class PurchaseOrderController extends ApiController
 
         $this->applyYearMonthFilter($query, $request, 'created_at');
 
-        $purchaseOrders = $query->paginate(5);
+        // Honor ?per_page so analytics (e.g. financial distribution) can fetch
+        // every PO instead of being capped at the default page size.
+        $perPage = (int) $request->query('per_page', 5);
+        $purchaseOrders = $query->paginate(max(1, min($perPage, 100)));
 
         $activeRole = Auth::user()->employee->user->active_role;
         $role = $activeRole == RoleName::PropertyCustodian->value ? 'pc' : 'admin';
