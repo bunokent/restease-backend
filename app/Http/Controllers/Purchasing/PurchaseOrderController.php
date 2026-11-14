@@ -148,9 +148,17 @@ class PurchaseOrderController extends ApiController
             ->latest()
             ->paginate(8, ['*'], 'page', $page);
 
+        // Everything already committed to pay for this order — every request
+        // that is not rejected or cancelled. Once this covers the order total
+        // there is nothing left to fund, so the fallback request is hidden.
+        $disbursedTotal = (float) $purchaseOrder->cashDisbursements()
+            ->whereNotIn('status', ['rejected', 'cancelled'])
+            ->sum('requested_amount');
+
         return $this->ok('Purchase order fetched successfully', [
             ...$purchaseOrder->toArray(),
             'cash_disbursements' => [...$disbursements->toArray()],
+            'disbursed_total' => round($disbursedTotal, 2),
         ]);
     }
 

@@ -119,7 +119,13 @@ class DeliveryController extends ApiController
 
         $po = PurchaseOrder::with([
             'purchaseItems' => function ($query) {
-                $query->whereIn('status', ['pending', 'partially_delivered', 'approved']);
+                $query->whereIn('status', ['pending', 'partially_delivered', 'approved'])
+                    // Lines closed short no longer expect stock, so they must not
+                    // be offered when recording a delivery.
+                    ->where(function ($query) {
+                        $query->whereNull('fulfillment_status')
+                            ->orWhere('fulfillment_status', '!=', 'cancelled_remaining');
+                    });
             },
             'purchaseItems.itemDetail',
             'purchaseItems.itemDetail.item',
@@ -186,6 +192,16 @@ class DeliveryController extends ApiController
                         throw new CustomValidationException(
                             "delivery_items.{$index}.purchase_item_id",
                             'The selected item does not belong to this purchase order.'
+                        );
+                    }
+
+                    // A line closed short (cancelled_remaining) is settled — the
+                    // shortfall returned to the request pool — so it can never
+                    // receive another delivery.
+                    if ($purchaseItem->fulfillment_status === 'cancelled_remaining') {
+                        throw new CustomValidationException(
+                            "delivery_items.{$index}.purchase_item_id",
+                            'This item was closed short and can no longer receive a delivery.'
                         );
                     }
 
