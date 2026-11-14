@@ -79,7 +79,6 @@ Route::middleware('auth:sanctum')->prefix('cash-disbursement-request')->group(fu
         Route::patch('/{id}/reject', [CashDisbursementRequestController::class, 'reject']);
         Route::patch('/{id}/return', [CashDisbursementRequestController::class, 'returnForCorrection']);
         Route::patch('/{id}/disburse', [CashDisbursementRequestController::class, 'release']);
-        Route::get('/stats/total-disbursed', [CashDisbursementRequestController::class, 'totalDisbursed']);
     });
 });
 
