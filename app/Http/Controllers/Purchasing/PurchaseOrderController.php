@@ -12,6 +12,7 @@ use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Http\Controllers\Concerns\FiltersByYearMonth;
 use App\Http\Requests\Purchasing\ApprovePORequest;
+use App\Http\Requests\Purchasing\CancelPORequest;
 use App\Http\Requests\Purchasing\CancelRemainingRequest;
 use App\Http\Requests\Purchasing\CreatePurchaseOrderDisbursementRequest;
 use App\Http\Requests\Purchasing\DeclinePORequest;
@@ -818,10 +819,13 @@ class PurchaseOrderController extends ApiController
      * Every line is closed short (nothing was received), so all connected
      * request items return to the request pool (their full requested quantity
      * becomes orderable again) and their requestors are notified. Admins are
-     * alerted that the order was cancelled.
+     * alerted that the order was cancelled. The custodian's reason is stored on
+     * the order (`cancel_reason`) and shown in its details.
      */
-    public function cancel(string $id): JsonResponse
+    public function cancel(string $id, CancelPORequest $request): JsonResponse
     {
+        $data = $request->validated();
+
         if (! Str::isUuid($id)) {
             return $this->badRequest('Invalid Purchase order ID');
         }
@@ -847,7 +851,7 @@ class PurchaseOrderController extends ApiController
         $notification = app(PurchaseRequestNotification::class);
 
         try {
-            DB::transaction(function () use ($purchaseOrder, $notification) {
+            DB::transaction(function () use ($purchaseOrder, $notification, $data) {
                 $updateRequestStatus = app(UpdateRequestStatus::class);
                 $affectedRequestIds = collect();
 
@@ -877,7 +881,10 @@ class PurchaseOrderController extends ApiController
                 }
 
                 // Flipping the status also fires the admin cancellation notice.
-                $purchaseOrder->update(['status' => 'cancelled']);
+                $purchaseOrder->update([
+                    'status' => 'cancelled',
+                    'cancel_reason' => $data['cancel_reason'],
+                ]);
 
                 // The order no longer needs its cash - reject any still-pending
                 // disbursement raised to pay for it.

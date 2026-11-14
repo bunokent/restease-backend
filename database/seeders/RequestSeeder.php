@@ -19,20 +19,16 @@ class RequestSeeder extends Seeder
     /** How many requests to raise for each manufacturing role. */
     private const REQUESTS_PER_MANUFACTURING_ROLE = 3;
 
-    /** How many general requests to raise for the remaining roles. */
-    private const GENERAL_REQUESTS = 6;
-
     /** No seeded request may need its items before this date. */
     private const NEEDED_AT_FLOOR = '2026-11-21';
 
     /**
      * Run the database seeds.
      *
-     * The manufacturing roles (carpenter, painter, designer) request the items
-     * they actually work with — carpentry materials, painting supplies and
-     * upholstery/finishing materials respectively — while the remaining roles
-     * raise a handful of general requests. Every request's `needed_at` lands
-     * after November 20, 2026.
+     * Only the manufacturing roles (carpenter, painter, designer) raise
+     * requests, using the items they actually work with — carpentry materials,
+     * painting supplies and upholstery/finishing materials respectively. Every
+     * request's `needed_at` lands after November 20, 2026.
      *
      * @throws Throwable
      */
@@ -98,29 +94,6 @@ class RequestSeeder extends Seeder
                         employee: $roleEmployees->random(),
                         role: $role,
                         pool: $pool,
-                        neededFloor: $neededFloor,
-                        sequence: $sequence++,
-                    );
-                }
-            }
-
-            // 2. A handful of general requests for the other roles.
-            $otherEmployees = $employees->reject(
-                fn (Employee $employee) => in_array(
-                    $employee->user->active_role ?? null,
-                    array_keys($roleItemNames),
-                    true
-                )
-            );
-
-            if ($otherEmployees->isNotEmpty()) {
-                for ($i = 0; $i < self::GENERAL_REQUESTS; $i++) {
-                    $employee = $otherEmployees->random();
-
-                    $this->createRequest(
-                        employee: $employee,
-                        role: $employee->user->active_role ?? RoleName::Admin->value,
-                        pool: $itemDetails,
                         neededFloor: $neededFloor,
                         sequence: $sequence++,
                     );

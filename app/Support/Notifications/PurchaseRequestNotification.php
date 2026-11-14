@@ -133,8 +133,7 @@ class PurchaseRequestNotification
             $type = 'request_item_short';
             $title = 'Request Item Supplied Short';
             $message = "{$label} in request {$request->request_number} was supplied short: "
-                ."{$receivedText} of {$requestedText} received ({$shortText} short). "
-                .'You can file a new request for the remaining quantity.';
+                ."{$receivedText} of {$requestedText} received ({$shortText} short). ";
         } else {
             $type = 'request_item_fulfilled';
             $title = 'Request Item Fulfilled';

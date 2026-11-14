@@ -28,6 +28,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'completed_at',
     'remarks',
     'declined_reason',
+    'cancel_reason',
     'needed_at',
     'created_at',
 ])]
