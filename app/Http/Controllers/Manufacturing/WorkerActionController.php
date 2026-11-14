@@ -102,9 +102,6 @@ class WorkerActionController extends ApiController
 
         $casketRequest->load(['casket', 'manufacturedCasket']);
 
-        $casketName = $this->getCasketName($casketRequest->casket);
-        $this->notifyAdmins('Carpenter accepted a job', "{$employee->f_name} {$employee->l_name} accepted {$mc->serial_num} ({$casketName}).", '/admin/manufacturing/job-orders');
-
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
 
         return (new JobOrderResource($casketRequest))->response();
@@ -315,7 +312,7 @@ class WorkerActionController extends ApiController
             $this->notifyUser($this->userFromEmployee($worker), 'job_completed', 'Casket fully completed', "{$mc->serial_num} ({$casketName}) has been fully designed and marked done.", "/{$role}/history");
         }
 
-        $this->notifyAdmins('Job order fully completed', "{$mc->serial_num} ({$casketName}) has completed the entire pipeline.", '/admin/manufacturing/job-orders');
+        $this->notifyAdmins('Job order fully completed', "The requested casket \"{$casketName}\" ({$mc->serial_num}) has completed.", '/admin/manufacturing/job-orders');
         $casketRequest->load(['manufacturedCasket.carpenter', 'manufacturedCasket.painter', 'manufacturedCasket.designer']);
 
         return (new JobOrderResource($casketRequest))->response();
