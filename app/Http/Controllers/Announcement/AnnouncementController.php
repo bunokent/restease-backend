@@ -232,6 +232,7 @@ class AnnouncementController extends ApiController
             $roleIds = $user?->roles?->pluck('id') ?? collect();
 
             $announcements = Announcement::query()
+                ->with('roles')
                 ->where('status', 'active')
                 ->where('publish_date', '<=', $now)
                 ->where('expiry_date', '>=', $now)

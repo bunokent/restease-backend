@@ -22,7 +22,9 @@ use App\Support\Notifications\CashDisbursementNotification;
 use App\Support\Notifications\PurchaseOrderNotification;
 use App\Support\Notifications\PurchaseRequestNotification;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
+use Throwable;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -210,36 +212,87 @@ class AppServiceProvider extends ServiceProvider
         // 7. ANNOUNCEMENTS (Notify everyone or specific roles)
         // ================================================================
 
-        $sendAnnouncementNotifications = function ($announcement) {
-            // Only send if the announcement is active
+        // Where each role reads announcements. A role-targeted announcement must
+        // link its recipients to a page their role can actually open — not the
+        // public /announcements page, which is meant for global announcements.
+        $announcementLinks = [
+            'admin' => '/admin/announcements',
+            'hr_personnel' => '/hr/announcements',
+            'frontdesk' => '/frontdesk/announcements',
+            'property_custodian' => '/pc/announcements',
+            'carpenter' => '/carpenter/announcement',
+            'painter' => '/painter/announcement',
+            'designer' => '/designer/announcement',
+            'driver' => '/driver/announcement',
+            'rider' => '/rider/announcement',
+        ];
+
+        $sendAnnouncementNotifications = function ($announcement) use ($announcementLinks) {
+            // Only active announcements are announced.
             if ($announcement->status !== 'active') {
                 return;
             }
 
-            $query = User::query();
+            $targetRoles = $announcement->roles
+                ->pluck('name')
+                ->map(fn ($name) => strtolower($name))
+                ->all();
 
-            // If not global, filter by selected roles
+            // A role-targeted announcement with no roles reaches nobody.
+            if (! $announcement->is_global && empty($targetRoles)) {
+                return;
+            }
+
+            $query = User::with('roles');
+
+            // Global → everyone; otherwise only users who have a targeted role.
             if (! $announcement->is_global) {
-                $roleIds = $announcement->roles->pluck('id');
-                $query->whereHas('roles', function ($q) use ($roleIds) {
-                    $q->whereIn('roles.id', $roleIds);
+                $query->whereHas('roles', function ($roles) use ($targetRoles) {
+                    $roles->whereIn('roles.name', $targetRoles);
                 });
             }
 
-            // Eager load roles to check them directly and prevent N+1 queries
-            $users = $query->with('roles')->get();
+            foreach ($query->get() as $user) {
+                $userRoles = $user->roles
+                    ->pluck('name')
+                    ->map(fn ($name) => strtolower($name))
+                    ->all();
 
-            foreach ($users as $user) {
-                // 🚨 FIX: Added Frontdesk check to route correctly
-                $isHr = $user->roles->contains('name', 'hr_personnel') ||
-                        $user->roles->contains('name', 'hr') ||
-                        strtolower($user->active_role ?? '') === 'hr_personnel';
+                // The user's roles that can actually see this announcement.
+                $visibleRoles = $announcement->is_global
+                    ? $userRoles
+                    : array_values(array_intersect($userRoles, $targetRoles));
 
-                $isFrontdesk = $user->roles->contains('name', 'frontdesk') ||
-                               strtolower($user->active_role ?? '') === 'frontdesk';
+                if (empty($visibleRoles)) {
+                    continue;
+                }
 
-                // Determine the correct link based on the user's role
-                $link = $isHr ? '/hr/announcements' : ($isFrontdesk ? '/frontdesk/announcements' : '/announcements');
+                // Prefer the role the user is signed in as: RoleGuard only lets
+                // them open the page for their active_role. If the active role
+                // cannot see this announcement (multi-role user signed in as a
+                // different role) link the public page instead of a page their
+                // active role would be blocked from.
+                $activeRole = strtolower($user->active_role ?? '');
+                $link = null;
+
+                if ($activeRole !== '' && in_array($activeRole, $visibleRoles, true)) {
+                    $link = $announcementLinks[$activeRole] ?? null;
+                }
+
+                // No active role chosen yet: any visible role with a page works.
+                if ($link === null && $activeRole === '') {
+                    foreach ($visibleRoles as $roleName) {
+                        if (isset($announcementLinks[$roleName])) {
+                            $link = $announcementLinks[$roleName];
+                            break;
+                        }
+                    }
+                }
+
+                // Roles without a dedicated page (e.g. embalmer, client) fall
+                // back to the public page, which still shows signed-in users'
+                // role-targeted announcements.
+                $link ??= '/announcements';
 
                 Notification::create([
                     'user_id' => $user->id,
@@ -252,18 +305,44 @@ class AppServiceProvider extends ServiceProvider
             }
         };
 
-        // Trigger when a new announcement is created
-        Announcement::created(function ($announcement) use ($sendAnnouncementNotifications) {
-            $announcement->load('roles');
-            $sendAnnouncementNotifications($announcement);
+        // New announcement. Role assignments are attached by the caller *after*
+        // Announcement::create() returns, so defer until the surrounding
+        // transaction commits and then reload to pick the roles up.
+        Announcement::created(function (Announcement $announcement) use ($sendAnnouncementNotifications) {
+            $announcementId = $announcement->getKey();
+
+            DB::afterCommit(function () use ($announcementId, $sendAnnouncementNotifications) {
+                try {
+                    $fresh = Announcement::with('roles')->find($announcementId);
+
+                    if ($fresh) {
+                        $sendAnnouncementNotifications($fresh);
+                    }
+                } catch (Throwable $error) {
+                    report($error);
+                }
+            });
         });
 
-        // Trigger when an announcement is updated (e.g. Draft -> Active)
-        Announcement::updated(function ($announcement) use ($sendAnnouncementNotifications) {
-            if ($announcement->wasChanged('status') && $announcement->status === 'active') {
-                $announcement->load('roles');
-                $sendAnnouncementNotifications($announcement);
+        // Draft → Active. By the time this fires the roles already exist.
+        Announcement::updated(function (Announcement $announcement) use ($sendAnnouncementNotifications) {
+            if (! $announcement->wasChanged('status') || $announcement->status !== 'active') {
+                return;
             }
+
+            $announcementId = $announcement->getKey();
+
+            DB::afterCommit(function () use ($announcementId, $sendAnnouncementNotifications) {
+                try {
+                    $fresh = Announcement::with('roles')->find($announcementId);
+
+                    if ($fresh) {
+                        $sendAnnouncementNotifications($fresh);
+                    }
+                } catch (Throwable $error) {
+                    report($error);
+                }
+            });
         });
 
         // ================================================================
