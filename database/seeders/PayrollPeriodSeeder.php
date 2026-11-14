@@ -22,8 +22,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Seeds two fully settled weekly payroll periods — October 4–10 and
- * October 11–17 — together with the work they pay for:
+ * Seeds two fully settled weekly payroll periods — October 18–24 and
+ * October 25–31 — together with the work they pay for:
  *
  *  - body retrievals for the driver, and
  *  - manufactured caskets for the carpenter, painter and designer,
@@ -31,6 +31,10 @@ use Illuminate\Support\Str;
  * plus each period's released cash disbursement and an outstanding cash advance
  * per task-based worker. The advance is capped so it can never exceed a week's
  * net pay.
+ *
+ * Once both weeks are settled, one more advance is left outstanding for the
+ * current week (November 1–7) so the cash-advance module has a live, payable
+ * deduction while the November tasks (seeded elsewhere) wait to be priced.
  *
  * The payslips, deductions and disbursement are produced through the real
  * {@see PayrollController} so the seeded data matches the app's own pricing
@@ -40,12 +44,29 @@ class PayrollPeriodSeeder extends Seeder
 {
     /** The two weekly periods, inclusive. */
     private const PERIODS = [
-        ['2026-10-04', '2026-10-10'],
-        ['2026-10-11', '2026-10-17'],
+        ['2026-10-18', '2026-10-24'],
+        ['2026-10-25', '2026-10-31'],
     ];
 
     /** Hard ceiling for a seeded cash advance. */
     private const ADVANCE_CAP = 500.0;
+
+    /**
+     * The outstanding advance left for the current week, per task-based role.
+     * Every amount sits far below a week's gross pay for its role, so settling
+     * it can never pull the net pay down to zero.
+     */
+    private const ONGOING_ADVANCES = [
+        'driver' => 300.0,
+        'carpenter' => 500.0,
+        'painter' => 400.0,
+        'designer' => 450.0,
+    ];
+
+    /** The week the outstanding advance is released for (inclusive). */
+    private const ONGOING_ADVANCE_START = '2026-11-01';
+
+    private const ONGOING_ADVANCE_END = '2026-11-07';
 
     /** Marks the body retrievals this seeder creates. */
     private const TASK_NOTE = 'Seeded payroll body retrieval.';
@@ -80,6 +101,11 @@ class PayrollPeriodSeeder extends Seeder
                     $hr,
                 );
             }
+
+            // Leave one advance outstanding for the current week. Both settled
+            // weeks above pay theirs off, so this is what keeps the "ongoing"
+            // cash advance tab populated.
+            $this->seedOngoingAdvances($employees, $hr);
         } finally {
             if ($previousUser !== null) {
                 Auth::setUser($previousUser);
@@ -275,6 +301,57 @@ class PayrollPeriodSeeder extends Seeder
                 'completed_at' => $at,
                 'completed_by' => $hr->employee?->id,
                 'remarks' => 'Seeded cash advance for the '.$period->start_date.' payroll period.',
+            ]);
+        }
+    }
+
+    /**
+     * Leave one advance outstanding per task-based worker for the current week
+     * (November 1–7). Each is released, marked ongoing and never deducted here,
+     * so it shows as a live, payable advance the next payroll run settles. The
+     * amount is far below the role's weekly gross, so the deduction leaves the
+     * net pay above zero.
+     *
+     * @param  array<string, Employee>  $employees
+     */
+    private function seedOngoingAdvances(array $employees, User $hr): void
+    {
+        $releasedAt = Carbon::parse(self::ONGOING_ADVANCE_START);
+        $payableBy = Carbon::parse(self::ONGOING_ADVANCE_END);
+
+        foreach (self::ONGOING_ADVANCES as $role => $amount) {
+            $employee = $employees[$role] ?? null;
+
+            if ($employee === null) {
+                continue;
+            }
+
+            // A worker still carrying an earlier advance keeps that one.
+            $hasOngoing = CashAdvanceRequest::where('employee_id', $employee->id)
+                ->where('payment_status', 'ongoing')
+                ->exists();
+
+            if ($hasOngoing) {
+                continue;
+            }
+
+            CashAdvanceRequest::create([
+                'advance_number' => $this->nextAdvanceNumber(),
+                'employee_id' => $employee->id,
+                'advance_amount' => $amount,
+                'required_date' => $payableBy->toDateString(),
+                'status' => 'completed',
+                // Outstanding, so the next payroll run draws it down.
+                'payment_status' => 'ongoing',
+                'reviewed_by' => $hr->employee?->id,
+                'reviewed_at' => $releasedAt,
+                'actual_released_amount' => $amount,
+                'released_at' => $releasedAt->toDateString(),
+                'form_generated_at' => $releasedAt,
+                'form_generated_by' => $hr->employee?->id,
+                'completed_at' => $releasedAt,
+                'completed_by' => $hr->employee?->id,
+                'remarks' => 'Seeded ongoing cash advance payable on the Nov 1 – 7, 2026 payroll week.',
             ]);
         }
     }

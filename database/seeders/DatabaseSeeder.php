@@ -40,8 +40,9 @@ class DatabaseSeeder extends Seeder
         $this->call(IntermentAssignmentSeeder::class);
         // Runs after PayRateSeeder so the task-based roles can be priced.
         $this->call(PayRateSeeder::class);
-        // Two fully settled weekly payroll periods (Oct 4–10, Oct 11–17) with
-        // their tasks, cash disbursements and cash advances.
+        // Two fully settled weekly payroll periods (Oct 18–24, Oct 25–31) with
+        // their tasks, cash disbursements and cash advances, plus an outstanding
+        // advance for the current week (Nov 1–7).
         $this->call(PayrollPeriodSeeder::class);
     }
 }
