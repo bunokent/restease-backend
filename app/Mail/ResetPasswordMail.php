@@ -21,7 +21,7 @@ class ResetPasswordMail extends Mailable
         public Carbon $resetTime,
         public string $f_name,
         public string $loginUrl,
-    ){}
+    ) {}
 
     /**
      * Get the message envelope.
