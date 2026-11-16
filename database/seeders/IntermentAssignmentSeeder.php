@@ -131,6 +131,10 @@ class IntermentAssignmentSeeder extends Seeder
                     'status' => $index < ($totalDays + 1 - self::ACTIVE_ASSIGNMENTS) ? 'completed' : 'ongoing',
                 ]);
 
+                // Filing the case consumes the package, mirroring approval in
+                // FuneralCaseController.
+                $package->update(['status' => 'used']);
+
                 $isActive = $index >= ($totalDays + 1 - self::ACTIVE_ASSIGNMENTS);
                 $vehicle = $vehicles->isNotEmpty() ? $vehicles[$index % $vehicles->count()] : null;
 
