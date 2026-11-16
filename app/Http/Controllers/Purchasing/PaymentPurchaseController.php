@@ -159,7 +159,7 @@ class PaymentPurchaseController extends ApiController
 
         $itemIds = $purchaseOrder->purchaseItems->pluck('id');
 
-        // Latest inbound delivery — the payment date may not fall after it.
+        // Latest inbound delivery — the payment date may not fall before it.
         $latestDelivery = $purchaseOrder->deliveries()
             ->where('type', 'inbound')
             ->max('delivered_at');
@@ -210,7 +210,7 @@ class PaymentPurchaseController extends ApiController
                 'shipping_charge' => (float) $purchaseOrder->shipping_charge,
                 'remaining_balance' => (float) $purchaseOrder->remaining_balance,
                 'available_balance' => $this->availableDisbursedBalance($purchaseOrder),
-                // The payment date may not be later than the delivery date.
+                // The payment date may not be earlier than the delivery date.
                 'delivery_date' => $deliveryDate,
                 'supplier' => $purchaseOrder->supplier ? [
                     'id' => $purchaseOrder->supplier->id,
