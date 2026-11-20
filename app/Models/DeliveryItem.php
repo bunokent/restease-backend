@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\WarrantyUnit;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -15,6 +17,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'purchase_item_id',
     'quantity',
     'quantity_returned',
+    'warranty',
+    'warranty_unit',
 ])]
 #[WithoutTimestamps]
 class DeliveryItem extends Model
@@ -47,5 +51,50 @@ class DeliveryItem extends Model
             'delivery_item_id',
             'return_item_id',
         );
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'quantity' => 'float',
+            'quantity_returned' => 'float',
+            'warranty' => 'integer',
+        ];
+    }
+
+    /**
+     * The moment the warranty on this line expires, counted from the
+     * delivery's `delivered_at`. Null when no warranty was recorded.
+     */
+    public function warrantyExpiresAt(): ?Carbon
+    {
+        $unit = WarrantyUnit::tryFrom((string) $this->warranty_unit);
+
+        if ($this->warranty === null || $unit === null) {
+            return null;
+        }
+
+        $deliveredAt = $this->delivery?->delivered_at;
+
+        if ($deliveredAt === null) {
+            return null;
+        }
+
+        return $unit->addTo(Carbon::parse($deliveredAt), (int) $this->warranty);
+    }
+
+    /**
+     * Whether this line can still be returned — a line without a warranty
+     * never expires; one with a warranty is covered until its expiry date.
+     */
+    public function isUnderWarranty(?Carbon $now = null): bool
+    {
+        $expiresAt = $this->warrantyExpiresAt();
+
+        if ($expiresAt === null) {
+            return true;
+        }
+
+        return $expiresAt->gte($now ?? now());
     }
 }

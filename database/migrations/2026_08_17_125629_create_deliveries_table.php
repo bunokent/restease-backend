@@ -33,6 +33,10 @@ return new class extends Migration
 
             $table->decimal('quantity');
             $table->decimal('quantity_returned')->default(0);
+            // Warranty period granted for this delivered line, counted from
+            // the delivery's `delivered_at` (days/weeks/months/years).
+            $table->unsignedInteger('warranty')->nullable();
+            $table->string('warranty_unit')->nullable();
         });
 
         Schema::create('return_slips', function (Blueprint $table) {

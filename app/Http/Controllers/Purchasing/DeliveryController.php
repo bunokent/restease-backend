@@ -231,6 +231,8 @@ class DeliveryController extends ApiController
                         'purchase_item_id' => $purchaseItem->id,
                         'quantity' => $received,
                         'quantity_returned' => 0,
+                        'warranty' => $item['warranty'],
+                        'warranty_unit' => $item['warranty_unit'],
                     ]);
 
                     if ($isInbound) {
@@ -763,6 +765,8 @@ class DeliveryController extends ApiController
                         'return_item' => $returnItem,
                         'purchase_item_id' => (int) $returnItem->deliveryItem->purchase_item_id,
                         'quantity' => $quantity,
+                        'warranty' => $line['warranty'],
+                        'warranty_unit' => $line['warranty_unit'],
                     ];
 
                     $claimed[$returnItem->id] = ($claimed[$returnItem->id] ?? 0.0) + $quantity;
@@ -924,6 +928,8 @@ class DeliveryController extends ApiController
                 'purchase_item_id' => (int) $returnItem->deliveryItem->purchase_item_id,
                 'quantity' => $quantity,
                 'quantity_returned' => 0,
+                'warranty' => $line['warranty'],
+                'warranty_unit' => $line['warranty_unit'],
             ]);
 
             $deliveryItem->replacementReturns()->attach($returnItem->id);
@@ -979,7 +985,7 @@ class DeliveryController extends ApiController
      * quantities are diffed against what is already stored so stock only
      * moves by the delta, and the return items stay linked to the delivery.
      *
-     * @param  array<int, array{return_item: ReturnItem, purchase_item_id: int, quantity: float}>  $lines
+     * @param  array<int, array{return_item: ReturnItem, purchase_item_id: int, quantity: float, warranty: mixed, warranty_unit: mixed}>  $lines
      */
     private function syncReturnDeliveryLines(
         Delivery $delivery,
@@ -1020,6 +1026,8 @@ class DeliveryController extends ApiController
                 'purchase_item_id' => $line['purchase_item_id'],
                 'quantity' => $line['quantity'],
                 'quantity_returned' => 0,
+                'warranty' => $line['warranty'],
+                'warranty_unit' => $line['warranty_unit'],
             ]);
 
             $deliveryItem->replacementReturns()->attach($returnItem->id);

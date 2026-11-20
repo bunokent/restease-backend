@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Purchasing;
 
+use App\Enums\WarrantyUnit;
 use App\Models\Delivery;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -65,6 +66,8 @@ class UpdateReturnDeliveryRequest extends FormRequest
                 ),
             ],
             'delivery_items.*.quantity' => ['required', 'numeric', 'min:1'],
+            'delivery_items.*.warranty' => ['required', 'numeric', 'min:1'],
+            'delivery_items.*.warranty_unit' => ['required', Rule::in(WarrantyUnit::values())],
         ];
     }
 
