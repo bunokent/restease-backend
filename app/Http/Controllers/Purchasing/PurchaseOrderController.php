@@ -112,6 +112,9 @@ class PurchaseOrderController extends ApiController
             'preparedBy',
             'approvedBy',
             'declinedBy',
+            // The details page lists only real inbound deliveries — replacement
+            // deliveries (return_origin_id set) belong to their return slip.
+            'deliveries' => fn ($query) => $query->whereNull('return_origin_id'),
             'deliveries.rider',
             'paymentPurchases' => fn ($query) => $query->orderByDesc('paid_at'),
             'paymentPurchases.recordedBy',
