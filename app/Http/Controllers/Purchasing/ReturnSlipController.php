@@ -108,6 +108,11 @@ class ReturnSlipController extends ApiController
                     ->lockForUpdate()
                     ->findOrFail($data['delivery_id']);
 
+                // Let each line compute its warranty expiry without lazy-loading.
+                $delivery->deliveryItems->each(
+                    fn (DeliveryItem $item) => $item->setRelation('delivery', $delivery)
+                );
+
                 // ── Validate against the materialized quantity_returned ──
                 foreach ($data['return_items'] as $index => $item) {
                     $deliveryItem = $delivery->deliveryItems
@@ -117,6 +122,13 @@ class ReturnSlipController extends ApiController
                         throw new CustomValidationException(
                             "return_items.{$index}.delivery_item_id",
                             'The item does not belong to this delivery.'
+                        );
+                    }
+
+                    if (! $deliveryItem->isUnderWarranty()) {
+                        throw new CustomValidationException(
+                            "return_items.{$index}.delivery_item_id",
+                            'The warranty on this item has expired and it can no longer be returned.'
                         );
                     }
 
@@ -548,15 +560,27 @@ class ReturnSlipController extends ApiController
             return $this->notFound('Delivery not found.');
         }
 
+        // Let each line compute its warranty expiry without lazy-loading.
+        $delivery->deliveryItems->each(
+            fn (DeliveryItem $item) => $item->setRelation('delivery', $delivery)
+        );
+
         // Drop anything that's already been fully returned.
         // `quantity_returned` is a real column, so the frontend can compute
         // the remaining quantity itself — no attribute stamping needed.
+        // Items whose warranty has already expired can no longer be returned,
+        // so they are hidden from the create form as well.
         $delivery->setRelation(
             'deliveryItems',
             $delivery->deliveryItems
                 ->filter(fn (DeliveryItem $item) => (float) $item->quantity - (float) $item->quantity_returned > 0
+                    && $item->isUnderWarranty()
                 )
                 ->values()
+                ->each(function (DeliveryItem $item) {
+                    // Expose the computed expiry so the form can show it.
+                    $item->setAttribute('warranty_expires_at', $item->warrantyExpiresAt());
+                })
         );
 
         return $this->ok('Return slip create data fetched successfully.', $delivery);

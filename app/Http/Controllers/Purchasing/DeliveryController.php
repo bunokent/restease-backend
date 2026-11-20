@@ -231,6 +231,8 @@ class DeliveryController extends ApiController
                         'purchase_item_id' => $purchaseItem->id,
                         'quantity' => $received,
                         'quantity_returned' => 0,
+                        'warranty' => $item['warranty'],
+                        'warranty_unit' => $item['warranty_unit'],
                     ]);
 
                     if ($isInbound) {
