@@ -175,13 +175,14 @@ class IntermentAssignmentController extends ApiController
         try {
             $vehicles = Vehicle::available()
                 ->orderBy('name')
-                ->get(['id', 'name', 'type', 'plate_number'])
+                ->get(['id', 'name', 'type', 'plate_number', 'color'])
                 ->map(function ($vehicle) {
                     return [
                         'id' => $vehicle->id,
                         'name' => $vehicle->name,
                         'type' => $vehicle->type,
                         'plate_number' => $vehicle->plate_number,
+                        'color' => $vehicle->color,
                     ];
                 });
 
