@@ -305,9 +305,9 @@ class FuneralCaseController extends ApiController
                 });
             }
 
-            // Postgres orders ASC NULLS LAST, so dated wakes come first and
-            // unscheduled cases sink to the bottom.
-            $query->orderBy('interment_date')->orderByDesc('created_at');
+            // Unscheduled cases (no interment date) first, then upcoming
+            // interments by date. Newest-created-first breaks ties.
+            $query->orderByRaw('interment_date IS NOT NULL, interment_date ASC, created_at DESC');
 
             $cases = $query->paginate(10);
 
