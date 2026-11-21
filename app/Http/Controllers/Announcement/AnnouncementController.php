@@ -107,7 +107,7 @@ class AnnouncementController extends ApiController
             $announcements = $query
                 ->orderBy('is_pinned', 'desc')
                 ->orderBy($sortBy, $sortOrder)
-                ->paginate((int) ($request->query('limit') ?: 10));
+                ->paginate((int) ($request->query('limit') ?: 5));
 
             return $this->ok('Announcements retrieved successfully', [
                 'announcements' => AnnouncementResource::collection($announcements),
@@ -249,7 +249,7 @@ class AnnouncementController extends ApiController
                 })
                 ->orderBy('is_pinned', 'desc')
                 ->orderBy('created_at', 'desc')
-                ->paginate((int) $request->query('limit', 10));
+                ->paginate((int) $request->query('limit', 5));
 
             return $this->ok('Active announcements retrieved successfully', [
                 'announcements' => AnnouncementResource::collection($announcements),
