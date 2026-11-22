@@ -14,6 +14,7 @@ return new class extends Migration
         Schema::create('payment_invoices', function (Blueprint $table) {
             $table->id();
             $table->foreignId('client_package_detail_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('consolidated_payment_invoice_id')->nullable()->constrained()->nullOnDelete();
             $table->string('inv_number')->unique();
             $table->integer('installment_number');
             $table->decimal('amount_due', 10, 2);

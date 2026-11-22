@@ -40,6 +40,7 @@ class ClientResource extends JsonResource
                         'servicePackage.casket',
                         'clientPackageDetails.beneficiary',
                         'clientPackageDetails.paymentInvoices',
+                        'clientPackageDetails.consolidatedPaymentInvoices.paymentInvoices',
                     ]);
                 })
             ),

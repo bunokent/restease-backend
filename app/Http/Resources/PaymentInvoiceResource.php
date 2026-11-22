@@ -23,7 +23,13 @@ class PaymentInvoiceResource extends JsonResource
             'amount_paid' => number_format($this->amount_paid, 2),
             'remaining_balance' => number_format($this->amount_due - $this->amount_paid, 2),
             'status' => $this->status,
+            // Set when this monthly invoice was collected as part of a
+            // consolidated (advance-month) payment.
+            'consolidated_payment_invoice_id' => $this->consolidated_payment_invoice_id,
             'payment_method' => $this->payment_method,
+            'paid_at' => $this->paid_at
+              ? Carbon::parse($this->paid_at)->format('F j, Y h:i A')
+              : null,
             'reference_number' => $this->reference_number,
             'notes' => $this->notes,
 

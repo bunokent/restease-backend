@@ -47,4 +47,9 @@ class ClientPackageDetail extends Model
     {
         return $this->hasMany(PaymentInvoice::class);
     }
+
+    public function consolidatedPaymentInvoices(): HasMany
+    {
+        return $this->hasMany(ConsolidatedPaymentInvoice::class);
+    }
 }
