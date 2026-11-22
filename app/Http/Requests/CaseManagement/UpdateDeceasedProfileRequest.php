@@ -33,7 +33,7 @@ class UpdateDeceasedProfileRequest extends FormRequest
             'mother_maid_name' => ['nullable', 'string', 'max:255'],
             'informant_name' => ['nullable', 'string', 'max:255'],
             'relationship' => ['nullable', 'string', 'max:100'],
-            'phone_number' => ['nullable', 'string', 'max:20'],
+            'phone_number' => ['nullable', 'string', 'max:20', 'phone:PH'],
             'interment_type' => ['nullable', 'in:burial,cremation'],
         ];
     }
@@ -87,6 +87,7 @@ class UpdateDeceasedProfileRequest extends FormRequest
 
             'phone_number.string' => 'The phone number must be a valid text.',
             'phone_number.max' => 'The phone number must not exceed 20 characters.',
+            'phone_number.phone' => 'Enter a valid Philippine phone number.',
 
             'interment_type.in' => 'The interment type must be either burial or cremation.',
         ];
