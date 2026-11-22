@@ -278,7 +278,6 @@
                 <table class="row"><tr><td class="k">Employee Name</td><td class="v">{{ $employeeName }}</td></tr></table>
                 <table class="row"><tr><td class="k">Role</td><td class="v">{{ $roleName }}</td></tr></table>
                 <table class="row"><tr><td class="k">Pay Period</td><td class="v">{{ $periodRange }}</td></tr></table>
-                <table class="row"><tr><td class="k">Status</td><td class="v">{{ strtoupper($payslip->status) }}</td></tr></table>
             </div>
         </td>
         <td class="panel panel-r" style="width: 50%;">
