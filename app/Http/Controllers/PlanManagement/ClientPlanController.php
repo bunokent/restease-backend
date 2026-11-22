@@ -16,6 +16,7 @@ use App\Http\Requests\PlanRequests\TransferPackageRequest;
 use App\Http\Requests\PlanRequests\UpdateClientPackageRequest;
 use App\Http\Requests\PlanRequests\UpdateClientRequest;
 use App\Http\Resources\ClientResource;
+use App\Http\Resources\ConsolidatedPaymentInvoiceResource;
 use App\Http\Resources\PaymentInvoiceResource;
 use App\Http\Resources\ServicePackageResource;
 use App\Models\Beneficiary;
@@ -23,6 +24,7 @@ use App\Models\Casket;
 use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\ClientPackageDetail;
+use App\Models\ConsolidatedPaymentInvoice;
 use App\Models\PaymentInvoice;
 use App\Models\ReinstatementHistory;
 use App\Models\Role;
@@ -138,6 +140,7 @@ class ClientPlanController extends ApiController
                 'clientPackages.servicePackage.inclusions',
                 'clientPackages.clientPackageDetails.beneficiary',
                 'clientPackages.clientPackageDetails.paymentInvoices',
+                'clientPackages.clientPackageDetails.consolidatedPaymentInvoices.paymentInvoices',
             ])->where('user_id', $user->id)->first();
 
             if (! $client) {
@@ -163,6 +166,7 @@ class ClientPlanController extends ApiController
                 'clientPackages.servicePackage.casket',
                 'clientPackages.clientPackageDetails.beneficiary',
                 'clientPackages.clientPackageDetails.paymentInvoices',
+                'clientPackages.clientPackageDetails.consolidatedPaymentInvoices.paymentInvoices',
             ])->find($id);
 
             if (! $client) {
@@ -889,6 +893,15 @@ class ClientPlanController extends ApiController
                 $applied = $appliedResult['invoices'];
                 $amountRemaining = $appliedResult['remaining'];
 
+                // One payment that settles several monthly invoices gets a
+                // single consolidated receipt for the whole collection.
+                $consolidated = $this->createConsolidatedInvoice(
+                    $detail,
+                    $applied,
+                    $appliedResult['applied_amounts'],
+                    $data
+                );
+
                 // Overpayment handling
                 if ($amountRemaining > 0.009) {
                     $existing = $detail->notes ?? '';
@@ -926,6 +939,7 @@ class ClientPlanController extends ApiController
                     'invoices' => $applied,
                     'remaining_unapplied' => round($amountRemaining, 2),
                     'reinstatement' => $isReinstatement,
+                    'consolidated_invoice' => $consolidated,
                 ];
             });
 
@@ -933,6 +947,9 @@ class ClientPlanController extends ApiController
                 'invoices' => PaymentInvoiceResource::collection($result['invoices']),
                 'remaining_unapplied' => $result['remaining_unapplied'],
                 'reinstatement' => $result['reinstatement'] ?? false,
+                'consolidated_invoice' => $result['consolidated_invoice']
+                    ? new ConsolidatedPaymentInvoiceResource($result['consolidated_invoice'])
+                    : null,
             ]);
 
         } catch (Throwable $e) {
@@ -943,7 +960,7 @@ class ClientPlanController extends ApiController
     /**
      * Apply a payment across a detail's outstanding invoices in schedule order.
      *
-     * @return array{invoices: array<int, PaymentInvoice>, remaining: float}
+     * @return array{invoices: array<int, PaymentInvoice>, remaining: float, applied_amounts: array<int, float>}
      */
     private function applyPaymentToInvoices(
         ClientPackageDetail $detail,
@@ -958,6 +975,7 @@ class ClientPlanController extends ApiController
 
         $remaining = $amount;
         $applied = [];
+        $appliedAmounts = [];
 
         foreach ($invoices as $inv) {
             if ($remaining <= 0) {
@@ -983,13 +1001,60 @@ class ClientPlanController extends ApiController
 
             $inv->save();
             $applied[] = $inv;
+            $appliedAmounts[$inv->id] = round($apply, 2);
             $remaining -= $apply;
         }
 
         return [
             'invoices' => $applied,
             'remaining' => round($remaining, 2),
+            'applied_amounts' => $appliedAmounts,
         ];
+    }
+
+    /**
+     * Create one receipt for a payment that covers more than one monthly
+     * invoice. A single-month payment does not need a consolidated invoice.
+     *
+     * @param  array<int, PaymentInvoice>  $invoices
+     * @param  array<int, float>  $appliedAmounts
+     * @param  array<string, mixed>  $payment
+     */
+    private function createConsolidatedInvoice(
+        ClientPackageDetail $detail,
+        array $invoices,
+        array $appliedAmounts,
+        array $payment
+    ): ?ConsolidatedPaymentInvoice {
+        if (count($invoices) < 2) {
+            return null;
+        }
+
+        $consolidated = ConsolidatedPaymentInvoice::create([
+            'client_package_detail_id' => $detail->id,
+            'inv_number' => $this->nextConsolidatedInvoiceNumber(),
+            'installment_count' => count($invoices),
+            'amount_paid' => round(array_sum($appliedAmounts), 2),
+            'payment_method' => $payment['payment_method'] ?? null,
+            'reference_number' => $payment['reference_number'] ?? null,
+            'notes' => $payment['notes'] ?? null,
+            'paid_at' => now(),
+        ]);
+
+        foreach ($invoices as $invoice) {
+            $invoice->consolidated_payment_invoice_id = $consolidated->id;
+            $invoice->save();
+        }
+
+        return $consolidated->load('paymentInvoices');
+    }
+
+    /**
+     * Generate a unique invoice number for a consolidated receipt.
+     */
+    private function nextConsolidatedInvoiceNumber(): string
+    {
+        return 'CINV-'.now()->format('Ymd').'-'.strtoupper(Str::random(6));
     }
 
     /**
@@ -1545,6 +1610,22 @@ class ClientPlanController extends ApiController
             );
         } catch (Throwable $e) {
             return $this->dump('Failed to fetch payment invoices: '.$e->getMessage());
+        }
+    }
+
+    public function getConsolidatedInvoices(int $clientPackageDetailId): JsonResponse
+    {
+        try {
+            $invoices = ConsolidatedPaymentInvoice::with('paymentInvoices')
+                ->where('client_package_detail_id', $clientPackageDetailId)
+                ->latest()
+                ->get();
+
+            return $this->ok('Consolidated payment invoices fetched successfully',
+                ConsolidatedPaymentInvoiceResource::collection($invoices)
+            );
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch consolidated invoices: '.$e->getMessage());
         }
     }
 

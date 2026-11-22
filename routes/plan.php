@@ -27,5 +27,6 @@ Route::prefix('plan/client')->group(function () {
     // ===== PAYMENT INVOICE MANAGEMENT =====
     //    Route::post('/payment-invoices/create', [ClientPlanController::class, 'createPaymentInvoice']);
     Route::get('/payment-invoices/{id}', [ClientPlanController::class, 'getPaymentInvoices']);
+    Route::get('/consolidated-invoices/{id}', [ClientPlanController::class, 'getConsolidatedInvoices']);
     Route::post('/payment-invoices/{id}/process-payment', [ClientPlanController::class, 'processPayment']);
 });

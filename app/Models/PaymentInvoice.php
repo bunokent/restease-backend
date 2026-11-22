@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'client_package_detail_id',
+    'consolidated_payment_invoice_id',
     'inv_number',
     'installment_number',
     'amount_due',
@@ -32,5 +33,10 @@ class PaymentInvoice extends Model
     public function clientPackageDetail(): BelongsTo
     {
         return $this->belongsTo(ClientPackageDetail::class);
+    }
+
+    public function consolidatedPaymentInvoice(): BelongsTo
+    {
+        return $this->belongsTo(ConsolidatedPaymentInvoice::class);
     }
 }

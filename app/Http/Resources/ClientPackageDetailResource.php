@@ -58,6 +58,9 @@ class ClientPackageDetailResource extends JsonResource
             'payment_invoices' => PaymentInvoiceResource::collection(
                 $this->whenLoaded('paymentInvoices')
             ),
+            'consolidated_payment_invoices' => ConsolidatedPaymentInvoiceResource::collection(
+                $this->whenLoaded('consolidatedPaymentInvoices')
+            ),
         ];
     }
 
