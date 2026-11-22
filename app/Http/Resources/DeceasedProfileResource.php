@@ -5,9 +5,30 @@ namespace App\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Carbon;
+use Throwable;
 
 class DeceasedProfileResource extends JsonResource
 {
+    /**
+     * Format a PH number for display without letting an invalid stored value
+     * break the whole response. Older profiles (and inline case creation)
+     * may hold free-form numbers that libphonenumber cannot parse.
+     */
+    private function formatPhoneNumber(?string $number): ?string
+    {
+        if (blank($number)) {
+            return null;
+        }
+
+        $number = trim($number);
+
+        try {
+            return phone($number, 'PH')->formatNational();
+        } catch (Throwable) {
+            return $number;
+        }
+    }
+
     /**
      * Transform the resource into an array.
      *
@@ -37,9 +58,7 @@ class DeceasedProfileResource extends JsonResource
             'mother_maid_name' => $this->mother_maid_name,
             'informant_name' => $this->informant_name,
             'relationship' => $this->relationship,
-            'phone_number' => $this->phone_number
-                ? phone($this->phone_number, 'PH')->formatNational()
-                : null,
+            'phone_number' => $this->formatPhoneNumber($this->phone_number),
 
             // relationships
             'embalmer' => $this->whenLoaded('embalmer', fn () => [

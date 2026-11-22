@@ -30,6 +30,19 @@ class CreateFuneralCaseRequest extends FormRequest
     {
         $client = $this->route('client');
 
+        // A retrieval record supplies the deceased profile — including any
+        // legacy free-form phone number — and those fields are locked in the
+        // UI. Don't block filing a case over an old value we can no longer
+        // parse; the API resource already falls back to the raw value.
+        // Manually entered numbers do have to be valid: the resource formats
+        // them for display, and an invalid value used to throw after the
+        // case was saved, making the user retry and create a duplicate.
+        $phoneRules = ['sometimes', 'nullable', 'string', 'max:20'];
+
+        if (! $this->filled('body_retrieval_record_id')) {
+            $phoneRules[] = 'phone:PH';
+        }
+
         return [
             /* ----------------------------------------------------------
              * Body retrieval record — optional. When one is picked it
@@ -100,7 +113,11 @@ class CreateFuneralCaseRequest extends FormRequest
             'mother_maid_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'informant_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'relationship' => ['sometimes', 'nullable', 'string', 'max:100'],
-            'phone_number' => ['sometimes', 'nullable', 'string', 'max:20'],
+            // The informant phone is copied onto the deceased profile and the
+            // API resource formats it as a PH number. Validate manually
+            // entered values here so a bad value is reported as a field error
+            // instead of failing the response after the case was saved.
+            'phone_number' => $phoneRules,
 
             // Package
             'client_package_id' => [
@@ -269,6 +286,7 @@ class CreateFuneralCaseRequest extends FormRequest
 
             'phone_number.string' => 'The phone number must be a valid text.',
             'phone_number.max' => 'The phone number must not exceed 20 characters.',
+            'phone_number.phone' => 'Enter a valid Philippine phone number.',
 
             /* ---------- Package ---------- */
             'client_package_id.required_without' => 'Either an existing package or a new package is required.',
