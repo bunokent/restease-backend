@@ -106,6 +106,13 @@ class DeliveryController extends ApiController
             },
         ]);
 
+        // Expose each line's computed warranty expiry so the details page can
+        // render it without lazy-loading the delivery per item.
+        $delivery->deliveryItems->each(function (DeliveryItem $item) use ($delivery) {
+            $item->setRelation('delivery', $delivery);
+            $item->setAttribute('warranty_expires_at', $item->warrantyExpiresAt());
+        });
+
         return $this->ok('Data fetched successfully', $delivery);
     }
 
