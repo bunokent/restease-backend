@@ -23,6 +23,7 @@ class UpdateJobOrderRequest extends FormRequest
             'custom_size' => 'nullable|string|max:255',
             'custom_color' => 'nullable|string|max:255',
             'custom_price' => 'nullable|numeric|min:0|max:999999.99',
+            'is_urgent' => 'nullable|boolean',
         ];
     }
 }

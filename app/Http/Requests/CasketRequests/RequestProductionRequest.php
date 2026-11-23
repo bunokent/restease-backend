@@ -29,6 +29,7 @@ class RequestProductionRequest extends FormRequest
             'carpenter_rate' => 'nullable|numeric|min:0|max:999999.99',
             'painter_rate' => 'nullable|numeric|min:0|max:999999.99',
             'designer_rate' => 'nullable|numeric|min:0|max:999999.99',
+            'is_urgent' => 'nullable|boolean',
         ];
     }
 }
