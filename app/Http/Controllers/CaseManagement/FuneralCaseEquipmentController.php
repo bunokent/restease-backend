@@ -6,6 +6,7 @@ use App\Actions\UpdateStock;
 use App\Actions\ValidateQuantity;
 use App\Enums\ItemInventoryLogType;
 use App\Enums\ItemType;
+use App\Enums\RoleName;
 use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\CaseManagement\DispatchEquipmentRequest;
@@ -14,11 +15,12 @@ use App\Http\Resources\FuneralCaseEquipmentDispatchResource;
 use App\Models\Employee;
 use App\Models\FuneralCase;
 use App\Models\FuneralCaseEquipmentDispatch;
+use App\Models\FuneralCaseEquipmentDispatchHistory;
 use App\Models\FuneralCaseEquipmentReturn;
+use App\Models\FuneralCaseEquipmentReturnHistory;
 use App\Models\ItemDetail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -51,7 +53,7 @@ class FuneralCaseEquipmentController extends ApiController
     private function payload(FuneralCase $funeralCase): array
     {
         $dispatches = $funeralCase->equipmentDispatches()
-            ->with(['itemDetail.item', 'dispatcher', 'returns.returnedBy'])
+            ->with(['itemDetail.item', 'dispatcher', 'returns.returnedBy', 'returns.returnHistories.returnedBy', 'dispatchHistories.dispatcher'])
             ->orderByDesc('dispatched_at')
             ->get();
 
@@ -98,6 +100,37 @@ class FuneralCaseEquipmentController extends ApiController
     }
 
     /**
+     * Eligible deliverers — active employees with the Driver or Rider role,
+     * available to be picked as the dispatched_by / returned_by on equipment
+     * dispatches and returns.
+     */
+    public function deliverers(): JsonResponse
+    {
+        try {
+            $deliverers = Employee::query()
+                ->whereHas('user.roles', function ($query) {
+                    $query->where('name', RoleName::Driver->value)
+                        ->orWhere('name', RoleName::Rider->value);
+                })
+                ->with('user')
+                ->orderBy('f_name')
+                ->get(['id', 'user_id', 'f_name', 'l_name', 'contact_number'])
+                ->map(fn ($employee) => [
+                    'id' => $employee->id,
+                    'name' => trim($employee->f_name.' '.$employee->l_name),
+                    'contact_number' => $employee->contact_number,
+                    'role' => $employee->user?->active_role
+                        ? strtolower($employee->user->active_role)
+                        : null,
+                ]);
+
+            return $this->ok('Deliverers fetched successfully.', $deliverers);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch deliverers: '.$e->getMessage());
+        }
+    }
+
+    /**
      * Record one or more equipment dispatches against a case.
      *
      * Dispatching the same item again is allowed and simply grows the running
@@ -106,11 +139,13 @@ class FuneralCaseEquipmentController extends ApiController
     public function dispatch(DispatchEquipmentRequest $request, FuneralCase $funeralCase): JsonResponse
     {
         $data = $request->validated();
-        $employeeId = Employee::where('user_id', Auth::id())->value('id');
         $clientRequestId = $data['client_request_id'] ?? null;
 
+        // The custodian picks the driver/rider who physically delivers the items.
+        $dispatchedBy = $this->resolveDeliverer($data['dispatched_by'], 'dispatched_by');
+
         try {
-            DB::transaction(function () use ($data, $funeralCase, $employeeId, $clientRequestId) {
+            DB::transaction(function () use ($data, $funeralCase, $dispatchedBy, $clientRequestId) {
                 foreach ($data['items'] as $index => $line) {
                     // Lock the row so two concurrent dispatches cannot both
                     // pass the stock check.
@@ -167,7 +202,7 @@ class FuneralCaseEquipmentController extends ApiController
                     if ($dispatch) {
                         // Repeated dispatch of the same item to the same case.
                         $dispatch->quantity = (float) $dispatch->quantity + $quantity;
-                        $dispatch->dispatched_by = $employeeId;
+                        $dispatch->dispatched_by = $dispatchedBy;
                         $dispatch->dispatched_at = now();
 
                         // Never wipe a stored request id with a later blank one.
@@ -182,16 +217,20 @@ class FuneralCaseEquipmentController extends ApiController
                         }
 
                         $dispatch->save();
+
+                        $this->recordDispatchHistory($dispatch, $quantity, $dispatchedBy, $clientRequestId);
                     } else {
-                        FuneralCaseEquipmentDispatch::create([
+                        $dispatch = FuneralCaseEquipmentDispatch::create([
                             'funeral_case_id' => $funeralCase->id,
                             'item_detail_id' => $itemDetail->id,
                             'quantity' => $quantity,
                             'status' => FuneralCaseEquipmentDispatch::STATUS_DISPATCHED,
-                            'dispatched_by' => $employeeId,
+                            'dispatched_by' => $dispatchedBy,
                             'dispatched_at' => now(),
                             'client_request_id' => $clientRequestId,
                         ]);
+
+                        $this->recordDispatchHistory($dispatch, $quantity, $dispatchedBy, $clientRequestId);
                     }
 
                     app(UpdateStock::class)->execute(
@@ -238,6 +277,83 @@ class FuneralCaseEquipmentController extends ApiController
     }
 
     /**
+     * Resolve and validate the employee who will physically deliver / return
+     * the equipment — restricted to Driver or Rider roles.
+     */
+    private function resolveDeliverer(?string $employeeId, string $field): string
+    {
+        if (! $employeeId) {
+            throw new CustomValidationException(
+                $field,
+                'Select a valid driver or rider to deliver the equipment.'
+            );
+        }
+
+        $employee = Employee::query()
+            ->whereKey($employeeId)
+            ->whereHas('user.roles', function ($query) {
+                $query->whereIn('name', [
+                    RoleName::Driver->value,
+                    RoleName::Rider->value,
+                ]);
+            })
+            ->first();
+
+        if (! $employee) {
+            throw new CustomValidationException(
+                $field,
+                'Select a valid driver or rider to deliver the equipment.'
+            );
+        }
+
+        return $employee->id;
+    }
+
+    /**
+     * Record one dispatch event in the history table — who delivered, when,
+     * and how many — for every submit (including repeated dispatches).
+     */
+    private function recordDispatchHistory(
+        FuneralCaseEquipmentDispatch $dispatch,
+        float $quantity,
+        string $dispatchedBy,
+        ?string $clientRequestId
+    ): void {
+        FuneralCaseEquipmentDispatchHistory::create([
+            'dispatch_id' => $dispatch->id,
+            'funeral_case_id' => $dispatch->funeral_case_id,
+            'item_detail_id' => $dispatch->item_detail_id,
+            'quantity' => $quantity,
+            'dispatched_by' => $dispatchedBy,
+            'dispatched_at' => $dispatch->dispatched_at ?? now(),
+            'client_request_id' => $clientRequestId,
+        ]);
+    }
+
+    /**
+     * Record one return event in the history table — who returned, when, and
+     * how many good / damaged / lost — for every return submit.
+     */
+    private function recordReturnHistory(
+        FuneralCaseEquipmentReturn $return,
+        FuneralCaseEquipmentDispatch $dispatch,
+        string $returnedBy
+    ): void {
+        FuneralCaseEquipmentReturnHistory::create([
+            'return_id' => $return->id,
+            'funeral_case_id' => $dispatch->funeral_case_id,
+            'dispatch_id' => $dispatch->id,
+            'item_detail_id' => $dispatch->item_detail_id,
+            'quantity' => (float) $return->quantity,
+            'quantity_damaged' => (float) $return->quantity_damaged,
+            'quantity_lost' => (float) $return->quantity_lost,
+            'notes' => $return->notes,
+            'returned_by' => $returnedBy,
+            'returned_at' => $return->returned_at ?? now(),
+        ]);
+    }
+
+    /**
      * Record a (possibly partial) return, split into good / damaged / lost.
      *
      * Only the good-condition units are added back to stock; damaged and lost
@@ -247,10 +363,9 @@ class FuneralCaseEquipmentController extends ApiController
     public function returnEquipment(ReturnEquipmentRequest $request, FuneralCase $funeralCase): JsonResponse
     {
         $data = $request->validated();
-        $employeeId = Employee::where('user_id', Auth::id())->value('id');
 
         try {
-            DB::transaction(function () use ($data, $funeralCase, $employeeId) {
+            DB::transaction(function () use ($data, $funeralCase) {
                 foreach ($data['returns'] as $index => $line) {
                     $dispatch = FuneralCaseEquipmentDispatch::with('itemDetail.item')
                         ->whereKey($line['dispatch_id'])
@@ -306,15 +421,24 @@ class FuneralCaseEquipmentController extends ApiController
                         );
                     }
 
-                    FuneralCaseEquipmentReturn::create([
+                    // Defaults to the dispatch's deliverer; custodian may pick a
+                    // different driver/rider who physically brought the items back.
+                    $returnedBy = $this->resolveDeliverer(
+                        $line['returned_by'] ?? $dispatch->dispatched_by,
+                        "returns.{$index}.returned_by",
+                    );
+
+                    $return = FuneralCaseEquipmentReturn::create([
                         'dispatch_id' => $dispatch->id,
                         'quantity' => $good,
                         'quantity_damaged' => $damaged,
                         'quantity_lost' => $lost,
                         'notes' => $line['notes'] ?? null,
-                        'returned_by' => $employeeId,
+                        'returned_by' => $returnedBy,
                         'returned_at' => now(),
                     ]);
+
+                    $this->recordReturnHistory($return, $dispatch, $returnedBy);
 
                     $dispatch->quantity_returned = (float) $dispatch->quantity_returned + $good;
                     $dispatch->quantity_damaged = (float) $dispatch->quantity_damaged + $damaged;

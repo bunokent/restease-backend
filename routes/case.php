@@ -55,6 +55,7 @@ Route::middleware([
     'role:'.RoleName::Frontdesk->value.','.RoleName::PropertyCustodian->value,
 ])->prefix('case')->group(function () {
     Route::get('/equipment/fixed-items', [FuneralCaseEquipmentController::class, 'fixedItems']);
+    Route::get('/equipment/deliverers', [FuneralCaseEquipmentController::class, 'deliverers']);
     Route::post('/{funeralCase}/equipment/dispatch', [FuneralCaseEquipmentController::class, 'dispatch']);
     Route::post('/{funeralCase}/equipment/return', [FuneralCaseEquipmentController::class, 'returnEquipment']);
 });

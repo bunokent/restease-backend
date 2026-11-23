@@ -51,6 +51,12 @@ class FuneralCaseEquipmentDispatch extends Model
         return $this->hasMany(FuneralCaseEquipmentReturn::class, 'dispatch_id');
     }
 
+    public function dispatchHistories(): HasMany
+    {
+        return $this->hasMany(FuneralCaseEquipmentDispatchHistory::class, 'dispatch_id')
+            ->orderByDesc('dispatched_at');
+    }
+
     /**
      * Quantity of this item still physically held by the wake.
      *

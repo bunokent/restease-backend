@@ -26,6 +26,9 @@ class DispatchEquipmentRequest extends FormRequest
             // Echoed back by the client so a double-submit can be ignored.
             'client_request_id' => ['nullable', 'uuid'],
 
+            // The driver or rider who will physically deliver the equipment.
+            'dispatched_by' => ['required', 'uuid', 'exists:employees,id'],
+
             'items' => ['required', 'array', 'min:1'],
             'items.*.item_detail_id' => ['required', 'uuid', 'exists:item_details,id'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0'],
