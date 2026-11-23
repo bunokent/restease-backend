@@ -39,7 +39,7 @@ class ClientResource extends JsonResource
                         'servicePackage.inclusions',
                         'servicePackage.casket',
                         'clientPackageDetails.beneficiary',
-                        'clientPackageDetails.paymentInvoices',
+                        'clientPackageDetails.paymentInvoices' => fn ($query) => $query->orderBy('installment_number'),
                         'clientPackageDetails.consolidatedPaymentInvoices.paymentInvoices',
                     ]);
                 })
