@@ -526,6 +526,9 @@ class FuneralCaseEquipmentController extends ApiController
                     'reported_by' => $return->returnedBy
                         ? trim($return->returnedBy->f_name.' '.$return->returnedBy->l_name)
                         : null,
+                    'returned_by' => $return->returnedBy
+                        ? trim($return->returnedBy->f_name.' '.$return->returnedBy->l_name)
+                        : null,
                     'returned_at' => $return->returned_at,
                 ];
             })
