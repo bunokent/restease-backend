@@ -459,6 +459,39 @@ class FuneralCaseEquipmentController extends ApiController
                             note: "Equipment returned for {$funeralCase->case_number}",
                         );
                     }
+
+                    // Damaged/lost wake items become a case expense so the cost is
+                    // visible in Case Details and can be tracked as unpaid/paid.
+                    $damagedOrLost = $damaged + $lost;
+                    if ($damagedOrLost > 0) {
+                        $itemDetail = $dispatch->itemDetail;
+                        $unitPrice = (float) ($itemDetail->supplierItems()->max('price') ?? 0);
+                        $amount = round($damagedOrLost * $unitPrice, 2);
+                        $itemName = $itemDetail->item?->name ?? $itemDetail->description ?? 'Wake Item';
+                        $itemLabel = trim($itemName.(($itemDetail->item_number ?? null) ? " ({$itemDetail->item_number})" : ''));
+
+                        $parts = [];
+                        if ($damaged > 0) {
+                            $parts[] = "Damaged: {$damaged}";
+                        }
+                        if ($lost > 0) {
+                            $parts[] = "Lost: {$lost}";
+                        }
+
+                        $funeralCase->additionalExpenses()->create([
+                            'name' => "Damaged/Lost Wake Item - {$itemLabel}",
+                            'description' => implode(', ', $parts)
+                                .". Quantity: {$damagedOrLost} x Unit Price: "
+                                .number_format($unitPrice, 2)
+                                .' = Total: '
+                                .number_format($amount, 2)
+                                .($line['notes'] ?? null ? ". Notes: {$line['notes']}" : ''),
+                            'type' => 'other',
+                            'amount' => $amount,
+                            'status' => 'unpaid',
+                            'paid_at' => null,
+                        ]);
+                    }
                 }
             });
         } catch (CustomValidationException $exception) {
