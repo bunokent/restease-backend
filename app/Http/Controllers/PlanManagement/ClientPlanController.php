@@ -238,7 +238,8 @@ class ClientPlanController extends ApiController
                     'status' => 'active',
                 ]);
 
-                $totalAmount = $servicePackage->price;
+                // Apply the one-time payment special discount when paying in full.
+                $totalAmount = $servicePackage->effectivePrice($data['payment_frequency']);
 
                 // The payment schedule always starts today: the first
                 // installment/full payment is collected at enrollment.
@@ -531,7 +532,8 @@ class ClientPlanController extends ApiController
                     'status' => 'active',
                 ]);
 
-                $totalAmount = $servicePackage->price;
+                // Apply the one-time payment special discount when paying in full.
+                $totalAmount = $servicePackage->effectivePrice($data['payment_frequency']);
 
                 // The payment schedule always starts today: the first
                 // installment/full payment is collected at enrollment.
@@ -693,7 +695,8 @@ class ClientPlanController extends ApiController
                     // Recalculate total amount if the service package changed
                     if ($servicePackageChanged) {
                         $servicePackage = ServicePackage::find($clientPackage->service_package_id);
-                        $totalAmount = $servicePackage->price;
+                        // Apply the one-time payment special discount when paying in full.
+                        $totalAmount = $servicePackage->effectivePrice($packageDetail->payment_frequency);
                         $packageDetail->total_amount = $totalAmount;
                         $needsRecalculation = true;
                     }

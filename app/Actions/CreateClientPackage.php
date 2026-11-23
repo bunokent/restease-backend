@@ -41,7 +41,8 @@ class CreateClientPackage
 
         $frequency = $terms['payment_frequency'];
         $installmentTerm = $terms['installment_term'] ?? null;
-        $totalAmount = (float) $servicePackage->price;
+        // Apply the one-time payment special discount when paying in full.
+        $totalAmount = $servicePackage->effectivePrice($frequency);
         $paymentStartDate = now()->toDateString();
 
         $detail = ClientPackageDetail::create([

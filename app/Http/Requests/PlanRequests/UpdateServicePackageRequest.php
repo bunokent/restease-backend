@@ -24,6 +24,7 @@ class UpdateServicePackageRequest extends FormRequest
             'price' => ['sometimes', 'numeric', 'min:0'],
             'base_price' => ['sometimes', 'numeric', 'min:0'],
             'discount' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'one_time_payment_discount' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'],
 
             'inclusion_ids' => ['sometimes', 'array'],
             'inclusion_ids.*' => ['integer', 'exists:inclusions,id'],

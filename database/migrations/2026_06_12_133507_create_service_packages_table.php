@@ -21,6 +21,7 @@ return new class extends Migration
             $table->float('price');
             $table->float('base_price');
             $table->float('discount')->default(0)->after('base_price');
+            $table->float('one_time_payment_discount')->nullable();
             $table->timestamp('created_at')->useCurrent();
         });
 
