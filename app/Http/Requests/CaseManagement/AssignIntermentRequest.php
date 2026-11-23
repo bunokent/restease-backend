@@ -48,6 +48,7 @@ class AssignIntermentRequest extends FormRequest
                     }
                 },
             ],
+            'override_reason' => ['nullable', 'string', 'max:500'],
         ];
     }
 

@@ -20,6 +20,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'completion_notes',
     'completion_photo_path',
     'failure_reason',
+    'override_reason',
+    'overridden_by',
+    'overridden_at',
 ])]
 class IntermentAssignment extends Model
 {
@@ -66,6 +69,14 @@ class IntermentAssignment extends Model
         return $this->belongsTo(Employee::class, 'confirmed_by');
     }
 
+    /**
+     * The admin/frontdesk who overrode the interment buffer, if any.
+     */
+    public function overriddenBy(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'overridden_by');
+    }
+
     public function isActive(): bool
     {
         return in_array($this->status, self::ACTIVE_STATUSES, true);
@@ -78,6 +89,7 @@ class IntermentAssignment extends Model
             'picked_up_at' => 'datetime',
             'in_transit_at' => 'datetime',
             'completed_at' => 'datetime',
+            'overridden_at' => 'datetime',
         ];
     }
 }
