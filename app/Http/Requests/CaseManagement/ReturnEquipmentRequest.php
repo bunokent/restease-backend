@@ -32,6 +32,9 @@ class ReturnEquipmentRequest extends FormRequest
             'returns.*.quantity_damaged' => ['nullable', 'numeric', 'min:0'],
             'returns.*.quantity_lost' => ['nullable', 'numeric', 'min:0'],
             'returns.*.notes' => ['nullable', 'string', 'max:1000'],
+            // The driver or rider who brought the units back. Defaults to the
+            // dispatch's dispatched_by when omitted.
+            'returns.*.returned_by' => ['nullable', 'uuid', 'exists:employees,id'],
         ];
     }
 }

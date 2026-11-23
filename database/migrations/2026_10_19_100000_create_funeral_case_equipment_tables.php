@@ -28,7 +28,6 @@ return new class extends Migration
             $table->string('status')->default('dispatched');
 
             $table->foreignUuid('dispatched_by')
-                ->nullable()
                 ->constrained('employees')
                 ->nullOnDelete();
 
@@ -50,7 +49,6 @@ return new class extends Migration
             $table->decimal('quantity', 12, 2);
 
             $table->foreignUuid('returned_by')
-                ->nullable()
                 ->constrained('employees')
                 ->nullOnDelete();
 

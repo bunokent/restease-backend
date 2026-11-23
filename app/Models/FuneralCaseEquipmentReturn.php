@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'dispatch_id',
@@ -34,6 +35,12 @@ class FuneralCaseEquipmentReturn extends Model
     public function returnedBy(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'returned_by');
+    }
+
+    public function returnHistories(): HasMany
+    {
+        return $this->hasMany(FuneralCaseEquipmentReturnHistory::class, 'return_id')
+            ->orderByDesc('returned_at');
     }
 
     protected function casts(): array

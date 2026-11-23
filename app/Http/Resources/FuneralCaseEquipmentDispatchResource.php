@@ -55,9 +55,41 @@ class FuneralCaseEquipmentDispatchResource extends JsonResource
                 'quantity_lost' => (float) $return->quantity_lost,
                 'notes' => $return->notes,
                 'returned_by' => $return->relationLoaded('returnedBy') && $return->returnedBy
-                    ? trim($return->returnedBy->f_name.' '.$return->returnedBy->l_name)
+                    ? [
+                        'id' => $return->returnedBy->id,
+                        'name' => trim($return->returnedBy->f_name.' '.$return->returnedBy->l_name),
+                    ]
                     : null,
                 'returned_at' => $return->returned_at,
+                'return_histories' => $return->relationLoaded('returnHistories')
+                    ? $return->returnHistories->map(fn ($history) => [
+                        'id' => $history->id,
+                        'quantity' => (float) $history->quantity,
+                        'quantity_damaged' => (float) $history->quantity_damaged,
+                        'quantity_lost' => (float) $history->quantity_lost,
+                        'notes' => $history->notes,
+                        'returned_by' => $history->relationLoaded('returnedBy') && $history->returnedBy
+                            ? [
+                                'id' => $history->returnedBy->id,
+                                'name' => trim($history->returnedBy->f_name.' '.$history->returnedBy->l_name),
+                            ]
+                            : null,
+                        'returned_at' => $history->returned_at,
+                    ])->values()
+                    : null,
+            ])->values()),
+
+            'dispatch_histories' => $this->whenLoaded('dispatchHistories', fn () => $this->dispatchHistories->map(fn ($history) => [
+                'id' => $history->id,
+                'quantity' => (float) $history->quantity,
+                'dispatched_by' => $history->relationLoaded('dispatcher') && $history->dispatcher
+                    ? [
+                        'id' => $history->dispatcher->id,
+                        'name' => trim($history->dispatcher->f_name.' '.$history->dispatcher->l_name),
+                    ]
+                    : null,
+                'dispatched_at' => $history->dispatched_at,
+                'client_request_id' => $history->client_request_id,
             ])->values()),
         ];
     }
