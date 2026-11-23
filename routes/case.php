@@ -5,6 +5,7 @@ use App\Http\Controllers\CaseManagement\AdditionalExpenseController;
 use App\Http\Controllers\CaseManagement\FuneralCaseController;
 use App\Http\Controllers\CaseManagement\FuneralCaseEquipmentController;
 use App\Http\Controllers\CaseManagement\IntermentAssignmentController;
+use App\Http\Controllers\System\SystemSettingController;
 
 Route::middleware([
     'auth:sanctum',
@@ -102,4 +103,15 @@ Route::middleware([
     Route::post('/interment-assignments/{intermentAssignment}/fail', [IntermentAssignmentController::class, 'fail']);
     Route::post('/interment-assignments/{intermentAssignment}/refuse', [IntermentAssignmentController::class, 'refuse']);
     Route::post('/interment-assignments/{intermentAssignment}/reassign', [IntermentAssignmentController::class, 'reassign']);
+});
+
+/*
+ * System settings — admin only.
+ */
+Route::middleware([
+    'auth:sanctum',
+    'role:'.RoleName::Admin->value,
+])->prefix('system-settings')->group(function () {
+    Route::get('/{key}', [SystemSettingController::class, 'show']);
+    Route::patch('/{key}', [SystemSettingController::class, 'update']);
 });

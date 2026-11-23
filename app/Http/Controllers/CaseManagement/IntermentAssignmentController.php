@@ -11,6 +11,7 @@ use App\Models\Employee;
 use App\Models\FuneralCase;
 use App\Models\IntermentAssignment;
 use App\Models\Notification;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Vehicle;
 use Carbon\Carbon;
@@ -52,21 +53,59 @@ class IntermentAssignmentController extends ApiController
             $driver = Employee::findOrFail($data['driver_id']);
             $vehicle = Vehicle::findOrFail($data['vehicle_id']);
 
-            // Check if the vehicle is already assigned to another interment
-            // on the same date (chapel-style overlap check).
-            $overlappingAssignment = IntermentAssignment::where('vehicle_id', $vehicle->id)
-                ->whereIn('status', IntermentAssignment::ACTIVE_STATUSES)
-                ->whereHas('funeralCase', function ($query) use ($funeralCase) {
-                    $query->where('id', '!=', $funeralCase->id)
-                        ->where('interment_date', $funeralCase->interment_date);
-                })
-                ->first();
+            // ── Interment buffer check ───────────────────────────────────
+            // A vehicle (paired with its driver) cannot be assigned to a new
+            // interment if either already has an active assignment whose
+            // interment time falls within the configured buffer window
+            // (start-to-start) of the requested interment time.
+            $bufferMinutes = (int) SystemSetting::get(
+                'interment_buffer_minutes',
+                60
+            );
 
-            if ($overlappingAssignment) {
-                return $this->forbidden(
-                    'The selected vehicle is already assigned to another interment on '.
-                    Carbon::parse($funeralCase->interment_date)->format('M d, Y').'.'
+            $requestedDateTime = null;
+            if ($funeralCase->interment_date && $funeralCase->interment_time) {
+                $requestedDateTime = Carbon::parse(
+                    $funeralCase->interment_date.' '.$funeralCase->interment_time
                 );
+            }
+
+            $conflicts = [];
+
+            if ($requestedDateTime) {
+                $bufferStart = $requestedDateTime->copy()->subMinutes($bufferMinutes);
+                $bufferEnd = $requestedDateTime->copy()->addMinutes($bufferMinutes);
+
+                $conflicts = $this->findBufferConflicts(
+                    $vehicle,
+                    $driver,
+                    $funeralCase,
+                    $bufferStart,
+                    $bufferEnd
+                );
+            }
+
+            if (! empty($conflicts)) {
+                $hasOverride = filled($data['override_reason'] ?? null);
+
+                if (! $hasOverride) {
+                    return response()->json([
+                        'message' => 'The selected driver or vehicle already has an interment '.
+                            'scheduled within '.$bufferMinutes.' minutes of this time. '.
+                            'Provide an override_reason to force the assignment.',
+                        'code' => 'interment_buffer_conflict',
+                        'conflicts' => $conflicts,
+                    ], 409);
+                }
+
+                // Store override info so the transaction can write it.
+                $overrideReason = $data['override_reason'];
+                $overriddenById = $assigningEmployee?->id;
+                $overriddenAt = now();
+            } else {
+                $overrideReason = null;
+                $overriddenById = null;
+                $overriddenAt = null;
             }
 
             // Release the previously assigned vehicle (if any) back to
@@ -94,7 +133,10 @@ class IntermentAssignmentController extends ApiController
                 $driver,
                 $vehicle,
                 $assigningEmployee,
-                $previousAssignment
+                $previousAssignment,
+                $overrideReason,
+                $overriddenById,
+                $overriddenAt
             ) {
                 if ($previousAssignment && $previousAssignment->status === IntermentAssignment::STATUS_ASSIGNED) {
                     // Update active assignment in place.
@@ -110,6 +152,9 @@ class IntermentAssignmentController extends ApiController
                         'completion_notes' => null,
                         'completion_photo_path' => null,
                         'failure_reason' => null,
+                        'override_reason' => $overrideReason,
+                        'overridden_by' => $overriddenById,
+                        'overridden_at' => $overriddenAt,
                     ]);
                     $previousAssignment->load(['driver', 'vehicle']);
                     $assignment = $previousAssignment;
@@ -123,6 +168,9 @@ class IntermentAssignmentController extends ApiController
                         'assigned_by' => $assigningEmployee?->id,
                         'status' => IntermentAssignment::STATUS_ASSIGNED,
                         'assigned_at' => now(),
+                        'override_reason' => $overrideReason,
+                        'overridden_by' => $overriddenById,
+                        'overridden_at' => $overriddenAt,
                     ]);
                     $assignment->load(['driver', 'vehicle']);
                 }
@@ -141,6 +189,57 @@ class IntermentAssignmentController extends ApiController
                 'Failed to assign interment: '.$e->getMessage()
             );
         }
+    }
+
+    /**
+     * Find active interment assignments (for the given vehicle or driver)
+     * whose interment datetime falls within the buffer window, excluding the
+     * current case's own assignment. Returns conflict details for the API.
+     */
+    private function findBufferConflicts(
+        Vehicle $vehicle,
+        Employee $driver,
+        FuneralCase $funeralCase,
+        Carbon $bufferStart,
+        Carbon $bufferEnd
+    ): array {
+        $conflicts = IntermentAssignment::whereIn('status', IntermentAssignment::ACTIVE_STATUSES)
+            ->where(function ($query) use ($vehicle, $driver) {
+                $query->where('vehicle_id', $vehicle->id)
+                    ->orWhere('driver_id', $driver->id);
+            })
+            ->whereHas('funeralCase', function ($query) use ($funeralCase, $bufferStart, $bufferEnd) {
+                $query->where('id', '!=', $funeralCase->id)
+                    ->whereNotNull('interment_date')
+                    ->whereNotNull('interment_time')
+                    ->whereRaw(
+                        "CAST(interment_date::text || ' ' || interment_time::text AS timestamp) BETWEEN ? AND ?",
+                        [$bufferStart->toDateTimeString(), $bufferEnd->toDateTimeString()]
+                    );
+            })
+            ->with(['funeralCase', 'driver', 'vehicle'])
+            ->get()
+            ->map(function ($assignment) {
+                $case = $assignment->funeralCase;
+                $dateTime = $case->interment_date.' '.$case->interment_time;
+
+                return [
+                    'assignment_id' => $assignment->id,
+                    'case_number' => $case->case_number,
+                    'interment_datetime' => $dateTime,
+                    'driver' => $assignment->driver
+                        ? trim($assignment->driver->f_name.' '.$assignment->driver->l_name)
+                        : null,
+                    'vehicle' => $assignment->vehicle
+                        ? ($assignment->vehicle->plate_number ?? $assignment->vehicle->name)
+                        : null,
+                    'status' => $assignment->status,
+                ];
+            })
+            ->values()
+            ->all();
+
+        return $conflicts;
     }
 
     /**
