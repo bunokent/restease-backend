@@ -30,7 +30,16 @@ class PaymentInvoiceResource extends JsonResource
             'paid_at' => $this->paid_at
               ? Carbon::parse($this->paid_at)->format('F j, Y h:i A')
               : null,
+            // Method-specific details stored on the invoice. Cash payments
+            // leave all of these null; the UI hides them entirely for cash.
+            'account_name' => $this->account_name,
             'reference_number' => $this->reference_number,
+            'bank_name' => $this->bank_name,
+            'card_type' => $this->card_type,
+            'check_number' => $this->check_number,
+            'check_date' => $this->check_date
+              ? Carbon::parse($this->check_date)->format('F j, Y')
+              : null,
             'notes' => $this->notes,
 
             // Calculated due date based on payment schedule

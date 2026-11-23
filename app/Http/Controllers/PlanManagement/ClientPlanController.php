@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\PlanManagement;
 
 use App\Actions\GenerateToken;
+use App\Actions\ProcessClientPackagePayment;
 use App\Actions\SendVerificationEmail;
 use App\Enums\RoleName;
 use App\Enums\TokenType;
@@ -932,7 +933,7 @@ class ClientPlanController extends ApiController
                         'notes' => 'Amount paid: ₱'.number_format($data['amount_paid'], 2),
                     ]);
 
-                    $this->recalculateClientStatus($package->client_id);
+                    app(ProcessClientPackagePayment::class)->recalculateClientStatus($package->client_id);
                 }
 
                 return [
@@ -967,49 +968,7 @@ class ClientPlanController extends ApiController
         float $amount,
         array $payment
     ): array {
-        $invoices = PaymentInvoice::where('client_package_detail_id', $detail->id)
-            ->whereIn('status', ['pending', 'overdue'])
-            ->orderBy('installment_number')
-            ->lockForUpdate()
-            ->get();
-
-        $remaining = $amount;
-        $applied = [];
-        $appliedAmounts = [];
-
-        foreach ($invoices as $inv) {
-            if ($remaining <= 0) {
-                break;
-            }
-
-            $stillDue = (float) $inv->amount_due - (float) $inv->amount_paid;
-            if ($stillDue <= 0) {
-                continue;
-            }
-
-            $apply = min($remaining, $stillDue);
-
-            $inv->amount_paid = (float) $inv->amount_paid + $apply;
-            $inv->payment_method = $payment['payment_method'];
-            $inv->reference_number = $payment['reference_number'] ?? null;
-            $inv->notes = $payment['notes'] ?? $inv->notes;
-
-            if ($inv->amount_paid >= $inv->amount_due) {
-                $inv->status = 'paid';
-                $inv->paid_at = now();
-            }
-
-            $inv->save();
-            $applied[] = $inv;
-            $appliedAmounts[$inv->id] = round($apply, 2);
-            $remaining -= $apply;
-        }
-
-        return [
-            'invoices' => $applied,
-            'remaining' => round($remaining, 2),
-            'applied_amounts' => $appliedAmounts,
-        ];
+        return app(ProcessClientPackagePayment::class)->apply($detail, $amount, $payment);
     }
 
     /**
@@ -1058,31 +1017,11 @@ class ClientPlanController extends ApiController
     }
 
     /**
-     * Amount due at enrollment: the full price for one-time payment, or one
-     * month's installment for monthly plans (there is no downpayment).
-     */
-    private function initialPaymentAmount(ClientPackageDetail $detail): float
-    {
-        if ($detail->payment_frequency === 'one_time_payment') {
-            return round((float) $detail->total_amount, 2);
-        }
-
-        return round((float) ($detail->payment_amount ?? $detail->total_amount), 2);
-    }
-
-    /**
      * Record the mandatory first payment right after the schedule is generated.
      */
     private function applyInitialPayment(ClientPackageDetail $detail, array $payment): void
     {
-        $amount = $this->initialPaymentAmount($detail);
-
-        if ($amount <= 0) {
-            return;
-        }
-
-        $this->applyPaymentToInvoices($detail, $amount, $payment);
-        $this->updatePaymentStatus($detail);
+        app(ProcessClientPackagePayment::class)->execute($detail, $payment);
     }
 
     /**
@@ -1104,37 +1043,6 @@ class ClientPlanController extends ApiController
             'one_time_payment' => $startDate->copy(),
             default => $startDate->copy(),
         };
-    }
-
-    /**
-     * Recalculate the status of a client based on all their packages.
-     * Active if at least one package is active or ready_for_use;
-     * inactive only when all packages are inactive or lapsed.
-     */
-    private function recalculateClientStatus(string $clientId): void
-    {
-        $client = Client::find($clientId);
-        if (! $client) {
-            return;
-        }
-
-        $packages = $client->clientPackages()->get();
-        if ($packages->isEmpty()) {
-            return;
-        }
-
-        $hasActive = $packages->contains(function ($p) {
-            $s = strtolower($p->status ?? '');
-
-            return $s === 'active' || $s === 'ready_for_use';
-        });
-
-        $newStatus = $hasActive ? 'active' : 'inactive';
-
-        if ($client->status !== $newStatus) {
-            $client->status = $newStatus;
-            $client->save();
-        }
     }
 
     /**
@@ -1549,30 +1457,7 @@ class ClientPlanController extends ApiController
      **/
     public static function updatePaymentStatus(ClientPackageDetail $detail): void
     {
-        $totalPaid = $detail->paymentInvoices()->sum('amount_paid');
-        $totalDue = $detail->total_amount;
-
-        // 1. Update the detail's payment status
-        if ($totalPaid >= $totalDue) {
-            $detail->payment_status = 'fully_paid';
-        } elseif ($totalPaid > 0) {
-            $detail->payment_status = 'partial';
-        } else {
-            $detail->payment_status = 'pending';
-        }
-        $detail->save();
-
-        // 2. If fully paid, flip the parent package status to ready_for_use
-        if ($detail->payment_status === 'fully_paid') {
-            $package = $detail->clientPackage;   // requires the relation
-            if ($package && $package->status === 'active') {
-                $package->status = 'ready_for_use';
-                $package->save();
-
-                // Recalculate client status whenever a package status changes.
-                (new self)->recalculateClientStatus($package->client_id);
-            }
-        }
+        app(ProcessClientPackagePayment::class)->updateStatus($detail);
     }
 
     /**
