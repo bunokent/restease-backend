@@ -21,6 +21,7 @@ use App\Models\FuneralCaseEquipmentReturnHistory;
 use App\Models\ItemDetail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -435,6 +436,7 @@ class FuneralCaseEquipmentController extends ApiController
                         'quantity_lost' => $lost,
                         'notes' => $line['notes'] ?? null,
                         'returned_by' => $returnedBy,
+                        'recorded_by' => Auth::user()?->employee?->id,
                         'returned_at' => now(),
                     ]);
 
@@ -480,7 +482,7 @@ class FuneralCaseEquipmentController extends ApiController
         $search = trim((string) $request->query('search', ''));
 
         $query = FuneralCaseEquipmentReturn::query()
-            ->with(['dispatch.funeralCase', 'dispatch.itemDetail.item', 'returnedBy'])
+            ->with(['dispatch.funeralCase', 'dispatch.itemDetail.item', 'returnedBy', 'recordedBy'])
             ->where(function ($q) {
                 $q->where('quantity_damaged', '>', 0)
                     ->orWhere('quantity_lost', '>', 0);
@@ -523,8 +525,8 @@ class FuneralCaseEquipmentController extends ApiController
                     'quantity_damaged' => (float) $return->quantity_damaged,
                     'quantity_lost' => (float) $return->quantity_lost,
                     'notes' => $return->notes,
-                    'reported_by' => $return->returnedBy
-                        ? trim($return->returnedBy->f_name.' '.$return->returnedBy->l_name)
+                    'reported_by' => $return->recordedBy
+                        ? trim($return->recordedBy->f_name.' '.$return->recordedBy->l_name)
                         : null,
                     'returned_by' => $return->returnedBy
                         ? trim($return->returnedBy->f_name.' '.$return->returnedBy->l_name)
