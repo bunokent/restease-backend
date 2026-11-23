@@ -35,6 +35,7 @@ class DashboardController extends ApiController
                         $inner->where('status', ManufacturedCasket::STATUS_PENDING)->orWhere('created_by', $employee->id);
                     });
             })
+            ->orderByDesc('is_urgent')
             ->latest()
             ->get();
 
@@ -59,6 +60,7 @@ class DashboardController extends ApiController
                             ->orWhere('painted_by', $employee->id);
                     });
             })
+            ->orderByDesc('is_urgent')
             ->latest()
             ->get();
 
@@ -83,6 +85,7 @@ class DashboardController extends ApiController
                             ->orWhere('designed_by', $employee->id);
                     });
             })
+            ->orderByDesc('is_urgent')
             ->latest()
             ->get();
 

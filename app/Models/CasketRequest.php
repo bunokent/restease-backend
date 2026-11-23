@@ -19,6 +19,7 @@ class CasketRequest extends Model
         'custom_size',
         'custom_color',
         'custom_price',
+        'is_urgent',
     ];
 
     protected function casts(): array
@@ -26,6 +27,7 @@ class CasketRequest extends Model
         return [
             'deadline' => 'date',
             'custom_price' => 'float',
+            'is_urgent' => 'boolean',
             'created_at' => 'datetime',
         ];
     }

@@ -49,6 +49,7 @@ class JobOrderController extends ApiController
                 'custom_size' => $validated['custom_size'] ?? null,
                 'custom_color' => $validated['custom_color'] ?? null,
                 'custom_price' => $validated['custom_price'] ?? null,
+                'is_urgent' => $validated['is_urgent'] ?? false,
             ]);
 
             $serialNumber = 'SN-'.strtoupper(Str::random(8));
@@ -137,6 +138,7 @@ class JobOrderController extends ApiController
             'custom_size' => $validated['custom_size'] ?? null,
             'custom_color' => $validated['custom_color'] ?? null,
             'custom_price' => $validated['custom_price'] ?? null,
+            'is_urgent' => $validated['is_urgent'] ?? false,
         ]);
 
         $serialNumber = 'SN-'.strtoupper(Str::random(8));
@@ -213,6 +215,7 @@ class JobOrderController extends ApiController
             'custom_size' => $validated['custom_size'] ?? $casketRequest->custom_size,
             'custom_color' => $validated['custom_color'] ?? $casketRequest->custom_color,
             'custom_price' => $validated['custom_price'] ?? $casketRequest->custom_price,
+            'is_urgent' => $validated['is_urgent'] ?? $casketRequest->is_urgent,
         ]);
 
         if ($mc) {

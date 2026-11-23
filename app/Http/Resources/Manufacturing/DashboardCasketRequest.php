@@ -18,6 +18,7 @@ class DashboardCasketRequest extends JsonResource
             'custom_size' => $this->custom_size,
             'custom_color' => $this->custom_color,
             'custom_price' => $this->custom_price ? number_format((float) $this->custom_price, 2) : null,
+            'is_urgent' => (bool) $this->is_urgent,
             'manufactured_casket' => $this->whenLoaded('manufacturedCasket', function () {
                 $mc = $this->manufacturedCasket;
 
