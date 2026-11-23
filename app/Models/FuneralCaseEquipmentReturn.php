@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'quantity_lost',
     'notes',
     'returned_by',
+    'recorded_by',
     'returned_at',
 ])]
 class FuneralCaseEquipmentReturn extends Model
@@ -35,6 +36,11 @@ class FuneralCaseEquipmentReturn extends Model
     public function returnedBy(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'returned_by');
+    }
+
+    public function recordedBy(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'recorded_by');
     }
 
     public function returnHistories(): HasMany
