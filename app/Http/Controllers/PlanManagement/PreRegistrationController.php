@@ -13,6 +13,7 @@ use App\Enums\TokenType;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\PlanRequests\ApprovePreRegistrationRequest;
 use App\Http\Requests\PlanRequests\CreatePreRegistrationRequest;
+use App\Http\Requests\PlanRequests\IndexPreRegistrationRequest;
 use App\Http\Requests\PlanRequests\PreOrderRequest;
 use App\Http\Requests\PlanRequests\RejectPreRegistrationRequest;
 use App\Http\Resources\ClientResource;
@@ -22,7 +23,6 @@ use App\Models\PreRegistration;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -123,25 +123,43 @@ class PreRegistrationController extends ApiController
         ]);
     }
 
-    /** Admin/frontdesk: review queue. */
-    public function index(Request $request): JsonResponse
+    /**
+     * Admin/frontdesk: review queue.
+     *
+     * `applicant_type=visitor` is the pre-registration queue;
+     * `applicant_type=client` is the pre-order queue. Omitting it keeps the
+     * legacy combined queue. Counts always follow the same filter.
+     */
+    public function index(IndexPreRegistrationRequest $request): JsonResponse
     {
-        $status = $request->query('status', 'pending');
+        $data = $request->validated();
+        $status = $data['status'] ?? 'pending';
+        $applicantType = $data['applicant_type'] ?? null;
 
         $query = PreRegistration::with(self::RELATIONS);
 
-        if ($status && $status !== 'all') {
+        if ($status !== 'all') {
             $query->where('status', $status);
+        }
+
+        if ($applicantType) {
+            $query->where('applicant_type', $applicantType);
         }
 
         $preRegistrations = $query->latest()->get();
 
+        $countsQuery = PreRegistration::query();
+
+        if ($applicantType) {
+            $countsQuery->where('applicant_type', $applicantType);
+        }
+
         return $this->ok('Pre-registrations fetched successfully', [
             'pre_registrations' => PreRegistrationResource::collection($preRegistrations),
             'counts' => [
-                'pending' => PreRegistration::where('status', 'pending')->count(),
-                'approved' => PreRegistration::where('status', 'approved')->count(),
-                'rejected' => PreRegistration::where('status', 'rejected')->count(),
+                'pending' => (clone $countsQuery)->where('status', 'pending')->count(),
+                'approved' => (clone $countsQuery)->where('status', 'approved')->count(),
+                'rejected' => (clone $countsQuery)->where('status', 'rejected')->count(),
             ],
         ]);
     }
