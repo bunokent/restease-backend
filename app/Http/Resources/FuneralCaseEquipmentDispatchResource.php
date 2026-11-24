@@ -32,6 +32,9 @@ class FuneralCaseEquipmentDispatchResource extends JsonResource
             'unit' => $this->whenLoaded('itemDetail', fn () => $this->itemDetail?->item?->unit),
 
             'quantity' => $quantity,
+            'previous_quantity' => $this->previous_quantity ? (float) $this->previous_quantity : null,
+            'quantity_changed' => $this->previous_quantity !== null
+                && (float) $this->previous_quantity !== $quantity,
             'quantity_returned' => $returned,
             'quantity_damaged' => $damaged,
             'quantity_lost' => $lost,

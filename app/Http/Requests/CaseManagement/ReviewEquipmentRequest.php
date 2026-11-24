@@ -43,9 +43,10 @@ class ReviewEquipmentRequest extends FormRequest
             ],
 
             // Optional quantity overrides when requesting changes.
+            // A quantity of 0 means the item is removed / canceled.
             'items' => ['nullable', 'array'],
             'items.*.item_detail_id' => ['required_with:items.*.quantity', 'uuid', 'exists:item_details,id'],
-            'items.*.quantity' => ['required_with:items.*.item_detail_id', 'numeric', 'gt:0'],
+            'items.*.quantity' => ['required_with:items.*.item_detail_id', 'numeric', 'gte:0'],
         ];
     }
 

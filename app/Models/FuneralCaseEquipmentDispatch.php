@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'funeral_case_id',
     'item_detail_id',
     'quantity',
+    'previous_quantity',
     'quantity_returned',
     'quantity_damaged',
     'quantity_lost',
@@ -35,6 +36,8 @@ class FuneralCaseEquipmentDispatch extends Model
     public const STATUS_PARTIALLY_RETURNED = 'partially_returned';
 
     public const STATUS_RETURNED = 'returned';
+
+    public const STATUS_CANCELLED = 'cancelled';
 
     public function funeralCase(): BelongsTo
     {
@@ -96,6 +99,7 @@ class FuneralCaseEquipmentDispatch extends Model
     {
         return [
             'quantity' => 'float',
+            'previous_quantity' => 'float',
             'quantity_returned' => 'float',
             'quantity_damaged' => 'float',
             'quantity_lost' => 'float',

@@ -20,6 +20,8 @@ use App\Models\FuneralCaseEquipmentDispatchHistory;
 use App\Models\FuneralCaseEquipmentReturn;
 use App\Models\FuneralCaseEquipmentReturnHistory;
 use App\Models\ItemDetail;
+use App\Models\Notification;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -346,6 +348,35 @@ class FuneralCaseEquipmentController extends ApiController
     }
 
     /**
+     * Notify all admins that a custodian requested changes to a dispatch
+     * request, including what was adjusted and the custodian's feedback.
+     */
+    private function notifyAdminOfChangesRequested(
+        FuneralCase $funeralCase,
+        ?string $feedback,
+        int $reviewedCount
+    ): void {
+        $admins = User::query()
+            ->whereHas('roles', function ($query) {
+                $query->where('name', RoleName::Admin->value);
+            })
+            ->get();
+
+        foreach ($admins as $admin) {
+            Notification::create([
+                'user_id' => $admin->id,
+                'type' => 'equipment_dispatch_changes_requested',
+                'title' => 'Equipment Dispatch Changes Requested',
+                'message' => 'The custodian requested changes to '.$reviewedCount.
+                    ' dispatch item(s) for case '.$funeralCase->case_number.
+                    '. '.($feedback ?: 'No feedback provided.'),
+                'link' => '/admin/dispatch-requests',
+                'is_read' => false,
+            ]);
+        }
+    }
+
+    /**
      * Record a (possibly partial) return, split into good / damaged / lost.
      *
      * Only the good-condition units are added back to stock; damaged and lost
@@ -560,6 +591,75 @@ class FuneralCaseEquipmentController extends ApiController
     }
 
     /**
+     * Report of dispatch requests whose quantity the custodian changed during
+     * review. Returns the original and adjusted quantities so admins can see
+     * exactly what was modified (e.g. 1 → 5).
+     */
+    public function dispatchChanges(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('search', ''));
+
+        $query = FuneralCaseEquipmentDispatch::query()
+            ->with([
+                'funeralCase.deceasedProfile',
+                'itemDetail.item',
+                'reviewer',
+            ])
+            ->whereNotNull('previous_quantity')
+            ->whereColumn('previous_quantity', '!=', 'quantity');
+
+        if ($search !== '') {
+            $term = '%'.strtolower($search).'%';
+
+            $query->where(function ($q) use ($term) {
+                $q->whereHas('funeralCase', fn ($case) => $case->whereRaw('LOWER(case_number) LIKE ?', [$term]))
+                    ->orWhereHas('itemDetail', function ($detail) use ($term) {
+                        $detail->whereRaw('LOWER(description) LIKE ?', [$term])
+                            ->orWhereHas('item', fn ($item) => $item->whereRaw('LOWER(name) LIKE ?', [$term]));
+                    })
+                    ->orWhereHas('reviewer', function ($employee) use ($term) {
+                        $employee->whereRaw("LOWER(CONCAT(f_name, ' ', l_name)) LIKE ?", [$term]);
+                    });
+            });
+        }
+
+        $dispatches = $query->orderByDesc('reviewed_at')->paginate(10);
+
+        $paginator = $dispatches->toArray();
+        $paginator['data'] = $dispatches->getCollection()
+            ->map(function (FuneralCaseEquipmentDispatch $dispatch) {
+                $detail = $dispatch->itemDetail;
+                $case = $dispatch->funeralCase;
+                $deceased = $case?->deceasedProfile;
+
+                return [
+                    'id' => $dispatch->id,
+                    'funeral_case_id' => $dispatch->funeral_case_id,
+                    'case_number' => $case?->case_number,
+                    'deceased_name' => $deceased
+                        ? trim($deceased->f_name.' '.$deceased->l_name)
+                        : null,
+                    'item_name' => $detail?->item?->name,
+                    'description' => $detail?->description,
+                    'item_number' => $detail?->item_number,
+                    'unit' => $detail?->item?->unit,
+                    'previous_quantity' => (float) $dispatch->previous_quantity,
+                    'quantity' => (float) $dispatch->quantity,
+                    'status' => $dispatch->status,
+                    'reviewed_by' => $dispatch->reviewer
+                        ? trim($dispatch->reviewer->f_name.' '.$dispatch->reviewer->l_name)
+                        : null,
+                    'reviewed_at' => $dispatch->reviewed_at,
+                    'custodian_feedback' => $dispatch->custodian_feedback,
+                ];
+            })
+            ->values()
+            ->all();
+
+        return $this->ok('Dispatch changes fetched successfully.', $paginator);
+    }
+
+    /**
      * Pending equipment dispatch requests for a case  created automatically
      * when the case is approved (burial only). The property custodian reviews
      * each one and either approves the dispatch or requests changes.
@@ -670,22 +770,38 @@ class FuneralCaseEquipmentController extends ApiController
                     }
 
                     // Optional quantity adjustment when requesting changes.
+                    // A quantity of 0 means the item is removed/cancelled.
+                    $adjustedQuantity = null;
                     if (! $isApproval && $overrides->has($dispatch->item_detail_id)) {
-                        $quantity = (float) $overrides[$dispatch->item_detail_id]['quantity'];
+                        $adjustedQuantity = (float) $overrides[$dispatch->item_detail_id]['quantity'];
 
                         app(ValidateQuantity::class)->execute(
                             unit: $dispatch->itemDetail?->item?->unit,
-                            quantity: $quantity,
+                            quantity: $adjustedQuantity,
                             field: 'items.'.$dispatch->id.'.quantity',
                             verb: 'requested',
                         );
 
-                        $dispatch->quantity = $quantity;
+                        // Capture the original quantity before it is overwritten
+                        // so admins can see the diff (e.g. "1 → 5"). Only set
+                        // once — repeated changes keep the first value as the
+                        // reference point.
+                        if ($dispatch->previous_quantity === null) {
+                            $dispatch->previous_quantity = (float) $dispatch->quantity;
+                        }
+
+                        $dispatch->quantity = $adjustedQuantity;
                     }
 
                     $dispatch->reviewed_by = $custodianId;
                     $dispatch->reviewed_at = now();
-                    $dispatch->custodian_feedback = $data['feedback'] ?? null;
+
+                    // Only update feedback when requesting changes; approving
+                    // must not wipe feedback that was saved during a previous
+                    // changes request for the same dispatch row.
+                    if ($data['feedback'] !== null) {
+                        $dispatch->custodian_feedback = $data['feedback'];
+                    }
 
                     if ($isApproval) {
                         // Re-read and lock stock inside the transaction so a
@@ -732,13 +848,28 @@ class FuneralCaseEquipmentController extends ApiController
                             note: "Dispatched to {$funeralCase->case_number} (approved by custodian)",
                         );
                     } else {
-                        $dispatch->status = FuneralCaseEquipmentDispatch::STATUS_PENDING;
+                        // When requesting changes: if quantity was adjusted to 0,
+                        // mark the item cancelled (removed). Otherwise keep pending
+                        // with the adjusted quantity if any.
+                        $dispatch->status = $adjustedQuantity !== null && $adjustedQuantity === 0
+                            ? FuneralCaseEquipmentDispatch::STATUS_CANCELLED
+                            : FuneralCaseEquipmentDispatch::STATUS_PENDING;
                     }
 
                     $dispatch->save();
                     $reviewedCount++;
                 }
             });
+
+            // Notify admins when the custodian requested changes so they can
+            // see what was adjusted (original quantity → new quantity).
+            if (! $isApproval) {
+                $this->notifyAdminOfChangesRequested(
+                    $funeralCase,
+                    $data['feedback'] ?? null,
+                    $reviewedCount,
+                );
+            }
 
             return $this->ok(
                 $isApproval
