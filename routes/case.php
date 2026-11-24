@@ -52,12 +52,15 @@ Route::middleware([
 
 Route::middleware([
     'auth:sanctum',
-    'role:'.RoleName::Frontdesk->value.','.RoleName::PropertyCustodian->value,
+    'role:'.RoleName::Admin->value.','.RoleName::Frontdesk->value.','.RoleName::PropertyCustodian->value,
 ])->prefix('case')->group(function () {
     Route::get('/equipment/fixed-items', [FuneralCaseEquipmentController::class, 'fixedItems']);
     Route::get('/equipment/deliverers', [FuneralCaseEquipmentController::class, 'deliverers']);
     Route::post('/{funeralCase}/equipment/dispatch', [FuneralCaseEquipmentController::class, 'dispatch']);
     Route::post('/{funeralCase}/equipment/return', [FuneralCaseEquipmentController::class, 'returnEquipment']);
+    Route::get('/{funeralCase}/equipment/pending', [FuneralCaseEquipmentController::class, 'pendingRequests']);
+    Route::post('/{funeralCase}/equipment/pending/review', [FuneralCaseEquipmentController::class, 'reviewPendingCaseRequests'])->scopeBindings();
+    Route::get('/equipment/pending/all', [FuneralCaseEquipmentController::class, 'allPendingRequests']);
 });
 
 Route::middleware([
@@ -65,6 +68,7 @@ Route::middleware([
     'role:'.RoleName::Admin->value,
 ])->prefix('case')->group(function () {
     Route::get('/equipment/damage-loss', [FuneralCaseEquipmentController::class, 'damageLoss']);
+    Route::get('/equipment/dispatch-changes', [FuneralCaseEquipmentController::class, 'dispatchChanges']);
 
     // Editing case data from the wake schedule view is an admin-only action;
     // frontdesk and property custodian work the board view-only.

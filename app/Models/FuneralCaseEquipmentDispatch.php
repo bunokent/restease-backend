@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'funeral_case_id',
     'item_detail_id',
     'quantity',
+    'previous_quantity',
     'quantity_returned',
     'quantity_damaged',
     'quantity_lost',
@@ -20,16 +21,23 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'dispatched_at',
     'returned_at',
     'client_request_id',
+    'custodian_feedback',
+    'reviewed_by',
+    'reviewed_at',
 ])]
 class FuneralCaseEquipmentDispatch extends Model
 {
     use HasUuids;
+
+    public const STATUS_PENDING = 'pending';
 
     public const STATUS_DISPATCHED = 'dispatched';
 
     public const STATUS_PARTIALLY_RETURNED = 'partially_returned';
 
     public const STATUS_RETURNED = 'returned';
+
+    public const STATUS_CANCELLED = 'cancelled';
 
     public function funeralCase(): BelongsTo
     {
@@ -44,6 +52,11 @@ class FuneralCaseEquipmentDispatch extends Model
     public function dispatcher(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'dispatched_by');
+    }
+
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'reviewed_by');
     }
 
     public function returns(): HasMany
@@ -86,11 +99,13 @@ class FuneralCaseEquipmentDispatch extends Model
     {
         return [
             'quantity' => 'float',
+            'previous_quantity' => 'float',
             'quantity_returned' => 'float',
             'quantity_damaged' => 'float',
             'quantity_lost' => 'float',
             'dispatched_at' => 'datetime',
             'returned_at' => 'datetime',
+            'reviewed_at' => 'datetime',
         ];
     }
 }
