@@ -12,6 +12,7 @@ use App\Enums\RoleName;
 use App\Enums\TokenType;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\PlanRequests\ApprovePreRegistrationRequest;
+use App\Http\Requests\PlanRequests\CancelPreOrderRequest;
 use App\Http\Requests\PlanRequests\CreatePreRegistrationRequest;
 use App\Http\Requests\PlanRequests\IndexPreRegistrationRequest;
 use App\Http\Requests\PlanRequests\PreOrderRequest;
@@ -104,6 +105,41 @@ class PreRegistrationController extends ApiController
         ]);
     }
 
+    /** Authenticated client: cancel their own pending pre-order with a reason. */
+    public function cancelPreOrder(string $id, CancelPreOrderRequest $request): JsonResponse
+    {
+        $client = $this->currentClient();
+
+        if (! $client) {
+            return $this->notFound('Client profile not found for this user');
+        }
+
+        $preRegistration = PreRegistration::where('id', $id)
+            ->where('applicant_type', 'client')
+            ->where('client_id', $client->id)
+            ->first();
+
+        if (! $preRegistration) {
+            return $this->notFound('Pre-order not found');
+        }
+
+        if ($preRegistration->status !== 'pending') {
+            return $this->badRequest('Only pending pre-orders can be cancelled.');
+        }
+
+        $preRegistration->update([
+            'status' => 'cancelled',
+            'cancellation_reason' => $request->validated()['cancellation_reason'],
+            'cancelled_at' => now(),
+            'remarks' => null,
+            'rejection_reason' => null,
+        ]);
+
+        return $this->ok('Pre-order cancelled', [
+            'pre_registration' => new PreRegistrationResource($preRegistration->load(self::RELATIONS)),
+        ]);
+    }
+
     /** Authenticated client: their own submissions and review outcomes. */
     public function mine(): JsonResponse
     {
@@ -160,6 +196,7 @@ class PreRegistrationController extends ApiController
                 'pending' => (clone $countsQuery)->where('status', 'pending')->count(),
                 'approved' => (clone $countsQuery)->where('status', 'approved')->count(),
                 'rejected' => (clone $countsQuery)->where('status', 'rejected')->count(),
+                'cancelled' => (clone $countsQuery)->where('status', 'cancelled')->count(),
             ],
         ]);
     }

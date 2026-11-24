@@ -30,7 +30,9 @@ class PreRegistrationResource extends JsonResource
             'status' => $this->status,
             'remarks' => $this->remarks,
             'rejection_reason' => $this->rejection_reason,
+            'cancellation_reason' => $this->cancellation_reason,
             'reviewed_at' => $this->reviewed_at ? Carbon::parse($this->reviewed_at)->format('F j, Y h:i A') : null,
+            'cancelled_at' => $this->cancelled_at ? Carbon::parse($this->cancelled_at)->format('F j, Y h:i A') : null,
             'created_at' => Carbon::parse($this->created_at)->format('F j, Y h:i A'),
 
             // Visitor details — null for client pre-orders.

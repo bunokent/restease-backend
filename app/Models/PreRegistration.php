@@ -28,6 +28,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'status',
     'remarks',
     'rejection_reason',
+    'cancellation_reason',
+    'cancelled_at',
     'reviewed_by',
     'reviewed_at',
     'client_package_id',
@@ -39,6 +41,7 @@ class PreRegistration extends Model
     protected $casts = [
         'installment_term' => 'integer',
         'reviewed_at' => 'datetime',
+        'cancelled_at' => 'datetime',
     ];
 
     public function client(): BelongsTo
