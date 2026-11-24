@@ -592,8 +592,8 @@ class FuneralCaseEquipmentController extends ApiController
 
     /**
      * Report of dispatch requests whose quantity the custodian changed during
-     * review. Returns the original and adjusted quantities so admins can see
-     * exactly what was modified (e.g. 1 → 5).
+     * review. Results are grouped per funeral case so an admin sees one record
+     * per case and can expand to view all modified dispatch requests within it.
      */
     public function dispatchChanges(Request $request): JsonResponse
     {
@@ -623,40 +623,67 @@ class FuneralCaseEquipmentController extends ApiController
             });
         }
 
-        $dispatches = $query->orderByDesc('reviewed_at')->paginate(10);
+        $allDispatches = $query->orderByDesc('reviewed_at')->get();
 
-        $paginator = $dispatches->toArray();
-        $paginator['data'] = $dispatches->getCollection()
-            ->map(function (FuneralCaseEquipmentDispatch $dispatch) {
-                $detail = $dispatch->itemDetail;
-                $case = $dispatch->funeralCase;
-                $deceased = $case?->deceasedProfile;
+        // Group by funeral case so each case is one record.
+        $grouped = $allDispatches->groupBy('funeral_case_id');
 
-                return [
-                    'id' => $dispatch->id,
-                    'funeral_case_id' => $dispatch->funeral_case_id,
-                    'case_number' => $case?->case_number,
-                    'deceased_name' => $deceased
-                        ? trim($deceased->f_name.' '.$deceased->l_name)
-                        : null,
-                    'item_name' => $detail?->item?->name,
-                    'description' => $detail?->description,
-                    'item_number' => $detail?->item_number,
-                    'unit' => $detail?->item?->unit,
-                    'previous_quantity' => (float) $dispatch->previous_quantity,
-                    'quantity' => (float) $dispatch->quantity,
-                    'status' => $dispatch->status,
-                    'reviewed_by' => $dispatch->reviewer
-                        ? trim($dispatch->reviewer->f_name.' '.$dispatch->reviewer->l_name)
-                        : null,
-                    'reviewed_at' => $dispatch->reviewed_at,
-                    'custodian_feedback' => $dispatch->custodian_feedback,
-                ];
-            })
-            ->values()
-            ->all();
+        $cases = $grouped->map(function ($caseDispatches, $caseId) {
+            $first = $caseDispatches->first();
+            $case = $first->funeralCase;
+            $deceased = $case?->deceasedProfile;
 
-        return $this->ok('Dispatch changes fetched successfully.', $paginator);
+            return [
+                'funeral_case_id' => $caseId,
+                'case_number' => $case?->case_number,
+                'deceased_name' => $deceased
+                    ? trim($deceased->f_name.' '.$deceased->l_name)
+                    : null,
+                'latest_reviewed_at' => $caseDispatches->max('reviewed_at'),
+                'dispatch_count' => $caseDispatches->count(),
+                'dispatches' => $caseDispatches->map(function ($dispatch) {
+                    $detail = $dispatch->itemDetail;
+
+                    return [
+                        'id' => $dispatch->id,
+                        'item_name' => $detail?->item?->name,
+                        'description' => $detail?->description,
+                        'item_number' => $detail?->item_number,
+                        'unit' => $detail?->item?->unit,
+                        'previous_quantity' => (float) $dispatch->previous_quantity,
+                        'quantity' => (float) $dispatch->quantity,
+                        'status' => $dispatch->status,
+                        'reviewed_by' => $dispatch->reviewer
+                            ? trim($dispatch->reviewer->f_name.' '.$dispatch->reviewer->l_name)
+                            : null,
+                        'reviewed_at' => $dispatch->reviewed_at,
+                        'custodian_feedback' => $dispatch->custodian_feedback,
+                    ];
+                })->values()->all(),
+            ];
+        })->values()->all();
+
+        // Manual pagination over grouped cases.
+        $perPage = 10;
+        $currentPage = max(1, (int) $request->query('page', 1));
+        $total = count($cases);
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $offset = ($currentPage - 1) * $perPage;
+        $paginatedCases = array_slice($cases, $offset, $perPage);
+
+        return $this->ok('Dispatch changes fetched successfully.', [
+            'data' => $paginatedCases,
+            'current_page' => $currentPage,
+            'from' => $total > 0 ? $offset + 1 : 0,
+            'to' => min($offset + $perPage, $total),
+            'last_page' => $lastPage,
+            'links' => [],
+            'next_page_url' => $currentPage < $lastPage ? null : null,
+            'path' => request()->path(),
+            'per_page' => $perPage,
+            'prev_page_url' => $currentPage > 1 ? null : null,
+            'total' => $total,
+        ]);
     }
 
     /**
