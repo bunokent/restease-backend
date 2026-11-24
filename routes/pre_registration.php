@@ -13,6 +13,14 @@ Route::prefix('pre-registrations')->group(function () {
         Route::post('/pre-order', [PreRegistrationController::class, 'preOrder']);
     });
 
+    // Only the owning client may cancel a still-pending pre-order.
+    Route::middleware([
+        'auth:sanctum',
+        'role:'.RoleName::Client->value,
+    ])->group(function () {
+        Route::post('/{id}/cancel', [PreRegistrationController::class, 'cancelPreOrder']);
+    });
+
     // Admin/frontdesk review.
     Route::middleware([
         'auth:sanctum',
