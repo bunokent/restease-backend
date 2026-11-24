@@ -20,10 +20,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'dispatched_at',
     'returned_at',
     'client_request_id',
+    'custodian_feedback',
+    'reviewed_by',
+    'reviewed_at',
 ])]
 class FuneralCaseEquipmentDispatch extends Model
 {
     use HasUuids;
+
+    public const STATUS_PENDING = 'pending';
 
     public const STATUS_DISPATCHED = 'dispatched';
 
@@ -44,6 +49,11 @@ class FuneralCaseEquipmentDispatch extends Model
     public function dispatcher(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'dispatched_by');
+    }
+
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'reviewed_by');
     }
 
     public function returns(): HasMany
@@ -91,6 +101,7 @@ class FuneralCaseEquipmentDispatch extends Model
             'quantity_lost' => 'float',
             'dispatched_at' => 'datetime',
             'returned_at' => 'datetime',
+            'reviewed_at' => 'datetime',
         ];
     }
 }

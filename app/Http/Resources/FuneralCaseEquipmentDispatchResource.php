@@ -45,6 +45,15 @@ class FuneralCaseEquipmentDispatchResource extends JsonResource
                 'name' => trim($this->dispatcher->f_name.' '.$this->dispatcher->l_name),
             ] : null),
 
+            'reviewer' => $this->whenLoaded('reviewer', fn () => $this->reviewer ? [
+                'id' => $this->reviewer->id,
+                'name' => trim($this->reviewer->f_name.' '.$this->reviewer->l_name),
+            ] : null),
+
+            'custodian_feedback' => $this->custodian_feedback,
+            'reviewed_by' => $this->reviewed_by,
+            'reviewed_at' => $this->reviewed_at,
+
             'dispatched_at' => $this->dispatched_at,
             'returned_at' => $this->returned_at,
 

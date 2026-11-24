@@ -24,10 +24,12 @@ return new class extends Migration
         });
 
         // At least one of purchase_order_id / payment_batch_id must be present.
-        DB::statement(
-            'ALTER TABLE payment_purchase ADD CONSTRAINT payment_purchase_reference_check '.
-            'CHECK (purchase_order_id IS NOT NULL OR payment_batch_id IS NOT NULL)'
-        );
+        if (DB::getDriverName() !== 'sqlite') {
+            DB::statement(
+                'ALTER TABLE payment_purchase ADD CONSTRAINT payment_purchase_reference_check '.
+                'CHECK (purchase_order_id IS NOT NULL OR payment_batch_id IS NOT NULL)'
+            );
+        }
     }
 
     /**
@@ -35,7 +37,9 @@ return new class extends Migration
      */
     public function down(): void
     {
-        DB::statement('ALTER TABLE payment_purchase DROP CONSTRAINT IF EXISTS payment_purchase_reference_check');
+        if (DB::getDriverName() !== 'sqlite') {
+            DB::statement('ALTER TABLE payment_purchase DROP CONSTRAINT IF EXISTS payment_purchase_reference_check');
+        }
 
         Schema::table('payment_purchase', function (Blueprint $table) {
             $table->dropConstrainedForeignId('payment_batch_id');

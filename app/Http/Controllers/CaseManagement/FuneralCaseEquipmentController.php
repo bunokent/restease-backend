@@ -11,6 +11,7 @@ use App\Exceptions\CustomValidationException;
 use App\Http\Controllers\ApiController;
 use App\Http\Requests\CaseManagement\DispatchEquipmentRequest;
 use App\Http\Requests\CaseManagement\ReturnEquipmentRequest;
+use App\Http\Requests\CaseManagement\ReviewEquipmentRequest;
 use App\Http\Resources\FuneralCaseEquipmentDispatchResource;
 use App\Models\Employee;
 use App\Models\FuneralCase;
@@ -54,6 +55,9 @@ class FuneralCaseEquipmentController extends ApiController
     private function payload(FuneralCase $funeralCase): array
     {
         $dispatches = $funeralCase->equipmentDispatches()
+            // A pending row is a request for review, not stock in the field.
+            // It lives in the custodian's queue until it is approved or changed.
+            ->where('status', '!=', FuneralCaseEquipmentDispatch::STATUS_PENDING)
             ->with(['itemDetail.item', 'dispatcher', 'returns.returnedBy', 'returns.returnHistories.returnedBy', 'dispatchHistories.dispatcher'])
             ->orderByDesc('dispatched_at')
             ->get();
@@ -184,6 +188,16 @@ class FuneralCaseEquipmentController extends ApiController
                         ->lockForUpdate()
                         ->first();
 
+                    // A pending row was auto-created from the predefined list.
+                    // It must go through the custodian's review first — direct
+                    // dispatch would skip that approval and the chosen deliverer.
+                    if ($dispatch?->status === FuneralCaseEquipmentDispatch::STATUS_PENDING) {
+                        throw new CustomValidationException(
+                            "items.{$index}.item_detail_id",
+                            'This item has a pending dispatch request that must be reviewed by the custodian first.'
+                        );
+                    }
+
                     // Idempotency: an identical re-submit was already applied.
                     if (
                         $dispatch
@@ -257,27 +271,6 @@ class FuneralCaseEquipmentController extends ApiController
     }
 
     /**
-     * Status derived from how much of the dispatched quantity is accounted for
-     * (good returns + damaged + lost).
-     */
-    private function resolveStatus(FuneralCaseEquipmentDispatch $dispatch): string
-    {
-        $accounted = (float) $dispatch->quantity_returned
-            + (float) $dispatch->quantity_damaged
-            + (float) $dispatch->quantity_lost;
-
-        if ($accounted <= 0) {
-            return FuneralCaseEquipmentDispatch::STATUS_DISPATCHED;
-        }
-
-        if ($accounted + 1e-9 >= (float) $dispatch->quantity) {
-            return FuneralCaseEquipmentDispatch::STATUS_RETURNED;
-        }
-
-        return FuneralCaseEquipmentDispatch::STATUS_PARTIALLY_RETURNED;
-    }
-
-    /**
      * Resolve and validate the employee who will physically deliver / return
      * the equipment — restricted to Driver or Rider roles.
      */
@@ -311,6 +304,27 @@ class FuneralCaseEquipmentController extends ApiController
     }
 
     /**
+     * Status derived from how much of the dispatched quantity is accounted for
+     * (good returns + damaged + lost).
+     */
+    private function resolveStatus(FuneralCaseEquipmentDispatch $dispatch): string
+    {
+        $accounted = (float) $dispatch->quantity_returned
+            + (float) $dispatch->quantity_damaged
+            + (float) $dispatch->quantity_lost;
+
+        if ($accounted <= 0) {
+            return FuneralCaseEquipmentDispatch::STATUS_DISPATCHED;
+        }
+
+        if ($accounted + 1e-9 >= (float) $dispatch->quantity) {
+            return FuneralCaseEquipmentDispatch::STATUS_RETURNED;
+        }
+
+        return FuneralCaseEquipmentDispatch::STATUS_PARTIALLY_RETURNED;
+    }
+
+    /**
      * Record one dispatch event in the history table — who delivered, when,
      * and how many — for every submit (including repeated dispatches).
      */
@@ -328,29 +342,6 @@ class FuneralCaseEquipmentController extends ApiController
             'dispatched_by' => $dispatchedBy,
             'dispatched_at' => $dispatch->dispatched_at ?? now(),
             'client_request_id' => $clientRequestId,
-        ]);
-    }
-
-    /**
-     * Record one return event in the history table — who returned, when, and
-     * how many good / damaged / lost — for every return submit.
-     */
-    private function recordReturnHistory(
-        FuneralCaseEquipmentReturn $return,
-        FuneralCaseEquipmentDispatch $dispatch,
-        string $returnedBy
-    ): void {
-        FuneralCaseEquipmentReturnHistory::create([
-            'return_id' => $return->id,
-            'funeral_case_id' => $dispatch->funeral_case_id,
-            'dispatch_id' => $dispatch->id,
-            'item_detail_id' => $dispatch->item_detail_id,
-            'quantity' => (float) $return->quantity,
-            'quantity_damaged' => (float) $return->quantity_damaged,
-            'quantity_lost' => (float) $return->quantity_lost,
-            'notes' => $return->notes,
-            'returned_by' => $returnedBy,
-            'returned_at' => $return->returned_at ?? now(),
         ]);
     }
 
@@ -475,6 +466,29 @@ class FuneralCaseEquipmentController extends ApiController
     }
 
     /**
+     * Record one return event in the history table — who returned, when, and
+     * how many good / damaged / lost — for every return submit.
+     */
+    private function recordReturnHistory(
+        FuneralCaseEquipmentReturn $return,
+        FuneralCaseEquipmentDispatch $dispatch,
+        string $returnedBy
+    ): void {
+        FuneralCaseEquipmentReturnHistory::create([
+            'return_id' => $return->id,
+            'funeral_case_id' => $dispatch->funeral_case_id,
+            'dispatch_id' => $dispatch->id,
+            'item_detail_id' => $dispatch->item_detail_id,
+            'quantity' => (float) $return->quantity,
+            'quantity_damaged' => (float) $return->quantity_damaged,
+            'quantity_lost' => (float) $return->quantity_lost,
+            'notes' => $return->notes,
+            'returned_by' => $returnedBy,
+            'returned_at' => $return->returned_at ?? now(),
+        ]);
+    }
+
+    /**
      * Report of every damaged / lost unit recorded on returns.
      */
     public function damageLoss(Request $request): JsonResponse
@@ -543,5 +557,208 @@ class FuneralCaseEquipmentController extends ApiController
         ];
 
         return $this->ok('Damage and loss report fetched successfully.', $paginator);
+    }
+
+    /**
+     * Pending equipment dispatch requests for a case  created automatically
+     * when the case is approved (burial only). The property custodian reviews
+     * each one and either approves the dispatch or requests changes.
+     */
+    public function pendingRequests(FuneralCase $funeralCase): JsonResponse
+    {
+        try {
+            $dispatches = $funeralCase->equipmentDispatches()
+                ->where('status', FuneralCaseEquipmentDispatch::STATUS_PENDING)
+                ->with(['itemDetail.item', 'dispatcher', 'reviewer'])
+                ->orderByDesc('created_at')
+                ->get();
+
+            return $this->ok('Pending equipment requests fetched successfully.', [
+                'dispatches' => FuneralCaseEquipmentDispatchResource::collection($dispatches)->resolve(),
+            ]);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch pending requests: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * All pending equipment dispatch requests grouped by funeral case — for the
+     * property custodian's dedicated review page. Each case groups its pending
+     * items so the custodian can review and act on all items at once.
+     */
+    public function allPendingRequests(): JsonResponse
+    {
+        try {
+            $dispatches = FuneralCaseEquipmentDispatch::with(['itemDetail.item', 'funeralCase.deceasedProfile', 'dispatcher', 'reviewer'])
+                ->where('status', FuneralCaseEquipmentDispatch::STATUS_PENDING)
+                ->orderByDesc('created_at')
+                ->get();
+
+            // Group dispatches by funeral case
+            $grouped = $dispatches->groupBy('funeral_case_id');
+
+            $cases = $grouped->map(function ($caseDispatches, $caseId) {
+                $first = $caseDispatches->first();
+                $funeralCase = $first->funeralCase;
+
+                return [
+                    'funeral_case_id' => $caseId,
+                    'case_number' => $funeralCase?->case_number ?? '—',
+                    'deceased_name' => $funeralCase?->deceasedProfile
+                        ? trim($funeralCase->deceasedProfile->f_name.' '.$funeralCase->deceasedProfile->l_name)
+                        : '—',
+                    'created_at' => $funeralCase?->created_at,
+                    'dispatches' => FuneralCaseEquipmentDispatchResource::collection($caseDispatches->values()->all())->resolve(),
+                ];
+            })->values()->all();
+
+            return $this->ok('All pending equipment requests fetched successfully.', [
+                'cases' => $cases,
+            ]);
+        } catch (Throwable $e) {
+            return $this->dump('Failed to fetch all pending requests: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Bulk review all pending dispatch requests for a funeral case. The
+     * property custodian either approves them — choosing the driver/rider who
+     * will deliver the items — or requests changes, which keeps the requests
+     * pending and records feedback and any adjusted quantities.
+     */
+    public function reviewPendingCaseRequests(
+        ReviewEquipmentRequest $request,
+        FuneralCase $funeralCase
+    ): JsonResponse {
+        $data = $request->validated();
+        $isApproval = $data['action'] === 'approve';
+
+        $pendingDispatches = FuneralCaseEquipmentDispatch::with('itemDetail.item')
+            ->where('funeral_case_id', $funeralCase->id)
+            ->where('status', FuneralCaseEquipmentDispatch::STATUS_PENDING)
+            ->get();
+
+        if ($pendingDispatches->isEmpty()) {
+            return $this->notFound('No pending dispatch requests found for this case.');
+        }
+
+        $custodianId = Auth::user()?->employee?->id;
+
+        try {
+            // Approval requires a real driver/rider; "changes" never assigns
+            // one because no stock has moved yet.
+            $dispatchedBy = $isApproval
+                ? $this->resolveDeliverer($data['dispatched_by'] ?? null, 'dispatched_by')
+                : null;
+
+            $reviewedCount = 0;
+
+            DB::transaction(function () use ($data, $pendingDispatches, $funeralCase, $custodianId, $isApproval, $dispatchedBy, &$reviewedCount) {
+                $overrides = collect($data['items'] ?? [])->keyBy('item_detail_id');
+
+                foreach ($pendingDispatches as $queuedDispatch) {
+                    // Lock each row inside the transaction; another custodian
+                    // may have reviewed it since the queue was loaded.
+                    $dispatch = FuneralCaseEquipmentDispatch::with('itemDetail.item')
+                        ->whereKey($queuedDispatch->id)
+                        ->where('status', FuneralCaseEquipmentDispatch::STATUS_PENDING)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $dispatch) {
+                        continue;
+                    }
+
+                    // Optional quantity adjustment when requesting changes.
+                    if (! $isApproval && $overrides->has($dispatch->item_detail_id)) {
+                        $quantity = (float) $overrides[$dispatch->item_detail_id]['quantity'];
+
+                        app(ValidateQuantity::class)->execute(
+                            unit: $dispatch->itemDetail?->item?->unit,
+                            quantity: $quantity,
+                            field: 'items.'.$dispatch->id.'.quantity',
+                            verb: 'requested',
+                        );
+
+                        $dispatch->quantity = $quantity;
+                    }
+
+                    $dispatch->reviewed_by = $custodianId;
+                    $dispatch->reviewed_at = now();
+                    $dispatch->custodian_feedback = $data['feedback'] ?? null;
+
+                    if ($isApproval) {
+                        // Re-read and lock stock inside the transaction so a
+                        // concurrent approval cannot spend the same units twice.
+                        $itemDetail = ItemDetail::with('item')
+                            ->whereKey($dispatch->item_detail_id)
+                            ->lockForUpdate()
+                            ->first();
+
+                        if (! $itemDetail) {
+                            throw new CustomValidationException(
+                                'items.'.$dispatch->id.'.item_detail_id',
+                                'Item does not exist.'
+                            );
+                        }
+
+                        $quantity = (float) $dispatch->quantity;
+
+                        app(ValidateQuantity::class)->execute(
+                            unit: $itemDetail->item?->unit,
+                            quantity: $quantity,
+                            field: 'items.'.$dispatch->id.'.quantity',
+                            verb: 'dispatched',
+                        );
+
+                        if ((float) $itemDetail->stock < $quantity) {
+                            throw new CustomValidationException(
+                                'items.'.$dispatch->id.'.quantity',
+                                'Insufficient stock for '.$itemDetail->description.'. Available: '.(float) $itemDetail->stock.'.'
+                            );
+                        }
+
+                        $dispatch->status = FuneralCaseEquipmentDispatch::STATUS_DISPATCHED;
+                        $dispatch->dispatched_by = $dispatchedBy;
+                        $dispatch->dispatched_at = now();
+
+                        $this->recordDispatchHistory($dispatch, $quantity, $dispatchedBy, $dispatch->client_request_id);
+
+                        app(UpdateStock::class)->execute(
+                            itemDetail: $itemDetail,
+                            stockChange: -$quantity,
+                            logType: ItemInventoryLogType::Dispatch->value,
+                            funeralCase: $funeralCase,
+                            note: "Dispatched to {$funeralCase->case_number} (approved by custodian)",
+                        );
+                    } else {
+                        $dispatch->status = FuneralCaseEquipmentDispatch::STATUS_PENDING;
+                    }
+
+                    $dispatch->save();
+                    $reviewedCount++;
+                }
+            });
+
+            return $this->ok(
+                $isApproval
+                    ? 'All equipment dispatch requests approved successfully.'
+                    : 'Changes requested for all pending dispatch requests.',
+                [
+                    'funeral_case_id' => $funeralCase->id,
+                    'case_number' => $funeralCase->case_number,
+                    'action' => $data['action'],
+                    'reviewed_dispatches' => $reviewedCount,
+                ]
+            );
+        } catch (CustomValidationException $exception) {
+            return $this->unprocessableEntity([
+                'errors' => [
+                    $exception->getField() => [$exception->getErrorMessage()],
+                ],
+            ]);
+        } catch (Throwable $throwable) {
+            return $this->internalServerError('Failed to review dispatch requests: '.$throwable->getMessage());
+        }
     }
 }

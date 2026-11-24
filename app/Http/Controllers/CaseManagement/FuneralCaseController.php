@@ -6,6 +6,7 @@ use App\Actions\GenerateToken;
 use App\Actions\SendVerificationEmail;
 use App\Actions\UpdateCasketStock;
 use App\Enums\CasketInventoryLogType;
+use App\Enums\ItemType;
 use App\Enums\RoleName;
 use App\Enums\TokenType;
 use App\Http\Controllers\ApiController;
@@ -27,8 +28,12 @@ use App\Models\ClientPackage;
 use App\Models\ClientPackageDetail;
 use App\Models\DeceasedProfile;
 use App\Models\FuneralCase;
+use App\Models\FuneralCaseEquipmentDispatch;
+use App\Models\ItemDetail;
+use App\Models\Notification;
 use App\Models\Role;
 use App\Models\ServicePackage;
+use App\Models\SystemSetting;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -37,6 +42,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -1092,6 +1098,18 @@ class FuneralCaseController extends ApiController
                 ClientPlanController::updatePaymentStatus($detail);
             });
 
+            // Auto-create pending equipment dispatch requests for burial cases
+            // AFTER the transaction so a failure here doesn't block approval.
+            if ($funeralCase->interment_type !== 'cremation') {
+                try {
+                    $this->autoCreateEquipmentDispatchRequest($funeralCase);
+                    $this->notifyPendingEquipmentRequest($funeralCase);
+                } catch (Throwable $e) {
+                    // Non-fatal: log and continue — case is still approved.
+                    Log::warning('Failed to auto-create equipment dispatch request: '.$e->getMessage());
+                }
+            }
+
             return $this->ok(
                 'Case approved and payment processed successfully.',
                 new FuneralCaseResource(
@@ -1153,5 +1171,99 @@ class FuneralCaseController extends ApiController
         $case = FuneralCase::findOrFail($caseId);
 
         return $this->ok('Funeral case fetched successfully.', $this->caseResource($case));
+    }
+
+    /**
+     * Auto-create pending equipment dispatch requests for a newly approved
+     * burial case. The admin-configured predefined list supplies both the
+     * items and their requested quantities; when the list is empty or invalid
+     * we fall back to every standard wake item at quantity one.
+     *
+     * Stock is NOT deducted here — only when the custodian approves the
+     * request.
+     */
+    private function autoCreateEquipmentDispatchRequest(FuneralCase $funeralCase): void
+    {
+        $predefinedQuantities = [];
+        $predefined = SystemSetting::get('predefined_dispatch_items');
+
+        if (is_string($predefined) && $predefined !== '') {
+            $decoded = json_decode($predefined, true);
+
+            if (is_array($decoded)) {
+                foreach ($decoded as $row) {
+                    if (! is_array($row)) {
+                        continue;
+                    }
+
+                    $itemDetailId = $row['item_detail_id'] ?? null;
+                    $quantity = (float) ($row['quantity'] ?? 1);
+
+                    if (is_string($itemDetailId) && $quantity > 0) {
+                        $predefinedQuantities[$itemDetailId] = $quantity;
+                    }
+                }
+            }
+        }
+
+        $query = ItemDetail::with('item')
+            ->whereHas('item', function ($query) {
+                $query->where('type', ItemType::Standard->value)
+                    ->where('is_wake_item', true);
+            });
+
+        if ($predefinedQuantities !== []) {
+            $query->whereIn('id', array_keys($predefinedQuantities));
+        }
+
+        foreach ($query->get() as $itemDetail) {
+            // firstOrCreate keeps this safe if approval is ever retried and
+            // avoids colliding with the case + item unique index.
+            FuneralCaseEquipmentDispatch::firstOrCreate(
+                [
+                    'funeral_case_id' => $funeralCase->id,
+                    'item_detail_id' => $itemDetail->id,
+                ],
+                [
+                    'quantity' => $predefinedQuantities[$itemDetail->id] ?? 1,
+                    'status' => FuneralCaseEquipmentDispatch::STATUS_PENDING,
+                    'dispatched_by' => null,
+                    'dispatched_at' => null,
+                    'client_request_id' => null,
+                ]
+            );
+        }
+    }
+
+    /**
+     * Notify all property custodians that a new pending equipment dispatch
+     * request has been created for an approved case.
+     */
+    private function notifyPendingEquipmentRequest(FuneralCase $funeralCase): void
+    {
+        $hasPendingRequests = $funeralCase->equipmentDispatches()
+            ->where('status', FuneralCaseEquipmentDispatch::STATUS_PENDING)
+            ->exists();
+
+        if (! $hasPendingRequests) {
+            return;
+        }
+
+        $custodians = User::query()
+            ->whereHas('roles', function ($query) {
+                $query->where('name', RoleName::PropertyCustodian->value);
+            })
+            ->get();
+
+        foreach ($custodians as $custodian) {
+            Notification::create([
+                'user_id' => $custodian->id,
+                'type' => 'equipment_dispatch_requested',
+                'title' => 'Equipment Dispatch Request',
+                'message' => "A new wake equipment dispatch request is ready for review for case {$funeralCase->case_number}.",
+                'link' => '/pc/dispatch-requests',
+                'is_read' => false,
+            ]);
+        }
     }
 }
