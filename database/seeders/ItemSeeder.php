@@ -22,6 +22,7 @@ class ItemSeeder extends Seeder
                 'type' => ItemType::Standard->value,
                 'unit' => 'piece',
                 'is_wake_item' => true,
+                'stock' => 50,
                 'details' => [
                     'Standard folding chair for wake use',
                     'Metal frame with cushioned seat',
@@ -32,6 +33,7 @@ class ItemSeeder extends Seeder
                 'type' => ItemType::Standard->value,
                 'unit' => 'piece',
                 'is_wake_item' => true,
+                'stock' => 20,
                 'details' => [
                     'Decorative flower stand for funeral chapel',
                 ],
@@ -41,6 +43,7 @@ class ItemSeeder extends Seeder
                 'type' => ItemType::Standard->value,
                 'unit' => 'set',
                 'is_wake_item' => true,
+                'stock' => 30,
                 'description' => 'Memorial candle set for wake service',
             ],
             [
@@ -48,6 +51,7 @@ class ItemSeeder extends Seeder
                 'type' => ItemType::Standard->value,
                 'unit' => 'set',
                 'is_wake_item' => true,
+                'stock' => 10,
                 'description' => 'Portable PA system for chapel use',
             ],
             [
@@ -62,6 +66,7 @@ class ItemSeeder extends Seeder
                 'type' => ItemType::Standard->value,
                 'unit' => 'piece',
                 'is_wake_item' => true,
+                'stock' => 40,
                 'description' => 'Guest book for wake attendees to sign',
             ],
             [
@@ -69,6 +74,7 @@ class ItemSeeder extends Seeder
                 'type' => ItemType::Standard->value,
                 'unit' => 'piece',
                 'is_wake_item' => true,
+                'stock' => 15,
                 'description' => 'Fresh flower wreath for funeral service',
             ],
             [
@@ -76,6 +82,7 @@ class ItemSeeder extends Seeder
                 'type' => ItemType::Standard->value,
                 'unit' => 'piece',
                 'is_wake_item' => true,
+                'stock' => 20,
                 'description' => 'Stand for condolence book at chapel entrance',
             ],
             [
@@ -222,7 +229,7 @@ class ItemSeeder extends Seeder
                     'item_id' => $item->id,
                     'item_number' => app(GenerateItemNumber::class)->execute(),
                     'description' => $desc,
-                    'stock' => 0,
+                    'stock' => $itemData['stock'] ?? 0,
                 ]);
             }
         }

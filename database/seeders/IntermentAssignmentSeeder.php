@@ -33,13 +33,13 @@ use Throwable;
  */
 class IntermentAssignmentSeeder extends Seeder
 {
-    /** The fixed window the assignments are spread across (inclusive). */
-    private string $startDate = '2026-11-01';
-
-    private string $endDate = '2026-11-15';
-
     /** How many of the most recent trips are left open for the driver. */
     private const ACTIVE_ASSIGNMENTS = 3;
+
+    /** The fixed window the assignments are spread across (inclusive). */
+    private string $startDate = '2026-12-01';
+
+    private string $endDate = '2026-12-15';
 
     /**
      * @throws Throwable
