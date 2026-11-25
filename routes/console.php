@@ -19,3 +19,7 @@ Schedule::command('packages:monitor-overdue')->monthly();
 
 // Drop a daily low / out-of-stock summary in every Property Custodian's bell.
 Schedule::command('inventory:stock-alert')->daily();
+
+// Alert admins and property custodians when wake equipment stays with a case
+// past the configurable day limit (default 40 days).
+Schedule::command('wake-items:check-overdue')->daily();

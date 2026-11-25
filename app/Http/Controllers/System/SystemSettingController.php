@@ -9,6 +9,7 @@ use App\Enums\RoleName;
 use App\Http\Controllers\ApiController;
 use App\Models\ItemDetail;
 use App\Models\SystemSetting;
+use App\Support\Notifications\WakeItemOverdueNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -35,8 +36,11 @@ class SystemSettingController extends ApiController
     /**
      * Update a system setting value by key.
      */
-    public function update(Request $request, string $key): JsonResponse
-    {
+    public function update(
+        Request $request,
+        string $key,
+        WakeItemOverdueNotification $wakeNotifications
+    ): JsonResponse {
         if (! $this->canManageSystem()) {
             return $this->unauthorized();
         }
@@ -104,9 +108,32 @@ class SystemSettingController extends ApiController
             };
         }
 
+        // The wake-item day limit drives the daily overdue alert, so keep it
+        // a sane whole number instead of letting bad values disable the check.
+        if ($key === WakeItemOverdueNotification::SETTING_KEY) {
+            $rules['value'][] = function ($attribute, $value, $fail) {
+                if (filter_var($value, FILTER_VALIDATE_INT) === false
+                    || (int) $value < 1
+                    || (int) $value > 3650
+                ) {
+                    $fail('The wake item day limit must be a whole number between 1 and 3650.');
+                }
+            };
+        }
+
         $data = $request->validate($rules);
 
+        $previousValue = SystemSetting::get($key);
+
         SystemSetting::set($key, $data['value']);
+
+        // Re-evaluate items against the new threshold; otherwise an already
+        // flagged item would never be re-notified under a tighter limit.
+        if ($key === WakeItemOverdueNotification::SETTING_KEY
+            && (string) $previousValue !== (string) $data['value']
+        ) {
+            $wakeNotifications->resetNotifiedFlags();
+        }
 
         return $this->ok('Setting updated successfully.', [
             'key' => $key,
