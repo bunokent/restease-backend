@@ -148,10 +148,10 @@ class FuneralCaseEquipmentController extends ApiController
         $data = $request->validated();
         $clientRequestId = $data['client_request_id'] ?? null;
 
-        // The custodian picks the driver/rider who physically delivers the items.
-        $dispatchedBy = $this->resolveDeliverer($data['dispatched_by'], 'dispatched_by');
-
         try {
+            // The custodian picks the driver/rider who physically delivers the items.
+            $dispatchedBy = $this->resolveDeliverer($data['dispatched_by'], 'dispatched_by');
+
             DB::transaction(function () use ($data, $funeralCase, $dispatchedBy, $clientRequestId) {
                 foreach ($data['items'] as $index => $line) {
                     // Lock the row so two concurrent dispatches cannot both
@@ -345,35 +345,6 @@ class FuneralCaseEquipmentController extends ApiController
             'dispatched_at' => $dispatch->dispatched_at ?? now(),
             'client_request_id' => $clientRequestId,
         ]);
-    }
-
-    /**
-     * Notify all admins that a custodian requested changes to a dispatch
-     * request, including what was adjusted and the custodian's feedback.
-     */
-    private function notifyAdminOfChangesRequested(
-        FuneralCase $funeralCase,
-        ?string $feedback,
-        int $reviewedCount
-    ): void {
-        $admins = User::query()
-            ->whereHas('roles', function ($query) {
-                $query->where('name', RoleName::Admin->value);
-            })
-            ->get();
-
-        foreach ($admins as $admin) {
-            Notification::create([
-                'user_id' => $admin->id,
-                'type' => 'equipment_dispatch_changes_requested',
-                'title' => 'Equipment Dispatch Changes Requested',
-                'message' => 'The custodian requested changes to '.$reviewedCount.
-                    ' dispatch item(s) for case '.$funeralCase->case_number.
-                    '. '.($feedback ?: 'No feedback provided.'),
-                'link' => '/admin/dispatch-requests',
-                'is_read' => false,
-            ]);
-        }
     }
 
     /**
@@ -624,9 +595,10 @@ class FuneralCaseEquipmentController extends ApiController
     }
 
     /**
-     * Report of dispatch requests whose quantity the custodian changed during
-     * review. Results are grouped per funeral case so an admin sees one record
-     * per case and can expand to view all modified dispatch requests within it.
+     * Admin dispatch-request overview: one row per funeral case with the
+     * custodian's review outcome, aggregate dispatch status, change count,
+     * damage/loss flag, reviewer and deliverer. Expanding a case reveals every
+     * item request, with the custodian-adjusted quantities highlighted.
      */
     public function dispatchChanges(Request $request): JsonResponse
     {
@@ -637,20 +609,26 @@ class FuneralCaseEquipmentController extends ApiController
                 'funeralCase.deceasedProfile',
                 'itemDetail.item',
                 'reviewer',
-            ])
-            ->whereNotNull('previous_quantity')
-            ->whereColumn('previous_quantity', '!=', 'quantity');
+                'dispatcher',
+            ]);
 
         if ($search !== '') {
             $term = '%'.strtolower($search).'%';
 
             $query->where(function ($q) use ($term) {
-                $q->whereHas('funeralCase', fn ($case) => $case->whereRaw('LOWER(case_number) LIKE ?', [$term]))
+                $q->whereHas('funeralCase', function ($case) use ($term) {
+                    $case->whereRaw('LOWER(case_number) LIKE ?', [$term])
+                        ->orWhereHas('deceasedProfile', fn ($deceased) => $deceased
+                            ->whereRaw("LOWER(CONCAT(f_name, ' ', l_name)) LIKE ?", [$term]));
+                })
                     ->orWhereHas('itemDetail', function ($detail) use ($term) {
                         $detail->whereRaw('LOWER(description) LIKE ?', [$term])
                             ->orWhereHas('item', fn ($item) => $item->whereRaw('LOWER(name) LIKE ?', [$term]));
                     })
                     ->orWhereHas('reviewer', function ($employee) use ($term) {
+                        $employee->whereRaw("LOWER(CONCAT(f_name, ' ', l_name)) LIKE ?", [$term]);
+                    })
+                    ->orWhereHas('dispatcher', function ($employee) use ($term) {
                         $employee->whereRaw("LOWER(CONCAT(f_name, ' ', l_name)) LIKE ?", [$term]);
                     });
             });
@@ -659,12 +637,48 @@ class FuneralCaseEquipmentController extends ApiController
         $allDispatches = $query->orderByDesc('reviewed_at')->get();
 
         // Group by funeral case so each case is one record.
-        $grouped = $allDispatches->groupBy('funeral_case_id');
-
-        $cases = $grouped->map(function ($caseDispatches, $caseId) {
-            $first = $caseDispatches->first();
-            $case = $first->funeralCase;
+        $cases = $allDispatches->groupBy('funeral_case_id')->map(function ($caseDispatches, $caseId) {
+            $case = $caseDispatches->first()?->funeralCase;
             $deceased = $case?->deceasedProfile;
+
+            $changed = $caseDispatches->filter(fn ($dispatch) => $dispatch->previous_quantity !== null
+                && (float) $dispatch->previous_quantity !== (float) $dispatch->quantity);
+
+            $statuses = $caseDispatches->pluck('status')->unique()->values()->all();
+            $pending = FuneralCaseEquipmentDispatch::STATUS_PENDING;
+
+            // One aggregate status for the case. Any pending item still needs
+            // the custodian's attention, so it wins over the other states.
+            if (in_array($pending, $statuses, true)) {
+                $aggregateStatus = $pending;
+            } elseif ($statuses === [FuneralCaseEquipmentDispatch::STATUS_CANCELLED]) {
+                $aggregateStatus = FuneralCaseEquipmentDispatch::STATUS_CANCELLED;
+            } elseif ($statuses === [FuneralCaseEquipmentDispatch::STATUS_RETURNED]) {
+                $aggregateStatus = FuneralCaseEquipmentDispatch::STATUS_RETURNED;
+            } elseif (array_intersect([
+                FuneralCaseEquipmentDispatch::STATUS_DISPATCHED,
+                FuneralCaseEquipmentDispatch::STATUS_PARTIALLY_RETURNED,
+                FuneralCaseEquipmentDispatch::STATUS_RETURNED,
+            ], $statuses) !== []) {
+                $aggregateStatus = FuneralCaseEquipmentDispatch::STATUS_DISPATCHED;
+            } else {
+                $aggregateStatus = $statuses[0] ?? $pending;
+            }
+
+            $reviewOutcome = in_array($pending, $statuses, true)
+                ? 'pending'
+                : ($changed->isNotEmpty() ? 'changes_requested' : 'approved');
+
+            $latestReviewed = $caseDispatches
+                ->filter(fn ($dispatch) => $dispatch->reviewed_at !== null)
+                ->sortByDesc('reviewed_at')
+                ->first();
+
+            $deliverer = $caseDispatches->first(fn ($dispatch) => $dispatch->dispatcher !== null)?->dispatcher;
+
+            $damageLossCount = (float) $caseDispatches->sum(
+                fn ($dispatch) => (float) $dispatch->quantity_damaged + (float) $dispatch->quantity_lost
+            );
 
             return [
                 'funeral_case_id' => $caseId,
@@ -672,10 +686,22 @@ class FuneralCaseEquipmentController extends ApiController
                 'deceased_name' => $deceased
                     ? trim($deceased->f_name.' '.$deceased->l_name)
                     : null,
-                'latest_reviewed_at' => $caseDispatches->max('reviewed_at'),
+                'review_outcome' => $reviewOutcome,
+                'dispatch_status' => $aggregateStatus,
                 'dispatch_count' => $caseDispatches->count(),
+                'changed_count' => $changed->count(),
+                'damage_loss_count' => $damageLossCount,
+                'latest_reviewed_at' => $latestReviewed?->reviewed_at,
+                'reviewer_name' => $latestReviewed?->reviewer
+                    ? trim($latestReviewed->reviewer->f_name.' '.$latestReviewed->reviewer->l_name)
+                    : null,
+                'deliverer_name' => $deliverer
+                    ? trim($deliverer->f_name.' '.$deliverer->l_name)
+                    : null,
                 'dispatches' => $caseDispatches->map(function ($dispatch) {
                     $detail = $dispatch->itemDetail;
+                    $dispatcher = $dispatch->dispatcher;
+                    $reviewer = $dispatch->reviewer;
 
                     return [
                         'id' => $dispatch->id,
@@ -683,11 +709,20 @@ class FuneralCaseEquipmentController extends ApiController
                         'description' => $detail?->description,
                         'item_number' => $detail?->item_number,
                         'unit' => $detail?->item?->unit,
-                        'previous_quantity' => (float) $dispatch->previous_quantity,
+                        'previous_quantity' => $dispatch->previous_quantity !== null
+                            ? (float) $dispatch->previous_quantity
+                            : null,
                         'quantity' => (float) $dispatch->quantity,
+                        'changed' => $dispatch->previous_quantity !== null
+                            && (float) $dispatch->previous_quantity !== (float) $dispatch->quantity,
                         'status' => $dispatch->status,
-                        'reviewed_by' => $dispatch->reviewer
-                            ? trim($dispatch->reviewer->f_name.' '.$dispatch->reviewer->l_name)
+                        'quantity_damaged' => (float) $dispatch->quantity_damaged,
+                        'quantity_lost' => (float) $dispatch->quantity_lost,
+                        'dispatcher_name' => $dispatcher
+                            ? trim($dispatcher->f_name.' '.$dispatcher->l_name)
+                            : null,
+                        'reviewed_by' => $reviewer
+                            ? trim($reviewer->f_name.' '.$reviewer->l_name)
                             : null,
                         'reviewed_at' => $dispatch->reviewed_at,
                         'custodian_feedback' => $dispatch->custodian_feedback,
@@ -695,6 +730,28 @@ class FuneralCaseEquipmentController extends ApiController
                 })->values()->all(),
             ];
         })->values()->all();
+
+        // Exception-driven order: unreviewed first, then custodian changes,
+        // then damage/loss, then most recently reviewed.
+        $priority = static fn (array $case): int => match ($case['review_outcome']) {
+            'pending' => 0,
+            'changes_requested' => 1,
+            default => 2,
+        };
+
+        usort($cases, function (array $a, array $b) use ($priority) {
+            $outcome = $priority($a) <=> $priority($b);
+            if ($outcome !== 0) {
+                return $outcome;
+            }
+
+            $damage = $b['damage_loss_count'] <=> $a['damage_loss_count'];
+            if ($damage !== 0) {
+                return $damage;
+            }
+
+            return strcmp((string) $b['latest_reviewed_at'], (string) $a['latest_reviewed_at']);
+        });
 
         // Manual pagination over grouped cases.
         $perPage = 10;
@@ -704,7 +761,7 @@ class FuneralCaseEquipmentController extends ApiController
         $offset = ($currentPage - 1) * $perPage;
         $paginatedCases = array_slice($cases, $offset, $perPage);
 
-        return $this->ok('Dispatch changes fetched successfully.', [
+        return $this->ok('Dispatch requests fetched successfully.', [
             'data' => $paginatedCases,
             'current_page' => $currentPage,
             'from' => $total > 0 ? $offset + 1 : 0,
@@ -830,7 +887,7 @@ class FuneralCaseEquipmentController extends ApiController
                     }
 
                     // Optional quantity adjustment when requesting changes.
-                    // A quantity of 0 means the item is removed/cancelled.
+                    // A quantity of 0 means the item is removed/canceled.
                     $adjustedQuantity = null;
                     if (! $isApproval && $overrides->has($dispatch->item_detail_id)) {
                         $adjustedQuantity = (float) $overrides[$dispatch->item_detail_id]['quantity'];
@@ -909,7 +966,7 @@ class FuneralCaseEquipmentController extends ApiController
                         );
                     } else {
                         // When requesting changes: if quantity was adjusted to 0,
-                        // mark the item cancelled (removed). Otherwise keep pending
+                        // mark the item canceled (removed). Otherwise keep pending
                         // with the adjusted quantity if any.
                         $dispatch->status = $adjustedQuantity !== null && $adjustedQuantity === 0
                             ? FuneralCaseEquipmentDispatch::STATUS_CANCELLED
@@ -950,6 +1007,35 @@ class FuneralCaseEquipmentController extends ApiController
             ]);
         } catch (Throwable $throwable) {
             return $this->internalServerError('Failed to review dispatch requests: '.$throwable->getMessage());
+        }
+    }
+
+    /**
+     * Notify all admins that a custodian requested changes to a dispatch
+     * request, including what was adjusted and the custodian's feedback.
+     */
+    private function notifyAdminOfChangesRequested(
+        FuneralCase $funeralCase,
+        ?string $feedback,
+        int $reviewedCount
+    ): void {
+        $admins = User::query()
+            ->whereHas('roles', function ($query) {
+                $query->where('name', RoleName::Admin->value);
+            })
+            ->get();
+
+        foreach ($admins as $admin) {
+            Notification::create([
+                'user_id' => $admin->id,
+                'type' => 'equipment_dispatch_changes_requested',
+                'title' => 'Equipment Dispatch Changes Requested',
+                'message' => 'The custodian requested changes to '.$reviewedCount.
+                    ' dispatch item(s) for case '.$funeralCase->case_number.
+                    '. '.($feedback ?: 'No feedback provided.'),
+                'link' => '/admin/dispatch-requests',
+                'is_read' => false,
+            ]);
         }
     }
 }

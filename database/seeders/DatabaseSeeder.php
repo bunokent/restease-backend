@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
         $this->call(CompanySeeder::class);
         $this->call(EmployeeSeeder::class);
         $this->call(ItemSeeder::class);
+        $this->call(PredefinedDispatchItemsSeeder::class);
         $this->call(SupplierSeeder::class);
         // Completed, admin-approved, custodian-prepared net_15 orders with
         // deliveries and invoices dated October 21 – November 10, 2026.

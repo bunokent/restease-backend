@@ -21,7 +21,7 @@ uses(RefreshDatabase::class);
 function seedDispatchReviewFixture(float $stock = 5): array
 {
     $roleIds = [];
-    foreach ([RoleName::PropertyCustodian, RoleName::Driver] as $role) {
+    foreach ([RoleName::PropertyCustodian, RoleName::Driver, RoleName::Admin] as $role) {
         $roleIds[$role->value] = DB::table('roles')->insertGetId([
             'name' => $role->value,
             'display_name' => $role->displayName(),
@@ -67,6 +67,7 @@ function seedDispatchReviewFixture(float $stock = 5): array
 
     $custodian = $makeEmployee(RoleName::PropertyCustodian->value);
     $driver = $makeEmployee(RoleName::Driver->value);
+    $admin = $makeEmployee(RoleName::Admin->value);
 
     $casketId = DB::table('caskets')->insertGetId([
         'type' => 'Wood',
@@ -157,6 +158,7 @@ function seedDispatchReviewFixture(float $stock = 5): array
         'custodian_user_id' => $custodian['user_id'],
         'custodian_employee_id' => $custodian['employee_id'],
         'driver_employee_id' => $driver['employee_id'],
+        'admin_user_id' => $admin['user_id'],
     ];
 }
 
@@ -303,4 +305,79 @@ test('predefined dispatch settings seed pending requests with configured quantit
         'dispatched_by' => null,
     ]);
     expect((float) ItemDetail::find($fixture['item_detail_id'])->stock)->toBe(5.0);
+});
+
+test('pending requests expose live stock from the item detail', function () {
+    $fixture = seedDispatchReviewFixture(7.5);
+    seedPendingDispatch($fixture, 2);
+
+    $this->actingAs(User::find($fixture['custodian_user_id']))
+        ->getJson('/api/case/equipment/pending/all')
+        ->assertOk()
+        ->assertJsonPath('data.cases.0.dispatches.0.quantity', 2)
+        ->assertJsonPath('data.cases.0.dispatches.0.stock', 7.5);
+});
+
+test('admin overview summarizes changes, status, damage, reviewer and deliverer per case', function () {
+    $fixture = seedDispatchReviewFixture(10);
+    [$pendingId] = seedPendingDispatch($fixture, 2);
+
+    $secondDetailId = (string) Str::uuid();
+    DB::table('item_details')->insert([
+        'id' => $secondDetailId,
+        'item_id' => DB::table('item_details')
+            ->where('id', $fixture['item_detail_id'])
+            ->value('item_id'),
+        'item_number' => 'DET-'.Str::random(6),
+        'description' => 'Second test detail',
+        'rop' => 1,
+        'stock' => 10,
+    ]);
+
+    DB::table('funeral_case_equipment_dispatches')->insert([
+        'id' => (string) Str::uuid(),
+        'funeral_case_id' => $fixture['case_id'],
+        'item_detail_id' => $secondDetailId,
+        'quantity' => 0,
+        'previous_quantity' => 4,
+        'quantity_damaged' => 1.5,
+        'quantity_lost' => 0.5,
+        'status' => 'dispatched',
+        'dispatched_by' => $fixture['driver_employee_id'],
+        'dispatched_at' => now(),
+        'reviewed_by' => $fixture['custodian_employee_id'],
+        'reviewed_at' => now(),
+        'client_request_id' => null,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $admin = $this->actingAs(User::find($fixture['admin_user_id']));
+
+    $admin->getJson('/api/case/equipment/dispatch-changes')
+        ->assertOk()
+        ->assertJsonPath('data.data.0.review_outcome', 'pending')
+        ->assertJsonPath('data.data.0.dispatch_status', 'pending')
+        ->assertJsonPath('data.data.0.dispatch_count', 2)
+        ->assertJsonPath('data.data.0.changed_count', 1)
+        ->assertJsonPath('data.data.0.damage_loss_count', 2);
+
+    // Once the last pending item is reviewed, the case headline becomes the
+    // custodian's change and the aggregate status becomes dispatched.
+    DB::table('funeral_case_equipment_dispatches')
+        ->where('id', $pendingId)
+        ->update([
+            'status' => 'dispatched',
+            'dispatched_by' => $fixture['driver_employee_id'],
+            'dispatched_at' => now(),
+            'reviewed_by' => $fixture['custodian_employee_id'],
+            'reviewed_at' => now(),
+        ]);
+
+    $admin->getJson('/api/case/equipment/dispatch-changes')
+        ->assertOk()
+        ->assertJsonPath('data.data.0.review_outcome', 'changes_requested')
+        ->assertJsonPath('data.data.0.dispatch_status', 'dispatched')
+        ->assertJsonPath('data.data.0.reviewer_name', 'Property_custodian Staff')
+        ->assertJsonPath('data.data.0.deliverer_name', 'Driver Staff');
 });
