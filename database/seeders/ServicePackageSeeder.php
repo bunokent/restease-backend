@@ -161,7 +161,6 @@ class ServicePackageSeeder extends Seeder
             'Event Hall',
             'Hotel Accommodation',
             'Memorial Video',
-            'Cremation Service',
             'Eco-Friendly Service',
         ];
 

@@ -31,6 +31,10 @@ class FuneralCaseEquipmentDispatchResource extends JsonResource
             'item_number' => $this->whenLoaded('itemDetail', fn () => $this->itemDetail?->item_number),
             'unit' => $this->whenLoaded('itemDetail', fn () => $this->itemDetail?->item?->unit),
 
+            // Stock lives on the item detail (the physical inventory unit),
+            // not on the shared item master.
+            'stock' => $this->whenLoaded('itemDetail', fn () => (float) ($this->itemDetail?->stock ?? 0)),
+
             'quantity' => $quantity,
             'previous_quantity' => $this->previous_quantity ? (float) $this->previous_quantity : null,
             'quantity_changed' => $this->previous_quantity !== null
@@ -57,6 +61,7 @@ class FuneralCaseEquipmentDispatchResource extends JsonResource
             'reviewed_by' => $this->reviewed_by,
             'reviewed_at' => $this->reviewed_at,
 
+            'created_at' => $this->created_at,
             'dispatched_at' => $this->dispatched_at,
             'returned_at' => $this->returned_at,
 
