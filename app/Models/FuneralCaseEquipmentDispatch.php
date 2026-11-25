@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'dispatched_by',
     'dispatched_at',
     'returned_at',
+    'wake_overdue_notified_at',
     'client_request_id',
     'custodian_feedback',
     'reviewed_by',
@@ -105,6 +106,7 @@ class FuneralCaseEquipmentDispatch extends Model
             'quantity_lost' => 'float',
             'dispatched_at' => 'datetime',
             'returned_at' => 'datetime',
+            'wake_overdue_notified_at' => 'datetime',
             'reviewed_at' => 'datetime',
         ];
     }
