@@ -15,6 +15,16 @@ class IntermentAssignmentResource extends JsonResource
             'id' => $this->id,
             'funeral_case_id' => $this->funeral_case_id,
             'case_number' => $this->whenLoaded('funeralCase', fn () => $this->funeralCase->case_number),
+            // `whenLoaded()` checks relations on this model only, so gate on
+            // `funeralCase` (eager loaded by driverIndex) rather than the
+            // dot-notated nested relation.
+            'deceased_name' => $this->whenLoaded('funeralCase', function () {
+                $deceased = $this->funeralCase->deceasedProfile;
+
+                return $deceased
+                    ? trim((string) $deceased->f_name.' '.(string) $deceased->l_name)
+                    : null;
+            }),
             'interment_date' => $this->whenLoaded('funeralCase', fn () => $this->funeralCase->interment_date),
             'interment_time' => $this->whenLoaded('funeralCase', fn () => $this->funeralCase->interment_time),
             'interment_place' => $this->whenLoaded('funeralCase', fn () => $this->funeralCase->interment_place),
