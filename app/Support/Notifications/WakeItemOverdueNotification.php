@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Collection;
 /**
  * Detects wake equipment that was lent to a funeral case but never came back
  * within the configured day limit, and alerts the Admin and Property
- * Custodian roles once per day per item with a link straight to the
+ * Custodian roles once per day per case with a link straight to the
  * wake-schedule details page.
  *
  * The limit lives in system settings so it can be tuned without a deploy.
@@ -30,7 +30,8 @@ class WakeItemOverdueNotification
 
     /**
      * Flag every overdue wake item not yet alerted today, then notify
-     * admins + custodians. Items still out are picked up again tomorrow.
+     * admins + custodians once per case. Items still out are picked up again
+     * tomorrow.
      *
      * @return int the number of dispatches that were flagged
      */
@@ -66,8 +67,11 @@ class WakeItemOverdueNotification
 
         $recipients = $this->recipients();
 
-        foreach ($dispatches as $dispatch) {
-            $this->notifyRecipients($dispatch, $recipients, $maxDays);
+        // Group by case so we send one notification per case (not per item).
+        $byCase = $dispatches->groupBy('funeral_case_id');
+
+        foreach ($byCase as $caseDispatches) {
+            $this->notifyCase($caseDispatches, $recipients, $maxDays);
         }
 
         // Record today's alert after notifying so a failed run can retry the
@@ -101,7 +105,7 @@ class WakeItemOverdueNotification
     }
 
     /**
-     * Admins and Property Custodians are the only recipients of these alerts.
+     * Admins, Property Custodians, and Frontdesk staff receive these alerts.
      *
      * @return Collection<int, User>
      */
@@ -112,6 +116,7 @@ class WakeItemOverdueNotification
                 $query->whereIn('name', [
                     RoleName::Admin->value,
                     RoleName::PropertyCustodian->value,
+                    RoleName::Frontdesk->value,
                 ]);
             })
             ->with('roles')
@@ -119,22 +124,41 @@ class WakeItemOverdueNotification
     }
 
     /**
+     * Send one notification per recipient role for a single case that has one
+     * or more overdue wake items.
+     *
+     * @param  Collection<int, FuneralCaseEquipmentDispatch>  $dispatches
      * @param  Collection<int, User>  $recipients
      */
-    private function notifyRecipients(
-        FuneralCaseEquipmentDispatch $dispatch,
+    private function notifyCase(
+        Collection $dispatches,
         Collection $recipients,
         int $maxDays
     ): void {
-        $case = $dispatch->funeralCase;
+        $case = $dispatches->first()->funeralCase;
         $caseNumber = $case?->case_number ?? 'the case';
-        $itemName = $dispatch->itemDetail?->item?->name ?? 'Wake equipment';
-        $daysOut = $dispatch->dispatched_at->diffInDays(CarbonImmutable::now());
 
-        $title = 'Overdue Wake Item — '.$caseNumber;
-        $message = 'Wake item "'.$itemName.'" for case '.$caseNumber
-            .' has been out for '.$daysOut.' days (limit: '.$maxDays
-            .'). It has not been fully returned — please check the case and record its return.';
+        // Unique item names across all overdue dispatches for this case.
+        $itemNames = $dispatches
+            ->map(fn ($d) => $d->itemDetail?->item?->name ?? 'Wake equipment')
+            ->unique()
+            ->values()
+            ->all();
+
+        $itemList = count($itemNames) === 1
+            ? '"'.$itemNames[0].'"'
+            : implode(', ', array_map(fn ($n) => '"'.$n.'"', $itemNames));
+
+        // Worst-case days out across all overdue items for this case.
+        $daysOut = $dispatches->map(fn ($d) => $d->dispatched_at->diffInDays(CarbonImmutable::now()))->max();
+
+        $title = count($itemNames) === 1
+            ? 'Overdue Wake Item — '.$caseNumber
+            : 'Overdue Wake Items — '.$caseNumber;
+
+        $message = 'Wake item(s) '.$itemList.' for case '.$caseNumber
+            .' have been out for up to '.$daysOut.' days (limit: '.$maxDays
+            .'). They have not been fully returned — please check the case and record their return.';
 
         foreach ($recipients as $recipient) {
             Notification::create([
@@ -142,7 +166,7 @@ class WakeItemOverdueNotification
                 'type' => self::TYPE,
                 'title' => $title,
                 'message' => $message,
-                'link' => $this->wakeScheduleLink($recipient, (string) $dispatch->funeral_case_id),
+                'link' => $this->wakeScheduleLink($recipient, (string) $dispatches->first()->funeral_case_id),
                 'is_read' => false,
             ]);
         }
@@ -150,20 +174,17 @@ class WakeItemOverdueNotification
 
     /**
      * Build the role-specific URL to the wake-schedule details page for the
-     * case. Both roles land on the same schedule view, under their own route.
+     * case. Each recipient role lands on its own route prefix.
      */
     private function wakeScheduleLink(User $user, string $caseId): string
     {
         $role = strtolower((string) $user->active_role);
 
-        if (! in_array($role, [RoleName::Admin->value, RoleName::PropertyCustodian->value], true)) {
-            $role = $user->roles->contains('name', RoleName::Admin->value)
-                ? RoleName::Admin->value
-                : RoleName::PropertyCustodian->value;
-        }
-
-        $prefix = $role === RoleName::PropertyCustodian->value ? 'pc' : 'admin';
-
-        return '/'.$prefix.'/wake-schedule/'.$caseId;
+        return match ($role) {
+            RoleName::Admin->value => '/admin/wake-schedule/'.$caseId,
+            RoleName::PropertyCustodian->value => '/pc/wake-schedule/'.$caseId,
+            RoleName::Frontdesk->value => '/frontdesk/wake-schedule/'.$caseId,
+            default => '/pc/wake-schedule/'.$caseId,
+        };
     }
 }
