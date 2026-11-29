@@ -189,23 +189,26 @@ it('flags only overdue wake items and notifies admins and custodians with a link
 
     Artisan::call('wake-items:check-overdue');
 
-    // Two overdue items x two recipient roles (admin + PC).
-    expect(DB::table('notifications')->count())->toBe(4);
+    // Two overdue items on the same case = one notification per recipient role (admin, PC, frontdesk).
+    expect(DB::table('notifications')->count())->toBe(3);
 
     expect(DB::table('notifications')
         ->where('user_id', $fixture['admin_user_id'])
         ->where('type', WakeItemOverdueNotification::TYPE)
         ->where('link', '/admin/wake-schedule/'.$fixture['case_id'])
-        ->count())->toBe(2);
+        ->count())->toBe(1);
 
     expect(DB::table('notifications')
         ->where('user_id', $fixture['pc_user_id'])
         ->where('type', WakeItemOverdueNotification::TYPE)
         ->where('link', '/pc/wake-schedule/'.$fixture['case_id'])
-        ->count())->toBe(2);
+        ->count())->toBe(1);
 
-    // Frontdesk is not a recipient of this alert.
-    expect(DB::table('notifications')->where('user_id', $fixture['frontdesk_user_id'])->count())->toBe(0);
+    expect(DB::table('notifications')
+        ->where('user_id', $fixture['frontdesk_user_id'])
+        ->where('type', WakeItemOverdueNotification::TYPE)
+        ->where('link', '/frontdesk/wake-schedule/'.$fixture['case_id'])
+        ->count())->toBe(1);
 
     foreach ([$overdue, $overduePartial] as $id) {
         expect(FuneralCaseEquipmentDispatch::findOrFail($id)->wake_overdue_notified_at)->not->toBeNull();
@@ -223,18 +226,19 @@ it('re-notifies still-out items daily but not twice on the same day', function (
     seedWakeDispatch($fixture, $fixture['wake_detail_id'], FuneralCaseEquipmentDispatch::STATUS_DISPATCHED, 45);
 
     Artisan::call('wake-items:check-overdue');
-    expect(DB::table('notifications')->count())->toBe(2);
+    expect(DB::table('notifications')->count())->toBe(3);
 
     // Rerunning the command on the same day must not duplicate the alert.
     Artisan::call('wake-items:check-overdue');
-    expect(DB::table('notifications')->count())->toBe(2);
+    expect(DB::table('notifications')->count())->toBe(3);
 
     // Simulate yesterday's alert: the next daily run should ping again.
     FuneralCaseEquipmentDispatch::query()
         ->update(['wake_overdue_notified_at' => now()->subDay()]);
 
     Artisan::call('wake-items:check-overdue');
-    expect(DB::table('notifications')->count())->toBe(4);
+    // 3 notifications from first run + 0 from same-day rerun + 3 from re-notify run = 6 total.
+    expect(DB::table('notifications')->count())->toBe(6);
     expect(FuneralCaseEquipmentDispatch::first()->wake_overdue_notified_at->toDateString())
         ->toBe(now()->toDateString());
 });
@@ -260,7 +264,7 @@ it('re-checks still-out items after the day limit is tightened', function () {
     expect(FuneralCaseEquipmentDispatch::query()->whereNotNull('wake_overdue_notified_at')->count())->toBe(0);
 
     Artisan::call('wake-items:check-overdue');
-    expect(DB::table('notifications')->count())->toBe(2);
+    expect(DB::table('notifications')->count())->toBe(3);
 });
 
 it('rejects invalid day limits', function () {

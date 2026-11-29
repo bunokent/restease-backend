@@ -47,6 +47,7 @@ class WakeScheduleResource extends JsonResource
                 ]
                 : null,
 
+            'internment_type' => $this->interment_type,
             'internment_date' => $this->interment_date,
             'internment_time' => $this->interment_time
                 ? Carbon::parse($this->interment_time)->format('h:i A')
